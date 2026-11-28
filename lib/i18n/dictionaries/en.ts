@@ -1439,6 +1439,7 @@ export const en: Dictionary = {
       views: {
         openTrade: "Open",
         label: "Trade view",
+        help: "About filters and totals",
         list: "List",
         days: "By day",
         wins: "Wins",

@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Camera, List, Plus, Rows3, Search, ShieldAlert } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, ChevronRight, Info, List, Plus, Rows3, Search, ShieldAlert } from "lucide-react";
 import type { Account, Strategy, Trade } from "@/lib/journal/types";
 import { hasViolation, type SortDir, type TradeSortKey } from "@/lib/journal/overview";
 import type { Dictionary } from "@/lib/i18n/types";
 import { AppStorage } from "@/lib/storage";
-import { Button, EmptyState, FilterChip, Input, Segmented, Select } from "@/components/ui";
+import { Button, EmptyState, FilterChip, Input, Modal, Segmented, Select } from "@/components/ui";
 import { tradeDays, tradeDayPages, tradeDaySummary, type TradeDay, type TradeView } from "@/lib/journal/trades-view";
 import { cn } from "@/components/ui/cn";
 import { formatSignedMoney, formatSignedR, type JournalUnit } from "./JournalKpiStrip";
@@ -53,6 +53,7 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
   const [view, setView] = useState<TradeView>("list");
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [page, setPage] = useState(1);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -177,9 +178,9 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
     </th>
   );
 
-  const renderRows = (rows: TradeDay[], showHeaders: boolean) => <>
+  const renderRows = (rows: TradeDay[], showHeaders: boolean, embedded = false) => <>
           {/* Desktop table */}
-          <div className="hidden overflow-x-auto rounded-lg border border-line bg-s1 md:block">
+          <div className={cn("hidden overflow-x-auto bg-s1 md:block", !embedded && "rounded-lg border border-line")}>
             <table className="w-full text-left text-sm">
               <thead className="border-b border-line text-xs text-mu">
                 <tr>
@@ -253,7 +254,7 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
                             <span className={cn("font-semibold tabular-nums", resultTone(x))}>{x.status === "open" ? t.views.openTrade : formatTradeValue(x)}</span>
                           </span>
                         </td>
-                        <td className={cn("max-w-[160px] truncate px-3 text-mu", "py-1.5")}>
+                        <td className={cn("max-w-[160px] truncate px-3 text-mu", "py-1.5")} title={strat?.name ?? undefined}>
                           {strat ? (
                             <span className="inline-flex items-center gap-1.5">
                               <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: strat.color }} aria-hidden="true" />
@@ -276,9 +277,9 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
           </div>
 
           {/* Phone cards */}
-          <div className="space-y-3 md:hidden">
+          <div className={cn("md:hidden", embedded ? "px-3" : "space-y-3")}>
             {rows.map((g) => (
-              <section key={g.dateKey || "all"} className="space-y-2">
+              <section key={g.dateKey || "all"} className={embedded ? "divide-y divide-line" : "space-y-2"}>
                 {showHeaders && g.dateKey && (
                   <div className="flex items-center justify-between px-1 text-xs font-semibold text-mu">
                     <span className="text-tx first-letter:uppercase">{dayLabel(g.dateKey)}</span>
@@ -291,24 +292,27 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
                     type="button"
                     onClick={() => onOpenTrade(x)}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-lg border border-line bg-s1 px-3 text-left transition-colors hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi",
-                      "min-h-[64px] py-2"
+                      "flex min-h-[64px] w-full items-center gap-3 bg-s1 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vi",
+                      embedded ? "hover:bg-s2/60" : "rounded-lg border border-line px-3 hover:border-vi"
                     )}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span className="font-semibold text-tx">{x.instrument}</span>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="break-all font-semibold text-tx">{x.instrument}</span>
                         {directionPill(x)}
                         {x.attachmentIds && x.attachmentIds.length > 0 && <Camera size={13} className="text-vi" aria-hidden="true" />}
                       </span>
                       {(
                         <span className="mt-0.5 block truncate text-xs text-mu">
                           {timeLabel(x.openedAt || x.createdAt)} · {accountName(x.accountId)}
-                          <span className="block">{strategyOf(x.strategyId)?.name || (x.strategyId ? dict.journal.strategiesTab.defaultName : "—")} · {t.kpiProcess}: {x.processScore ?? "—"}</span>
+                          <span className="flex gap-2">
+                            <span className="min-w-0 flex-1 truncate" title={strategyOf(x.strategyId)?.name ?? undefined}>{strategyOf(x.strategyId)?.name || (x.strategyId ? dict.journal.strategiesTab.defaultName : "—")}</span>
+                            <span className="shrink-0">{t.kpiProcess}: {x.processScore ?? "—"}</span>
+                          </span>
                         </span>
                       )}
                     </span>
-                    <span className="flex flex-col items-end gap-1">
+                    <span className="flex shrink-0 flex-col items-end gap-1">
                       <span className={cn("font-semibold tabular-nums", resultTone(x))}>{x.status === "open" ? t.views.openTrade : formatTradeValue(x)}</span>
                       {rBar(x)}
                     </span>
@@ -340,8 +344,8 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
   return (
     <div className="space-y-3" data-testid="trades-table">
       {/* Toolbar */}
-      <div className="space-y-3 rounded-lg border border-line bg-s1 p-3">
-        <div className="flex flex-col gap-2 md:flex-row md:items-end">
+      <div className="min-w-0 space-y-2 md:space-y-3 md:rounded-lg md:border md:border-line md:bg-s1 md:p-3">
+        <div className="flex flex-col gap-2 xl:flex-row xl:items-end">
           <Input
             aria-label={tt.searchPlaceholder}
             value={query}
@@ -351,9 +355,10 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
             }}
             placeholder={tt.searchPlaceholder}
             leading={<Search size={16} aria-hidden="true" />}
-            containerClassName="md:max-w-xs md:flex-1"
+            containerClassName="xl:max-w-xs xl:flex-1"
           />
-          <div className="flex flex-1 flex-wrap items-end gap-2 md:justify-end">
+          <div className="flex min-w-0 flex-1 items-center gap-2 md:justify-end" data-testid="trade-view-toolbar">
+            <div className="flex min-w-0 flex-1 items-center gap-1 md:flex-none md:gap-2">
             <Select<TradeSortKey>
               aria-label={t.sort.label}
               value={sortKey}
@@ -362,7 +367,7 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
                 setSortDir(k === "instrument" ? "asc" : "desc");
                 setPage(1);
               }}
-              className="min-w-0 flex-1 md:w-44 md:flex-none"
+              className="min-w-0 flex-1 [&_button[aria-haspopup=listbox]]:gap-1 [&_button[aria-haspopup=listbox]]:px-2 [&_button[aria-haspopup=listbox]]:text-xs md:w-40 md:flex-none md:[&_button[aria-haspopup=listbox]]:px-3 md:[&_button[aria-haspopup=listbox]]:text-sm"
               options={[
                 { value: "date", label: t.sort.date },
                 { value: "result", label: t.sort.result },
@@ -371,17 +376,18 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
             />
             <Button
               variant="secondary"
-              className="w-11 shrink-0 px-0"
+              className="w-10 shrink-0 !px-0"
               aria-label={`${t.sort.label}: ${sortDir === "asc" ? "↑" : "↓"}`}
               onClick={() => { setSortDir((d) => (d === "asc" ? "desc" : "asc")); setPage(1); }}
             >
               {sortDir === "asc" ? <ArrowUp size={16} aria-hidden="true" /> : <ArrowDown size={16} aria-hidden="true" />}
             </Button>
+            </div>
             <Segmented<TradeView>
               name={t.views.label}
               value={view}
               onChange={changeView}
-              className="shrink-0"
+              className="w-[212px] shrink-0 [&_[role=radio]]:gap-2 [&_[role=radio]]:whitespace-nowrap [&_[role=radio]]:px-3 [&_[role=radio]]:text-[13px] [&_svg]:shrink-0"
               options={[
                 { value: "list", label: t.views.list, icon: <List size={16} aria-hidden="true" />, tone: "accent" },
                 { value: "days", label: t.views.days, icon: <Rows3 size={16} aria-hidden="true" />, tone: "accent" },
@@ -389,7 +395,8 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
             />
           </div>
         </div>
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label={dict.journal.overview.filters.result}>
+        <div className="flex min-w-0 items-start gap-2">
+        <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] md:flex-wrap [&::-webkit-scrollbar]:hidden" role="group" aria-label={dict.journal.overview.filters.result}>
           <FilterChip
             name={t.filters.account}
             value={filters.account}
@@ -482,11 +489,13 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
             </button>
           )}
         </div>
+        <Button variant="ghost" className="w-10 shrink-0 !px-0" aria-label={t.views.help} onClick={() => setHelpOpen(true)}><Info size={16} aria-hidden="true" /></Button>
+        </div>
       </div>
 
-      <p className="text-xs text-mu">{t.views.filterScope}</p>
-      <p className="text-xs text-mu">{t.views.sortHint}</p>
-      {unit === "percent" && <p className="text-xs text-mu">{t.views.percentBase}</p>}
+      <Modal isOpen={helpOpen} onClose={() => setHelpOpen(false)} title={t.views.help} closeLabel={dict.journal.analytics.helpClose} size="sm">
+        <div className="space-y-3 text-sm text-mu"><p>{t.views.filterScope}</p><p>{t.views.sortHint}</p><p>{t.views.percentBase}</p></div>
+      </Modal>
       {filtered.length === 0 ? (
         <EmptyState
           title={t.emptyFiltered}
@@ -506,19 +515,22 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
       ) : (
         <>
           {view === "list" ? renderRows(groups, true) : (
-            <div className="space-y-2" data-testid="trades-days">
+            <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-s1" data-testid="trades-days">
               {groups.map(g => {
                 const summary = tradeDaySummary(g.trades, accounts);
-                return <details key={g.dateKey} open={expanded.has(g.dateKey)} data-testid="trade-day" className="rounded-lg border border-line bg-s1"
+                return <details key={g.dateKey} open={expanded.has(g.dateKey)} data-testid="trade-day" className="group"
                   onToggle={e => { const open = e.currentTarget.open; setExpanded(old => { if (old.has(g.dateKey) === open) return old; const next = new Set(old); if (open) next.add(g.dateKey); else next.delete(g.dateKey); return next; }); }}>
-                  <summary className="cursor-pointer rounded-lg px-3 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
-                    <span className="ml-1 inline-flex max-w-full flex-wrap items-center gap-x-4 gap-y-1 align-middle">
-                      <span className="font-semibold">{dayLabel(g.dateKey)}</span>
-                      <span className="font-semibold tabular-nums">{dayTotal(g)}</span>
-                      <span className="text-xs text-mu">{t.tradesCount.replace("{count}", String(g.trades.length))} · {t.views.wins}: {summary.wins} · {t.views.losses}: {summary.losses} · {t.views.breakeven}: {summary.breakeven}{summary.open > 0 && ` · ${t.views.open}: ${summary.open}`}</span>
+                  <summary className="min-h-[44px] cursor-pointer list-none bg-s2/50 px-3 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vi [&::-webkit-details-marker]:hidden">
+                    <span className="flex items-center gap-2">
+                      <ChevronRight size={14} className="shrink-0 text-mu group-open:rotate-90" aria-hidden="true" />
+                      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1">
+                      <span className="font-semibold first-letter:uppercase">{dayLabel(g.dateKey)}</span>
+                      <span className={cn("text-right font-semibold tabular-nums", daySign(g) > 0 ? "text-long" : daySign(g) < 0 ? "text-short" : "text-tx")}>{dayTotal(g)}</span>
+                      <span className="col-span-2 text-mu">{t.tradesCount.replace("{count}", String(g.trades.length))} · {t.views.wins}: {summary.wins} · {t.views.losses}: {summary.losses} · {t.views.breakeven}: {summary.breakeven}{summary.open > 0 && ` · ${t.views.open}: ${summary.open}`}</span>
+                      </span>
                     </span>
                   </summary>
-                  {expanded.has(g.dateKey) && renderRows([g], false)}
+                  {expanded.has(g.dateKey) && renderRows([g], false, true)}
                 </details>;
               })}
             </div>

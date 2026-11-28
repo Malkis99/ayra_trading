@@ -1437,6 +1437,7 @@ export const ru = {
       views: {
         openTrade: "Открыта",
         label: "Вид сделок",
+        help: "О фильтрах и итогах",
         list: "Список",
         days: "По дням",
         wins: "Побед",

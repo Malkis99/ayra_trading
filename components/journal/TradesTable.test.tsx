@@ -43,3 +43,14 @@ it("handles empty results, profile timezone and partial daily totals honestly", 
   fireEvent.change(screen.getByRole("textbox", { name: ru.journal.tradesTab.searchPlaceholder }), { target: { value: "nothing" } });
   expect(screen.getByText(ru.journal.overview.emptyFiltered)).toBeTruthy();
 });
+it("keeps explanations in an accessible help dialog instead of permanent table text", async () => {
+  mount();
+  expect(screen.queryByText(ru.journal.overview.views.filterScope)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: ru.journal.overview.views.help }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText(ru.journal.overview.views.filterScope)).toBeTruthy();
+  expect(within(dialog).getByText(ru.journal.overview.views.sortHint)).toBeTruthy();
+  expect(within(dialog).getByText(ru.journal.overview.views.percentBase)).toBeTruthy();
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
