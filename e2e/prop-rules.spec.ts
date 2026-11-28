@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext } from "@playwright/test";
-import { pickOption, openTradeSection, openJournalTab } from "./helpers/forms";
+import { confirmTradeClosedNow, pickOption, openTradeSection, openJournalTab } from "./helpers/forms";
 
 // Controlled time and data (TEST-FIX):
 // - the browser clock is fixed and the browser time zone is given: the wizard takes the day-reset zone from the browser,
@@ -92,6 +92,7 @@ test.describe("T6d Prop Rules Tracker E2E Flow", () => {
     await page.fill("input[placeholder='XAUUSD, EURUSD...']", "EURUSD");
     await page.fill("input[placeholder='150 / -50']", "-4000");
     await page.fill("input[placeholder='2.5 / -1']", "-1");
+    await confirmTradeClosedNow(page);
     await page.click("button:has-text('Сохранить сделку')");
 
     // Verify toast alert was displayed
@@ -113,6 +114,7 @@ test.describe("T6d Prop Rules Tracker E2E Flow", () => {
     await page.fill("input[placeholder='XAUUSD, EURUSD...']", "BTCUSD");
     await page.fill("input[placeholder='150 / -50']", "15000");
     await page.fill("input[placeholder='2.5 / -1']", "3");
+    await confirmTradeClosedNow(page);
     await page.click("button:has-text('Сохранить сделку')");
 
     // 8. Change Phase via Modal

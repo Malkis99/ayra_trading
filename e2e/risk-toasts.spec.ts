@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
-import { pickOption } from "./helpers/forms";
+import { confirmTradeClosedNow, pickOption } from "./helpers/forms";
 
 // RISK-NOTIFICATION-FIX: a prop-limit warning is never replaced by a reward message (lib/toast-queue).
 // The original bug: the first trade of an account that reaches 80% of the daily limit showed the warning for one
@@ -67,6 +67,7 @@ async function saveTrade(page: Page, accountLabel: string, instrument: string, p
   await pickOption(page, "account-select", accountLabel);
   await page.getByTestId("instrument-input").fill(instrument);
   await page.fill("input[placeholder='150 / -50']", pnl);
+  await confirmTradeClosedNow(page, addLabel === "Add trade" ? "en" : "ru");
   await page.getByTestId("instrument-input").press("Control+Enter");
   await expect(page.getByTestId("instrument-input")).toBeHidden();
 }

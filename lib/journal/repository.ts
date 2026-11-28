@@ -15,6 +15,7 @@ import {
 import type { AttachmentMetadata } from "./attachments/types";
 import { IndexedDBAttachmentRepository } from "./attachments/indexeddb-repository";
 import { AppStorage } from "@/lib/storage";
+import { readStorageItemOrThrow } from "@/lib/storage/strict-read";
 import { sanitizePreferences } from "./preferences";
 import { stampReview } from "./backtest";
 import type { JournalPreferences } from "./types";
@@ -141,27 +142,37 @@ export class LocalStorageJournalRepository implements JournalRepository {
     this.userId = userId;
   }
 
-  private loadData(): JournalStorageData {
+  private loadData(strict = false): JournalStorageData {
     if (typeof window === "undefined") return emptyJournal();
     try {
-      const raw = AppStorage.getItem(this.key, this.userId);
+      // A write must distinguish missing storage from a failed read; never replace unreadable history with an empty journal.
+      const raw = strict ? readStorageItemOrThrow(this.key, this.userId) : AppStorage.getItem(this.key, this.userId);
       if (!raw) return emptyJournal();
       const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== "object") return emptyJournal();
+      if (!parsed || typeof parsed !== "object") { if (strict) throw new Error("Journal data is unreadable"); return emptyJournal(); }
+      if (strict && (Array.isArray(parsed) || (parsed.trades !== undefined && !Array.isArray(parsed.trades)))) throw new Error("Journal data is unreadable");
       return migrateJournalData(parsed);
     } catch (e) {
+      if (strict) throw e;
       console.error("Failed to load journal data from storage, falling back to initial", e);
       return emptyJournal();
     }
   }
 
-  private saveData(data: JournalStorageData): void {
-    if (typeof window === "undefined") return;
+  private saveData(data: JournalStorageData, confirmWrite = false): void {
+    if (typeof window === "undefined") {
+      if (confirmWrite) throw new Error("Trade storage is unavailable");
+      return;
+    }
+    let encoded: string | undefined;
     try {
-      AppStorage.setItem(this.key, JSON.stringify(data), this.userId);
+      encoded = JSON.stringify(data);
+      AppStorage.setItem(this.key, encoded, this.userId);
     } catch (e) {
       console.error("Failed to save journal data to storage", e);
     }
+    // AppStorage intentionally catches browser storage errors. A trade save must not acknowledge such a failure.
+    if (confirmWrite && (encoded === undefined || AppStorage.getItem(this.key, this.userId) !== encoded)) throw new Error("Trade write was not confirmed");
   }
 
   /** Strictly increasing within this tab: two changes in the same millisecond still get different updatedAt (sync). */
@@ -385,13 +396,13 @@ export class LocalStorageJournalRepository implements JournalRepository {
   }
 
   saveTrade(trade: Trade): Trade {
-    const data = this.loadData();
+    const data = this.loadData(true);
     // the time the review first became complete (QH-6.1): set here once, never moved, never taken from the caller
     // (a deleted copy counts too: restoring a trade does not make its old review «done now»)
     const prev = data.trades.find((t) => t.id === trade.id);
     const stamped = stampReview(prev, trade, this.now());
     const saved = this.upsert(data.trades, stamped, (t) => t.id === trade.id);
-    this.saveData(data);
+    this.saveData(data, true);
     return saved;
   }
 

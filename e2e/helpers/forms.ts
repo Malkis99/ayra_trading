@@ -19,3 +19,12 @@ export async function openTradeSection(page: Page, title: string) {
 export async function openJournalTab(page: Page, name: string) {
   await page.getByRole("tab", { name, exact: true }).first().click();
 }
+
+/** Prop metrics require a confirmed close timestamp. Never rely on a fabricated openedAt fallback. */
+export async function confirmTradeClosedNow(page: Page, lang: "ru" | "en" = "ru") {
+  await openTradeSection(page, lang === "ru" ? "Время и цены" : "Time and prices");
+  await page.getByTestId("closed-at").click();
+  const panel = page.getByTestId("trade-date-panel");
+  await panel.getByRole("button", { name: lang === "ru" ? "Сейчас" : "Now", exact: true }).click();
+  await panel.getByRole("button", { name: lang === "ru" ? "Готово" : "Done", exact: true }).click();
+}

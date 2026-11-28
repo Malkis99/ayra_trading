@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { pickOption, openTradeSection, openJournalTab } from "./helpers/forms";
+import { confirmTradeClosedNow, pickOption, openTradeSection, openJournalTab } from "./helpers/forms";
 
 test.describe("T6d.1 Prop Rules & Safe Deletion E2E Flow", () => {
   test.beforeEach(async ({ page }) => {
@@ -136,6 +136,7 @@ test.describe("T6d.1 Prop Rules & Safe Deletion E2E Flow", () => {
     await pickOption(page, "account-select", "FTMO Phase 1 (USD)");
     await page.fill("input[placeholder='XAUUSD, EURUSD...']", "EURUSD");
     await page.fill("input[placeholder='150 / -50']", "500");
+    await confirmTradeClosedNow(page);
     await page.click("button:has-text('Сохранить сделку')");
 
     // Attempt to delete FTMO Phase 1
