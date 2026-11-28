@@ -12,7 +12,7 @@ async function seed(page: Page, lang = "ru") {
     if (sessionStorage.getItem("j211-seeded")) return;
     sessionStorage.setItem("j211-seeded", "1");
     const journal = JSON.parse(localStorage.getItem("ayra_journal_v1")!);
-    Object.assign(journal.trades[0], { openedAt: "2026-11-20T10:11:12.345Z", closedAt: "2026-11-21T11:22:33.456Z", pnlMoney: 0, rMultiple: undefined, result: "breakeven", source: "import", verification: "imported", externalId: "ticket-42", importKey: "source-ticket-42", importBatchId: "batch-42", swap: -2.15, riskPercent: 1.25, strategyVersion: 7, processScoreSnapshot: { score: 90, formulaVersion: "1.0", components: [], mistakesPenalty: 0, calculatedAt: "2026-11-21T11:22:33.456Z" }, notes: "kept ".repeat(240), entryReason: "original ".repeat(70), entryPrice: 1.123456789012345, fees: 0, futureMetadata: { keep: true } });
+    Object.assign(journal.trades[0], { openedAt: "2026-11-20T10:11:12.345Z", closedAt: "2026-11-21T11:22:33.456Z", pnlMoney: 0, rMultiple: undefined, result: "breakeven", source: "import", verification: "imported", externalId: "ticket-42", importKey: "source-ticket-42", importBatchId: "batch-42", swap: -2.15, riskPercent: 1.25, strategyVersion: 7, processScoreSnapshot: { score: 90, formulaVersion: "1.0", components: [], mistakesPenalty: 0, calculatedAt: "2026-11-21T11:22:33.456Z" }, notes: "kept ".repeat(240), entryReason: "original ".repeat(70), entryPrice: 1.123456789012345, fees: 0, takeProfit: 1e-9, futureMetadata: { keep: true } });
     localStorage.setItem("ayra_journal_v1", JSON.stringify(journal));
   });
 }
@@ -46,7 +46,7 @@ for (const [field, part, digits, expected] of [
   const before = await record(page); await timePart(page, field, part, digits); await save(page);
   const after = await record(page), key = field === "opened-at" ? "openedAt" : "closedAt", other = key === "openedAt" ? "closedAt" : "openedAt";
   expect(Date.parse(after[key])).toBe(Date.parse(expected)); expect(after[other]).toBe(before[other]);
-  for (const key of ["pnlMoney", "rMultiple", "fees", "swap", "entryPrice", "riskPercent", "source", "verification", "externalId", "importKey", "importBatchId", "strategyVersion", "processScore", "processScoreSnapshot", "notes", "entryReason", "futureMetadata"]) expect(after[key], key).toEqual(before[key]);
+  for (const key of ["pnlMoney", "rMultiple", "fees", "swap", "entryPrice", "takeProfit", "riskPercent", "source", "verification", "externalId", "importKey", "importBatchId", "strategyVersion", "processScore", "processScoreSnapshot", "notes", "entryReason", "futureMetadata"]) expect(after[key], key).toEqual(before[key]);
   await page.reload(); await edit(page);
   await expect(page.getByTestId(field)).toHaveAttribute("data-value", expected.slice(0, 16));
 });

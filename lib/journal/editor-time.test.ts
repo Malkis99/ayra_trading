@@ -31,7 +31,7 @@ describe("J2.1.1 civil time and persisted instants", () => {
     expect(validTimePart("24", "h")).toBe(false); expect(validTimePart("60", "m")).toBe(false);
   });
   it("validates numbers without rounding, invented zero or trailing garbage", () => {
-    for (const raw of ["", "0", "-125,3456789", "1,234.56", "1.234,56", "0.000000001"]) expect(validEditorNumber(raw)).toBe(true);
-    for (const raw of ["abc", "12oops", "Infinity", "1,2,3", "0x10"]) expect(validEditorNumber(raw)).toBe(false);
+    for (const raw of ["", "0", "-125,3456789", "1,234.56", "1.234,56", "0.000000001", "1e-9", "-1.25e+3"]) expect(validEditorNumber(raw)).toBe(true);
+    for (const raw of ["abc", "12oops", "Infinity", "1,2,3", "0x10", "1e309", "1e", "1e-9junk"]) expect(validEditorNumber(raw)).toBe(false);
   });
 });
