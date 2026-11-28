@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { pickOption } from "./helpers/forms";
+import { confirmTradeClosedNow, pickOption } from "./helpers/forms";
 
 // The prop daily limit at day edges (TEST-FIX): the browser clock is fixed per case, the browser and the prop day reset
 // use the same zone. A loss of 3000 was closed 10 minutes before «now»; a new loss of 4000 is saved «now».
@@ -102,6 +102,7 @@ for (const tz of Object.keys(OFFSET_H)) {
         await page.fill("input[placeholder='XAUUSD, EURUSD...']", "GBPUSD");
         await page.fill("input[placeholder='150 / -50']", "-4000");
         await page.fill("input[placeholder='2.5 / -1']", "-1");
+        await confirmTradeClosedNow(page);
         await page.click("button:has-text('Сохранить сделку')");
         await expect(page.getByText(c.sameDay ? REACHED : CAUTION, { exact: true })).toBeVisible();
       });
