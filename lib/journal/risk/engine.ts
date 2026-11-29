@@ -2,18 +2,18 @@ import type { Account, Trade, TradingPlan } from "../types";
 import { dayKeyInZone, addDaysToKey } from "@/lib/day-key";
 import { plannedRR } from "../professional-trades";
 import { calculateJournalAnalytics } from "../stats";
-import type { RiskCheck, RiskReason, RiskRule, RiskVersion } from "./types";
+import type { RiskCheck, RiskDay, RiskReason, RiskRule, RiskVersion } from "./types";
 import { validateRiskRule } from "./model";
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const timestamp = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
-export interface RiskContext { account: Account; trade: Trade; trades: Trade[]; timezone: string; plan?: TradingPlan | null; }
+export interface RiskContext { account: Account; trade: Trade; trades: Trade[]; timezone: string; plan?: TradingPlan | null; daily?:RiskDay; }
 /** Pure entry-time check. No storage, reward, network, trade mutation or broker blocking. */
-export function checkRiskRule(rule: RiskRule, context: RiskContext): RiskCheck {
+function checkBaseRule(rule: RiskRule, context: RiskContext): RiskCheck {
   const result = (state: RiskCheck["state"], reason: RiskReason, actual?: number, limit = rule.value, evidence?: Record<string, unknown>): RiskCheck => ({ ruleId: rule.id, state, reason, ...(actual === undefined ? {} : { actual }), ...(limit === undefined ? {} : { limit }), ...(rule.unit ? { unit: rule.unit } : {}), ...(evidence ? { evidence } : {}) });
   try { validateRiskRule(rule); } catch { return result("insufficient", "invalid"); }
   if (!rule.enabled) return result("na", "disabled");
-  const { account, trade, timezone, plan } = context;
+  const { account, trade, timezone } = context;
   if (trade.accountId !== account.id || !trade.id || trade.deletedAt) return result("na", "scope");
   if (!timestamp(trade.openedAt)) return result("insufficient", "missingDate");
   try { new Intl.DateTimeFormat("en", { timeZone: timezone }).format(new Date(trade.openedAt)); } catch { return result("insufficient", "invalid"); }
@@ -37,14 +37,11 @@ export function checkRiskRule(rule: RiskRule, context: RiskContext): RiskCheck {
   if (rule.kind === "tradeRisk" || rule.kind === "instrumentRisk") {
     const actual = rule.unit === "percent" ? trade.riskPercent : trade.riskAmount;
     if (!finite(actual) || actual < 0) return result("insufficient", "missingRisk");
-    const dayCap = plan?.limits?.maxRiskPerTrade;
-    const limit = dayCap && ((rule.unit === "percent" && dayCap.type === "percent")) && finite(dayCap.value) && dayCap.value >= 0 ? Math.min(rule.value!, dayCap.value) : rule.value!;
-    return cap(actual, limit, { currency: account.currency, basis: rule.unit === "percent" ? "storedRiskPercent" : "storedInitialRiskAmount", systemLimit: rule.value, dayLimit: dayCap ?? null });
+    return cap(actual, rule.value, { currency: account.currency, basis: rule.unit === "percent" ? "storedRiskPercent" : "storedInitialRiskAmount" });
   }
   if (rule.kind === "dailyTrades") {
     const count = rows.filter(row => dayKeyInZone(new Date(row.openedAt), timezone) === day).length;
-    const daily = plan?.limits?.maxTrades;
-    return cap(count, finite(daily) && Number.isInteger(daily) && daily >= 0 ? Math.min(daily, rule.value!) : rule.value, { day, timezone });
+    return cap(count, rule.value, { day, timezone });
   }
   if (rule.kind === "dailyRisk" || rule.kind === "weeklyRisk") {
     const selected = rows.filter(row => { const key = dayKeyInZone(new Date(row.openedAt), timezone); return rule.kind === "dailyRisk" ? key === day : key >= monday && key <= day; });
@@ -92,4 +89,14 @@ export function checkRiskRule(rule: RiskRule, context: RiskContext): RiskCheck {
   }
   return result("insufficient", "invalid");
 }
-export const evaluateRisk = (version: RiskVersion, context: RiskContext) => version.rules.map(rule => checkRiskRule(rule, context));
+export function checkRiskRule(rule:RiskRule,context:RiskContext):RiskCheck{
+ const daily=context.daily,override=daily?.overrides[rule.id];
+ let compatible=false;
+ try{compatible=!!daily&&daily.accountId===context.account.id&&daily.accountId===context.trade.accountId&&Date.parse(daily.effectiveAt)<=Date.parse(context.trade.openedAt)&&dayKeyInZone(new Date(context.trade.openedAt),daily.timezone)===daily.date;}catch{/* unknown dates do not activate daily caps */}
+ const eligible=compatible&&override&&rule.enabled&&rule.mode==="automatic"&&["tradeRisk","dailyRisk","dailyTrades","minRR"].includes(rule.kind)&&override.unit===rule.unit&&finite(override.value)&&override.value>=0&&override.value<=Number.MAX_SAFE_INTEGER&&(rule.kind!=="dailyTrades"||Number.isSafeInteger(override.value))&&finite(rule.value);
+ if(eligible&&rule.unit==="money"&&daily!.currency!==context.account.currency)return{ruleId:rule.id,state:"insufficient",reason:"incomparableCurrency",unit:rule.unit,evidence:{currency:context.account.currency,dayCurrency:daily!.currency,limitSource:"day"}};
+ const value=eligible?(rule.kind==="minRR"?Math.max(rule.value!,override.value):Math.min(rule.value!,override.value)):rule.value;
+ const result=checkBaseRule({...rule,value},{...context,timezone:compatible?daily!.timezone:context.timezone});
+ return {...result,evidence:{...result.evidence,systemLimit:rule.value??null,dayLimit:eligible?override.value:null,dayId:compatible?daily?.id??null:null,limitSource:eligible&&value!==rule.value?"day":"system"}};
+}
+export const evaluateRisk = (version: RiskVersion, context: RiskContext) => version.rules.map(rule => checkRiskRule(rule, {...context,daily:context.daily?.versionId===version.id?context.daily:undefined}));

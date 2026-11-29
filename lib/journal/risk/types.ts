@@ -24,7 +24,7 @@ export interface RiskAssignment {
   id: string; accountId: string; systemId: string | null; versionId: string | null; effectiveAt: string; sequence: number;
   [futureField: string]: unknown;
 }
-export type RiskReason = "manual" | "disabled" | "scope" | "missingRisk" | "incomparablePercent" | "missingDate" | "missingPnl" | "missingPrices" | "missingSession" | "missingStrategy" | "unsupportedExposure" | "invalid" | "duplicate" | "noAssignment" | "beforeAssignment" | "checked" | "selfReport";
+export type RiskReason = "manual" | "disabled" | "scope" | "missingRisk" | "incomparablePercent" | "incomparableCurrency" | "missingDate" | "missingPnl" | "missingPrices" | "missingSession" | "missingStrategy" | "unsupportedExposure" | "invalid" | "duplicate" | "noAssignment" | "beforeAssignment" | "checked" | "selfReport";
 export interface RiskCheck {
   ruleId: string; state: RiskState; reason: RiskReason; actual?: number; limit?: number; unit?: RiskUnit;
   evidence?: Record<string, unknown>;
@@ -34,8 +34,14 @@ export interface RiskReceipt {
   checks: RiskCheck[]; inputs: Record<string, unknown>; parentId?: string;
   [futureField: string]: unknown;
 }
+export interface RiskDay {
+  id:string; accountId:string; date:string; timezone:string; currency:string; assignmentId:string; versionId:string;
+  effectiveAt:string; sequence:number; overrides:Record<string,{value:number;unit:RiskUnit}>;
+  copiedFrom?:string; [futureField:string]:unknown;
+}
 export interface RiskBundle {
   schemaVersion: 1; revision: number; systems: RiskSystem[]; assignments: RiskAssignment[]; receipts: RiskReceipt[];
+  days?:RiskDay[];
   [futureField: string]: unknown;
 }
 export const emptyRiskBundle = (): RiskBundle => ({ schemaVersion: 1, revision: 0, systems: [], assignments: [], receipts: [] });

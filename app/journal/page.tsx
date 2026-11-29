@@ -591,7 +591,7 @@ export default function JournalPage() {
       )}
 
       {/* TAB 3: TRADING PLAN */}
-      {activeTab === "plan" && <TradingPlanTab />}
+      {activeTab === "plan" && <TradingPlanTab onConfigureRisk={accountId=>{setRiskAccountId(accountId);setActiveTab("accounts");}}/>}
 
       {/* TAB 4: STRATEGIES */}
       {activeTab === "strategies" && (

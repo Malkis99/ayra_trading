@@ -5,7 +5,8 @@ import { RiskStore, type RiskPending } from "./store";
 import { RiskCloudError, RiskSync, SupabaseRiskRemote, type RiskRemote } from "./cloud";
 import { bundleFromRiskObjects, riskObjectKey, type RiskObject } from "./records";
 import { emptyRiskBundle, type RiskBundle } from "./types";
-import { saveRiskSystem } from "./model";
+import { assignRisk,saveRiskSystem } from "./model";
+import { saveRiskDay,dayForEntry } from "./daily";
 const A="account:11111111-1111-4111-8111-111111111111";
 function create(bundle:RiskBundle,name="System") { return saveRiskSystem(bundle,null,name,"",[],false,"2026-11-29T12:00:00Z",()=>crypto.randomUUID()); }
 class FakeRemote implements RiskRemote {
@@ -25,6 +26,18 @@ const store=()=>new RiskStore(`risk-cloud-test-${crypto.randomUUID()}`);
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();});
 
 describe("bounded risk cloud synchronization",()=>{
+  it("syncs immutable account-scoped daily limits between devices and replays a lost response once",async()=>{
+    const a=store(),b=store(),remote=new FakeRemote(),now="2026-11-30T08:00:00Z";
+    let bundle=create(emptyRiskBundle());const versionId=bundle.systems[0].versions[0].id;
+    for(const accountId of ["trade-a","trade-b"])bundle=assignRisk(bundle,accountId,versionId,now,now,()=>crypto.randomUUID());
+    await a.change(A,0,()=>bundle);await new RiskSync(a,remote).run(A,()=>true);await new RiskSync(b,remote).run(A,()=>true);
+    const write=(document:RiskBundle,accountId:string)=>saveRiskDay(document,{accountId,date:"2026-11-30",timezone:"UTC",currency:"USD",assignmentId:document.assignments.find(row=>row.accountId===accountId)!.id,versionId,overrides:{}},now,()=>crypto.randomUUID());
+    const local=await a.read(A);await a.change(A,local.bundle.revision,document=>write(document,"trade-a"));remote.lose=true;
+    await expect(new RiskSync(a,remote).run(A,()=>true)).rejects.toMatchObject({code:"offline"});await new RiskSync(a,remote).run(A,()=>true);
+    await new RiskSync(b,remote).run(A,()=>true);let other=await b.read(A);expect(other.bundle.days).toHaveLength(1);
+    await b.change(A,other.bundle.revision,document=>write(document,"trade-b"));await new RiskSync(b,remote).run(A,()=>true);await new RiskSync(a,remote).run(A,()=>true);
+    other=await a.read(A);expect(other.bundle.days).toHaveLength(2);expect(dayForEntry(other.bundle,"trade-a","2026-11-30T10:00:00Z")?.accountId).toBe("trade-a");expect(dayForEntry(other.bundle,"trade-b","2026-11-30T10:00:00Z")?.accountId).toBe("trade-b");expect(remote.revision).toBe(3);
+  });
   it("lost response retries the identical operation ID and never duplicates a version",async()=>{
     const db=store(),remote=new FakeRemote(),sync=new RiskSync(db,remote);
     const created=await db.change(A,0,bundle=>create(bundle)); remote.lose=true;

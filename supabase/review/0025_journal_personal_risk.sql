@@ -10,7 +10,7 @@ CREATE TABLE risk_internal.heads (
 );
 CREATE TABLE risk_internal.objects (
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  kind text NOT NULL CHECK (kind IN ('catalog','system','version','assignment','receipt')),
+  kind text NOT NULL CHECK (kind IN ('catalog','system','version','assignment','receipt','day')),
   id text NOT NULL CHECK (length(id)>0),
   data jsonb NOT NULL CHECK (jsonb_typeof(data)='object' AND data ? 'id' AND data->>'id'=id AND octet_length(data::text)<=262144),
   revision bigint NOT NULL CHECK (revision>0),
@@ -70,15 +70,15 @@ BEGIN
   END IF;
   FOR item IN SELECT value FROM jsonb_array_elements(p_changes) LOOP
     k:=item->>'kind'; object_id:=item->>'id'; document:=item->'data';
-    IF k IS NULL OR k NOT IN ('catalog','system','version','assignment','receipt') OR object_id IS NULL OR length(object_id)=0 OR document IS NULL OR jsonb_typeof(document)<>'object' OR document->>'id' IS DISTINCT FROM object_id OR octet_length(document::text)>262144 THEN
+    IF k IS NULL OR k NOT IN ('catalog','system','version','assignment','receipt','day') OR object_id IS NULL OR length(object_id)=0 OR document IS NULL OR jsonb_typeof(document)<>'object' OR document->>'id' IS DISTINCT FROM object_id OR octet_length(document::text)>262144 THEN
       RAISE EXCEPTION 'risk_invalid_object' USING ERRCODE='22023';
     END IF;
     IF k='catalog' AND (object_id<>'catalog' OR document->>'schemaVersion' IS DISTINCT FROM '1') THEN RAISE EXCEPTION 'risk_unsupported_schema' USING ERRCODE='22023'; END IF;
     SELECT data INTO old_data FROM risk_internal.objects WHERE user_id=u AND kind=k AND id=object_id;
-    IF FOUND AND k IN ('version','assignment','receipt') AND old_data IS DISTINCT FROM document THEN
+    IF FOUND AND k IN ('version','assignment','receipt','day') AND old_data IS DISTINCT FROM document THEN
       RAISE EXCEPTION 'risk_history_immutable' USING ERRCODE='22023';
     END IF;
-    IF k IN ('assignment','receipt') AND NOT EXISTS (SELECT 1 FROM public.journal_accounts WHERE user_id=u AND id=document->>'accountId' AND data->>'deletedAt' IS NULL) THEN
+    IF k IN ('assignment','receipt','day') AND NOT EXISTS (SELECT 1 FROM public.journal_accounts WHERE user_id=u AND id=document->>'accountId' AND data->>'deletedAt' IS NULL) THEN
       RAISE EXCEPTION 'risk_account_missing' USING ERRCODE='23503';
     END IF;
     IF k='receipt' AND NOT EXISTS (SELECT 1 FROM public.journal_trades WHERE user_id=u AND id=document->>'tradeId' AND data->>'accountId'=document->>'accountId' AND data->>'deletedAt' IS NULL) THEN
@@ -96,9 +96,15 @@ BEGIN
     SELECT 1 FROM risk_internal.objects v WHERE v.user_id=u AND v.kind='version' AND v.id=a.data->>'versionId' AND v.data->>'systemId'=a.data->>'systemId')) THEN
     RAISE EXCEPTION 'risk_version_missing' USING ERRCODE='23503';
   END IF;
-  IF EXISTS (SELECT 1 FROM risk_internal.objects r WHERE r.user_id=u AND r.kind='receipt' AND NOT EXISTS (
+  IF EXISTS (SELECT 1 FROM risk_internal.objects r WHERE r.user_id=u AND r.kind IN ('receipt','day') AND NOT EXISTS (
     SELECT 1 FROM risk_internal.objects a WHERE a.user_id=u AND a.kind='assignment' AND a.id=r.data->>'assignmentId' AND a.data->>'accountId'=r.data->>'accountId' AND a.data->>'versionId'=r.data->>'versionId')) THEN
     RAISE EXCEPTION 'risk_assignment_missing' USING ERRCODE='23503';
+  END IF;
+  IF EXISTS (SELECT 1 FROM risk_internal.objects r WHERE r.user_id=u AND r.kind='receipt'
+    AND r.data#>>'{inputs,dayLimits,id}' IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM risk_internal.objects d WHERE d.user_id=u AND d.kind='day'
+      AND d.id=r.data#>>'{inputs,dayLimits,id}' AND d.data=r.data#>'{inputs,dayLimits}')) THEN
+    RAISE EXCEPTION 'risk_day_missing' USING ERRCODE='23503';
   END IF;
   INSERT INTO risk_internal.operations(user_id,operation_id,request,revision) VALUES(u,p_operation_id,p_changes,current_revision+1);
   UPDATE risk_internal.heads SET revision=current_revision+1,updated_at=clock_timestamp() WHERE user_id=u;

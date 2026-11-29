@@ -13,6 +13,19 @@ async function prepare(page:Page,request:APIRequestContext,email:string){
  return profile.id as string;
 }
 test.use({reducedMotion:"reduce"});
+test("account daily overrides sync to another device and stay separate from base and legacy plan",async({browser,request})=>{
+ const email=`RiskDay_${Date.now()}@example.com`,a=await browser.newContext(),A=await a.newPage(),uid=await prepare(A,request,email),space=`account:${uid}`,t=ru.risk;
+ await openRiskBuilder(A);await createRiskSystem(A,"ru","Daily cloud system",false);
+ const targets=riskRoot(A).getByRole("group",{name:t.account,exact:true});for(const box of await targets.getByRole("checkbox").all())await box.uncheck();await targets.getByRole("checkbox",{name:/Risk Main/}).check();await riskRoot(A).getByRole("button",{name:t.assign,exact:true}).click();
+ await riskRoot(A).getByRole("button",{name:t.sync,exact:true}).click();await expect(riskRoot(A).getByRole("status").filter({hasText:t.synced})).toBeVisible();
+ const document=(await riskLocalRow(A,space)).bundle as RiskBundle,accountId=document.assignments[0].accountId;
+ await A.goto(`/journal?tab=plan&planAccount=${encodeURIComponent(accountId)}`);const dayA=A.getByTestId("risk-day-plan");await expect(dayA).toContainText("Daily cloud system");await A.getByTestId("risk-day-account").selectOption(accountId);
+ const ruleId=document.systems[0].versions[0].rules[0].id;await A.getByTestId(`risk-day-${ruleId}`).fill("0.25");await dayA.getByRole("button",{name:t.daily.save,exact:true}).click();await expect(A.getByTestId("risk-day-status")).toHaveText(t.saved);
+ await expect.poll(async()=>((await riskLocalRow(A,space)).pending as unknown[]).length).toBe(0);
+ const b=await browser.newContext(),B=await b.newPage();await signIn(B,email);await B.waitForURL(url=>!url.pathname.startsWith("/login"));await B.goto(`/journal?tab=plan&planAccount=${encodeURIComponent(accountId)}`);await expect(B.getByTestId(`risk-day-${ruleId}`)).toHaveValue("0.25");await B.reload();await expect(B.getByTestId(`risk-day-${ruleId}`)).toHaveValue("0.25");
+ const loaded=(await riskLocalRow(B,space)).bundle as RiskBundle;expect(loaded.days).toHaveLength(1);expect(loaded.days![0].accountId).toBe(accountId);expect(loaded.systems[0].versions[0].rules[0].value).toBe(.5);expect(loaded.days![0].versionId).toBe(loaded.systems[0].versions[0].id);
+ await a.close();await b.close();
+});
 test("risk cloud: no legacy RPC; confirmed save, second device, offline queue, explicit conflict backup",async({browser,request})=>{
  const email=`Risk_${Date.now()}@example.com`,a=await browser.newContext(),A=await a.newPage(),uid=await prepare(A,request,email),space=`account:${uid}`,t=ru.risk;
  let requests=0;A.on("request",req=>{if(req.url().includes("/rpc/journal_risk_"))requests++;});

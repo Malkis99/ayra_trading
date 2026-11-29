@@ -47,11 +47,28 @@ export function parseRiskBundle(raw: unknown): RiskBundle {
     if (!object(assignment) || !text(assignment.id) || !text(assignment.accountId) || !date(assignment.effectiveAt) || !Number.isSafeInteger(assignment.sequence) || assignment.sequence < 1 || (assignment.versionId === null ? assignment.systemId !== null : versions.get(assignment.versionId)?.systemId !== assignment.systemId)) throw new RiskError("invalid");
   }
   const assignments = new Map(bundle.assignments.map(row => [row.id, row]));
+  if(bundle.days!==undefined&&!Array.isArray(bundle.days))throw new RiskError("invalid");
+  for(const day of bundle.days??[]){
+    if(!object(day)||!text(day.id)||!text(day.accountId)||!text(day.timezone)||!text(day.currency)||!/^\d{4}-\d{2}-\d{2}$/.test(day.date)||!date(day.effectiveAt)||!Number.isSafeInteger(day.sequence)||day.sequence<1||!object(day.overrides))throw new RiskError("invalid");
+    try{if(new Date(day.date+"T12:00:00Z").toISOString().slice(0,10)!==day.date)throw new Error();new Intl.DateTimeFormat("en",{timeZone:day.timezone}).format(new Date());}catch{throw new RiskError("invalid");}
+    const assignment=assignments.get(day.assignmentId),version=versions.get(day.versionId);
+    if(!assignment||assignment.accountId!==day.accountId||assignment.versionId!==day.versionId||!version||Date.parse(assignment.effectiveAt)>Date.parse(day.effectiveAt))throw new RiskError("invalid");
+    for(const [id,cap]of Object.entries(day.overrides)){
+      const rule=version.rules.find(rule=>rule.id===id);
+      if(!rule||!rule.enabled||rule.mode!=="automatic"||!["tradeRisk","dailyRisk","dailyTrades","minRR"].includes(rule.kind)||!object(cap)||cap.unit!==rule.unit||typeof cap.value!=="number"||!Number.isFinite(cap.value)||cap.value<0||cap.value>Number.MAX_SAFE_INTEGER||(rule.kind==="dailyTrades"&&!Number.isSafeInteger(cap.value))||(rule.kind==="minRR"?cap.value<rule.value!:cap.value>rule.value!))throw new RiskError("invalid");
+    }
+  }
+  for(const day of bundle.days??[])if(day.copiedFrom){const source=bundle.days?.find(row=>row.id===day.copiedFrom);if(!source||source.accountId!==day.accountId||source.versionId!==day.versionId||source.currency!==day.currency||source.date>=day.date)throw new RiskError("invalid");}
   for (const receipt of bundle.receipts) {
     if (!object(receipt)) throw new RiskError("invalid");
     const assignment = assignments.get(receipt.assignmentId);
     if (!object(receipt) || !text(receipt.id) || !text(receipt.tradeId) || !date(receipt.checkedAt) || !/^\d{4}-\d{2}-\d{2}$/.test(receipt.day) || !assignment || assignment.accountId !== receipt.accountId || assignment.versionId !== receipt.versionId || !Array.isArray(receipt.checks) || !object(receipt.inputs)) throw new RiskError("invalid");
     const ruleIds = new Set(versions.get(receipt.versionId)!.rules.map(rule => rule.id));
+    const snapshot=receipt.inputs.dayLimits;
+    if(object(snapshot)&&typeof snapshot.id==="string"){
+      const day=bundle.days?.find(day=>day.id===snapshot.id);
+      if(!day||day.accountId!==receipt.accountId||day.versionId!==receipt.versionId||day.assignmentId!==receipt.assignmentId||day.date!==receipt.day||snapshot.accountId!==day.accountId||snapshot.versionId!==day.versionId||snapshot.assignmentId!==day.assignmentId||snapshot.date!==day.date||snapshot.currency!==day.currency||snapshot.timezone!==day.timezone)throw new RiskError("invalid");
+    }
     if (!unique(receipt.checks.map(check => check.ruleId)) || !receipt.checks.every(check => ruleIds.has(check.ruleId) && ["passed", "violated", "pending", "insufficient", "na"].includes(check.state) && typeof check.reason === "string" && (check.actual === undefined || Number.isFinite(check.actual)) && (check.limit === undefined || Number.isFinite(check.limit)))) throw new RiskError("invalid");
   }
   for (const receipt of bundle.receipts) if (receipt.parentId) {
@@ -60,10 +77,11 @@ export function parseRiskBundle(raw: unknown): RiskBundle {
     const seen=new Set([receipt.id]);let ancestor:typeof parent|undefined=parent;
     while(ancestor){if(seen.has(ancestor.id))throw new RiskError("invalid");seen.add(ancestor.id);ancestor=bundle.receipts.find(row=>row.id===ancestor?.parentId);}
   }
-  for (const list of [bundle.systems, bundle.assignments, bundle.receipts]) if (!unique(list.map(row => row.id))) throw new RiskError("invalid");
+  for (const list of [bundle.systems, bundle.assignments, bundle.receipts,bundle.days??[]]) if (!unique(list.map(row => row.id))) throw new RiskError("invalid");
+  if(!unique((bundle.days??[]).map(row=>String(row.sequence))))throw new RiskError("invalid");
   // Limit individual cloud records, not the whole lifetime of a trading journal.
-  const {systems:_systems,assignments:_assignments,receipts:_receipts,...metadata}=bundle;
-  const objects:unknown[]=[metadata,...bundle.assignments,...bundle.receipts];
+  const {systems:_systems,assignments:_assignments,receipts:_receipts,days:_days,...metadata}=bundle;
+  const objects:unknown[]=[metadata,...bundle.assignments,...bundle.receipts,...(bundle.days??[])];
   for(const {versions,...system} of bundle.systems) objects.push(system,...versions);
   if (objects.some(object => jsonbTextLength(object) > JOURNAL_CLOUD_MAX_RECORD_BYTES)) throw new RiskError("tooLarge");
   return structuredClone(bundle); // preserve unknown fields, never silently sanitize newer data away

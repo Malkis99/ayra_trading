@@ -61,6 +61,16 @@ try{
  await assert.rejects(()=>cas(db,A,3,[object("catalog","catalog",{schemaVersion:1,large:"x".repeat(270000)})]),error=>error.code==="22023");
  assert.equal((await read(db,A)).revision,3);
  console.log("PASS CAS conflicts, exact replay, operation-ID mismatch, historical immutability, FK/account isolation and oversize rollback");
+ const day=object("day","day1",{accountId:"main",date:now.slice(0,10),timezone:"UTC",currency:"USD",assignmentId:"a1",versionId:"v1",effectiveAt:now,sequence:1,overrides:{}});
+ await cas(db,A,3,[day]);
+ await cas(db,A,4,[object("receipt","day-receipt",{...receipt.data,id:"day-receipt",inputs:{dayLimits:day.data}})]);
+ await assert.rejects(()=>cas(db,A,5,[object("day","day1",{...day.data,overrides:{risk:{value:99,unit:"money"}}})]),error=>error.code==="22023");
+ await assert.rejects(()=>cas(db,B,0,[day]),error=>error.code==="23503");
+ await assert.rejects(()=>cas(db,A,5,[object("receipt","bad-day-receipt",{...receipt.data,id:"bad-day-receipt",inputs:{dayLimits:{...day.data,accountId:"foreign"}}})]),error=>error.code==="23503");
+ const daySessions=await Promise.all([connection(),connection()]);
+ const dayRace=await Promise.all(daySessions.map((client,i)=>cas(client,A,5,[object("day",`day-race-${i}`,{...day.data,id:`day-race-${i}`,sequence:i+2})])));
+ assert.equal(dayRace.filter(row=>row.status==="applied").length,1);assert.equal(dayRace.filter(row=>row.status==="conflict").length,1);
+ console.log("PASS immutable per-account daily records, receipt snapshot FK, foreign-day isolation and concurrent day CAS");
 
  const sessions=await Promise.all(Array.from({length:12},connection));
  const changes=sessions.map((_,i)=>[object("catalog","catalog",{schemaVersion:1,choice:i})]);

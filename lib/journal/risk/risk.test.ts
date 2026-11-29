@@ -50,9 +50,9 @@ describe("risk engine: no invented compliance", () => {
     expect(run(rule("tradeRisk", 1), trade("t", {riskPercent:1}))).toMatchObject({state:"insufficient",reason:"missingRisk"});
     expect(run(rule("tradeRisk", 1), trade("t", {riskAmount:Infinity})).state).toBe("insufficient");
   });
-  it("day caps can only tighten compatible limits", () => {
+  it("legacy shared plan caps are not account-scoped Builder limits", () => {
     const result = checkRiskRule(rule("tradeRisk", 1, {unit:"percent"}), {account, trade:trade("t",{riskPercent:.75}),trades:[],timezone:"UTC",plan:{date:"2026-11-29",bias:[],levels:[],events:[],checklist:[],createdAt:now,updatedAt:now,limits:{maxRiskPerTrade:{type:"percent",value:.5}}}});
-    expect(result).toMatchObject({state:"violated",limit:.5});
+    expect(result).toMatchObject({state:"passed",limit:1});
     expect(result.evidence?.systemLimit).toBe(1);
   });
   it("counts the edited trade once, excludes other accounts/deletions and preserves input", () => {

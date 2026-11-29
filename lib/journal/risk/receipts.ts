@@ -4,6 +4,7 @@ import { evaluateRisk, type RiskContext } from "./engine";
 import { canonicalRisk } from "./records";
 import { dayKeyInZone } from "@/lib/day-key";
 import type { Trade } from "../types";
+import { dayForEntry } from "./daily";
 
 const inputFields = ["id","accountId","instrument","direction","status","openedAt","closedAt","pnlMoney","riskAmount","riskPercent","entryPrice","stopLoss","takeProfit","session","strategyId","strategyVersion","outcome","deletedAt"] as const;
 function snapshot(trade: Trade): Record<string,unknown> {
@@ -15,11 +16,14 @@ export async function buildRiskReceipt(bundle: RiskBundle, context: RiskContext,
   if(!selected) return null; // old trades get no fabricated rule history
   if(!Number.isFinite(Date.parse(now))) throw new RiskError("invalid");
   const frozen=structuredClone(context);
+  frozen.daily=dayForEntry(bundle,frozen.account.id,frozen.trade.openedAt);
+  if(frozen.daily)frozen.timezone=frozen.daily.timezone;
+  const previous=latestRiskReceipts(bundle,frozen.account.id).filter(row=>row.tradeId===frozen.trade.id&&row.versionId===selected.version.id).at(-1);
+  if(previous&&canonicalRisk(previous.inputs.trade)===canonicalRisk(snapshot(frozen.trade)))return structuredClone(previous);
   const source=[...frozen.trades.filter(trade=>trade.accountId===frozen.account.id&&trade.id!==frozen.trade.id),frozen.trade].map(snapshot).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonicalRisk(source)));
   const sourceSha256=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
-  const inputs={trade:snapshot(frozen.trade),timezone:frozen.timezone,dayLimits:structuredClone(frozen.plan?.limits ?? null),sourceCount:source.length,sourceSha256,basis:"journalEntryTime"};
-  const previous=latestRiskReceipts(bundle,frozen.account.id).filter(row=>row.tradeId===frozen.trade.id&&row.versionId===selected.version.id).at(-1);
+  const inputs={trade:snapshot(frozen.trade),timezone:frozen.timezone,dayLimits:structuredClone(frozen.daily??null),sourceCount:source.length,sourceSha256,basis:"journalEntryTime"};
   if(previous){const {warningsAcknowledged:_ack,...oldInputs}=previous.inputs;if(canonicalRisk(oldInputs)===canonicalRisk(inputs))return structuredClone(previous);}
   return {
     id:uuid(),accountId:frozen.account.id,tradeId:frozen.trade.id,assignmentId:selected.assignment.id,versionId:selected.version.id,

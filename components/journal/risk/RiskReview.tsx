@@ -3,7 +3,6 @@ import { useState } from "react";
 import { useApp } from "@/lib/context";
 import { useJournal } from "@/lib/journal/context";
 import { useGame } from "@/lib/game-context";
-import { dayKeyInZone } from "@/lib/day-key";
 import { assignedRisk } from "@/lib/journal/risk/model";
 import { useRisk } from "@/lib/journal/risk/use-risk";
 import { confirmRiskRule,latestRiskReceipts } from "@/lib/journal/risk/receipts";
@@ -11,22 +10,22 @@ import { finalizeTradeRisk,receiptMatchesTrade } from "@/lib/journal/risk/trade-
 import { riskScopeTicket } from "@/lib/journal/risk/store";
 import type { RiskState } from "@/lib/journal/risk/types";
 import { RiskChecks } from "./RiskChecks";
+import { planRiskSelection } from "@/lib/journal/risk/daily";
 import styles from "./RiskManagement.module.css";
-export function RiskReview({day,compact=false,onConfigure}:{day?:string;compact?:boolean;onConfigure?:(accountId:string)=>void}){
+export function RiskReview({day,compact=false,onConfigure,accountId}:{day?:string;compact?:boolean;onConfigure?:(accountId:string)=>void;accountId?:string}){
  const risk=useRisk();
- return <RiskReviewInner key={risk.space} risk={risk} day={day} compact={compact} onConfigure={onConfigure}/>;
+ return <RiskReviewInner key={risk.space} risk={risk} day={day} compact={compact} onConfigure={onConfigure} accountId={accountId}/>;
 }
-function RiskReviewInner({risk,day,compact,onConfigure}:{risk:ReturnType<typeof useRisk>;day?:string;compact:boolean;onConfigure?:(accountId:string)=>void}){
+function RiskReviewInner({risk,day,compact,onConfigure,accountId}:{risk:ReturnType<typeof useRisk>;day?:string;compact:boolean;onConfigure?:(accountId:string)=>void;accountId?:string}){
  const {dict}=useApp(),t=dict.risk,{accounts,trades}=useJournal(),{gameState}=useGame();
  const [selected,setSelected]=useState(""),[failure,setFailure]=useState(false);
  const bundle=risk.row?.bundle;
  if(!bundle?.systems.length)return null;
  const available=accounts.filter(account=>bundle.assignments.some(row=>row.accountId===account.id));
- const account=available.find(account=>account.id===selected)??available[0];
+ const account=accountId?available.find(account=>account.id===accountId):available.find(account=>account.id===selected)??available[0];
  if(!account)return null;
  const timezone=gameState.profile?.timezone||"UTC";
- const at=day?bundle.assignments.filter(row=>row.accountId===account.id&&dayKeyInZone(new Date(row.effectiveAt),timezone)<=day).sort((a,b)=>Date.parse(b.effectiveAt)-Date.parse(a.effectiveAt)||b.sequence-a.sequence)[0]?.effectiveAt:new Date().toISOString();
- const pinned=at?assignedRisk(bundle,account.id,at):null;
+ const pinned=day?planRiskSelection(bundle,account.id,day,timezone,new Date().toISOString()):assignedRisk(bundle,account.id,new Date().toISOString());
  const receipts=latestRiskReceipts(bundle,account.id,day),counts={passed:0,violated:0,pending:0,insufficient:0,na:0};
  receipts.forEach(receipt=>receipt.checks.forEach(check=>counts[check.state]++));
  const intents=(risk.row?.receiptIntents??[]).filter(receipt=>receipt.accountId===account.id);
@@ -34,7 +33,7 @@ function RiskReviewInner({risk,day,compact,onConfigure}:{risk:ReturnType<typeof 
   setFailure(false);try{await risk.change(current=>confirmRiskRule(current,receiptId,ruleId,state,new Date().toISOString(),()=>crypto.randomUUID()));}catch{setFailure(true);}
  };
  return <section className={`${styles.panel} ${styles.stack}`} data-testid={compact?"risk-summary":"risk-review"}>
-  <div className={styles.bar}><h4>{compact?t.summary:t.review}</h4><label className={styles.field}>{t.account}<select value={account.id} onChange={event=>setSelected(event.target.value)}>{available.map(account=><option key={account.id} value={account.id}>{account.name} · {account.currency}</option>)}</select></label></div>
+  <div className={styles.bar}><h4>{compact?t.summary:t.review}</h4>{!accountId&&<label className={styles.field}>{t.account}<select value={account.id} onChange={event=>setSelected(event.target.value)}>{available.map(account=><option key={account.id} value={account.id}>{account.name} · {account.currency}</option>)}</select></label>}</div>
   <p className={styles.muted}>{pinned?`${pinned.version.name} · ${t.pinned} ${pinned.version.number} · ${pinned.version.rules.filter(rule=>rule.enabled).length} ${t.ruleCount}`:t.noSystem}</p>
   {onConfigure&&<button className="btn-ghost p-2 text-xs" onClick={()=>onConfigure(account.id)}>{t.configure}</button>}
   <div className={styles.bar}>{(Object.keys(counts) as RiskState[]).map(state=><span key={state} className={state==="violated"?styles.bad:styles.muted}>{t.states[state]}: {counts[state]}</span>)}</div>

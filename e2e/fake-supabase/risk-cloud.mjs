@@ -11,11 +11,11 @@ export class FakeRiskCloud {
   if(row.revision!==body.p_expected_revision)return{status:200,data:{status:"conflict",revision:row.revision}};
   const next=new Map(row.objects),keys=new Set();
   for(const item of body.p_changes){
-   if(!item||!["catalog","system","version","assignment","receipt"].includes(item.kind)||typeof item.id!=="string"||!item.id||!item.data||item.data.id!==item.id||Buffer.byteLength(JSON.stringify(item.data))>262144)return fail("22023");
+   if(!item||!["catalog","system","version","assignment","receipt","day"].includes(item.kind)||typeof item.id!=="string"||!item.id||!item.data||item.data.id!==item.id||Buffer.byteLength(JSON.stringify(item.data))>262144)return fail("22023");
    const key=`${item.kind}:${item.id}`;if(keys.has(key))return fail("22023");keys.add(key);
-   if(["version","assignment","receipt"].includes(item.kind)&&next.has(key)&&JSON.stringify(next.get(key).data)!==JSON.stringify(item.data))return fail("22023");
+   if(["version","assignment","receipt","day"].includes(item.kind)&&next.has(key)&&JSON.stringify(next.get(key).data)!==JSON.stringify(item.data))return fail("22023");
    if(item.kind==="catalog"&&(item.id!=="catalog"||item.data.schemaVersion!==1))return fail("22023");
-   if(["assignment","receipt"].includes(item.kind)){
+   if(["assignment","receipt","day"].includes(item.kind)){
     const account=journalRows.get(`${userId}:journal_accounts:${item.data.accountId}`);
     if(!account||account.data.deletedAt)return fail("23503");
    }
@@ -28,7 +28,8 @@ export class FakeRiskCloud {
   for(const item of next.values()){
    if(item.kind==="version"&&!next.has(`system:${item.data.systemId}`))return fail("23503");
    if(item.kind==="assignment"&&item.data.versionId&&next.get(`version:${item.data.versionId}`)?.data.systemId!==item.data.systemId)return fail("23503");
-   if(item.kind==="receipt"){const assignment=next.get(`assignment:${item.data.assignmentId}`);if(assignment?.data.accountId!==item.data.accountId||assignment?.data.versionId!==item.data.versionId)return fail("23503");}
+   if(["receipt","day"].includes(item.kind)){const assignment=next.get(`assignment:${item.data.assignmentId}`);if(assignment?.data.accountId!==item.data.accountId||assignment?.data.versionId!==item.data.versionId)return fail("23503");}
+   if(item.kind==="receipt"&&item.data.inputs?.dayLimits?.id){const day=next.get(`day:${item.data.inputs.dayLimits.id}`);if(!day||JSON.stringify(day.data)!==JSON.stringify(item.data.inputs.dayLimits))return fail("23503");}
   }
   const revision=row.revision+1;
   row.objects=next;row.revision=revision;row.operations.set(body.p_operation_id,{revision,changes:structuredClone(body.p_changes)});this.rows.set(userId,row);
