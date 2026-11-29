@@ -1,5 +1,6 @@
 import { test, expect, type BrowserContext } from "@playwright/test";
 import { confirmTradeClosedNow, pickOption, openTradeSection, openJournalTab } from "./helpers/forms";
+import { ru } from "../lib/i18n/dictionaries/ru";
 
 // Controlled time and data (TEST-FIX):
 // - the browser clock is fixed and the browser time zone is given: the wizard takes the day-reset zone from the browser,
@@ -103,7 +104,7 @@ test.describe("T6d Prop Rules Tracker E2E Flow", () => {
     await pickOption(page, "account-select", "My FTMO Account (USD)");
     await page.fill("input[placeholder='XAUUSD, EURUSD...']", "GBPUSD");
     await openTradeSection(page, "Риск и размер");
-    await page.fill("input[placeholder='100']", "2000");
+    await page.getByTestId("add-trade-drawer").getByRole("textbox", { name: ru.journal.addTradeModal.riskAmountLabel, exact: true }).fill("2000");
 
     await expect(page.locator("text=Если эта сделка закроется по стопу:")).toBeVisible();
     await page.getByRole("button", { name: "Закрыть" }).first().click();

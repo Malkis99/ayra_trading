@@ -832,6 +832,7 @@ export default function JournalPage() {
       {/* TRADE QUICK VIEW */}
       <TradeQuickView
         trade={selectedTrade}
+        accounts={accounts}
         onClose={() => setSelectedTrade(null)}
         strategies={strategies}
         notes={notes}
