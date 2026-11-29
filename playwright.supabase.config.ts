@@ -6,9 +6,14 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: "list",
+  // Diagnostics only (no retries, no longer timeouts): a failed test keeps its trace and a screenshot so the cause can be
+  // read from the CI artifact. Its own folder, so the mock-auth run in the same job never overwrites it.
+  outputDir: "test-results/supabase",
   use: {
     baseURL: "http://localhost:3001",
     headless: true,
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
