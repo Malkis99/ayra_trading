@@ -123,5 +123,8 @@ for (const [lang, width] of [["ru", 1440], ["en", 1440], ["ru", 390], ["en", 360
     fs.mkdirSync(process.env.AYRA_J22_SCREENS, { recursive: true });
     if (width < 768) await root(page).scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(process.env.AYRA_J22_SCREENS, `${lang}-${width}-plan.png`), fullPage: true });
+    await page.locator("#plan-limits").scrollIntoViewIfNeeded();
+    await expect(page.locator("#plan-limits")).toBeInViewport();
+    await page.screenshot({ path: path.join(process.env.AYRA_J22_SCREENS, `${lang}-${width}-risk.png`) });
   }
 });
