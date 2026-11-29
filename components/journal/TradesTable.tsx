@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Camera, ChevronRight, Columns3, Eye, Info, List, Plus, Rows3, Search, ShieldAlert } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, ChevronDown, ChevronRight, Columns3, Eye, Info, List, Plus, Rows3, Search, ShieldAlert } from "lucide-react";
+import { TradeInlineEdit } from "./TradeInlineEdit";
+import { ruleSummary, type QuickTradePatch } from "@/lib/journal/score-review";
 import type { Account, Strategy, Trade } from "@/lib/journal/types";
 import { hasViolation, type SortDir } from "@/lib/journal/overview";
 import type { Dictionary } from "@/lib/i18n/types";
@@ -11,6 +13,7 @@ import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { CORE_COLUMNS, DEFAULT_COLUMNS, EXTRA_COLUMNS, finiteNumber, parseColumns, plannedRR, professionalTradeDays, type ExtraColumn, type ProfessionalSortKey, type TradeColumn } from "@/lib/journal/professional-trades";
 import { tradeDayPages, tradeDaySummary, type TradeDay, type TradeView } from "@/lib/journal/trades-view";
 import { cn } from "@/components/ui/cn";
+import presentation from "./TradesPresentation.module.css";
 import { formatSignedMoney, formatSignedR, type JournalUnit } from "./JournalKpiStrip";
 
 const VIEW_KEY = "ayra_journal_trade_view_v1";
@@ -28,6 +31,8 @@ type Props = {
   formatTradeValue: (t: Trade) => string;
   onOpenTrade: (t: Trade) => void;
   onAddTrade: () => void;
+  onQuickSave?: (trade: Trade, patch: QuickTradePatch) => Promise<void>;
+  onEditTrade?: (trade: Trade) => void;
   readOnly?: boolean;
   /** Reports the trades left after the table filters (used by "Export → as in the table"). */
   onFilteredChange?: (trades: Trade[]) => void;
@@ -46,7 +51,7 @@ type Filters = {
 const NO_FILTERS: Filters = { account: null, instrument: null, strategy: null, result: null, mistakes: null, period: null, direction: null, screenshots: null };
 
 /** Two read-only layouts share filters, account, sorting and the same complete local-day groups. */
-export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang, formatTradeValue, onOpenTrade, onAddTrade, readOnly, onFilteredChange }: Props) {
+export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang, formatTradeValue, onOpenTrade, onAddTrade, onQuickSave, onEditTrade, readOnly, onFilteredChange }: Props) {
   const t = dict.journal.overview;
   const tt = dict.journal.tradesTab;
   const [query, setQuery] = useState("");
@@ -58,6 +63,9 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
   const [page, setPage] = useState(1);
   const [helpOpen, setHelpOpen] = useState(false);
   const p = dict.journal.professional;
+  const polish = dict.journal.polish;
+  const inline = (kind: "instrument" | "session" | "rules" | "strategy", trade: Trade, children: React.ReactNode) => <TradeInlineEdit kind={kind} trade={trade} strategy={strategyOf(trade.strategyId)} instruments={instruments} dict={dict} readOnly={readOnly} onSave={onQuickSave} onEdit={onEditTrade}>{children}</TradeInlineEdit>;
+  const shortLabel = (column: ExtraColumn) => column in polish.short ? polish.short[column as keyof typeof polish.short] : p.labels[column];
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [columns, setColumns] = useState<ExtraColumn[]>([...DEFAULT_COLUMNS]);
   const [columnError, setColumnError] = useState(false);
@@ -200,10 +208,11 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
     </span>
   );
 
-  const sortHeader = (key: ProfessionalSortKey, label: string, align: "left" | "right" = "left") => (
-    <th scope="col" aria-sort={sortKey === key ? (sortDir === "asc" ? "ascending" : "descending") : "none"} className={cn("px-3 py-2", align === "right" && "text-right")}>
+  const sortHeader = (key: ProfessionalSortKey, label: string, align: "left" | "right" = "left", fullLabel = label) => (
+    <th scope="col" aria-label={fullLabel} title={fullLabel} aria-sort={sortKey === key ? (sortDir === "asc" ? "ascending" : "descending") : "none"} className={cn("px-3 py-2", align === "right" && "text-right")}>
       <button
         type="button"
+        aria-label={fullLabel}
         onClick={() => toggleSort(key)}
         className={cn("inline-flex min-h-[32px] items-center gap-1 rounded font-semibold hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", sortKey === key ? "text-tx" : "text-mu")}
       >
@@ -230,10 +239,10 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
     if (column === "riskAmount") return finiteNumber(trade.riskAmount) && trade.riskAmount >= 0 ? money(trade.riskAmount) : "—";
     if (column === "realizedR") return trade.status === "closed" && finiteNumber(trade.rMultiple) ? formatSignedR(trade.rMultiple) : "—";
     if (column === "plannedRR") { const value = plannedRR(trade); return value === null ? "—" : `1:${value.toFixed(2)}`; }
-    if (column === "outcome") return trade.status === "open" ? t.views.openTrade : `${trade.result === "win" ? tt.resultWin : trade.result === "loss" ? tt.resultLoss : tt.resultBreakeven}${trade.outcome ? ` · ${trade.outcome.toUpperCase()}` : ""}`;
+    if (column === "outcome") return trade.status === "open" ? t.views.openTrade : trade.outcome?.toUpperCase() ?? (trade.result === "win" ? polish.win : trade.result === "loss" ? polish.loss : polish.breakeven);
     if (column === "session") return trade.session ? dict.journal.sessions[trade.session] ?? trade.session : "—";
     if (column === "mistakes") return trade.mistakes?.length ? trade.mistakes.map(id => dict.journal.mistakes[id as keyof typeof dict.journal.mistakes] ?? id).join(" · ") : "—";
-    if (column === "rules") return Object.keys(trade.ruleChecks ?? {}).length ? `${trade.strategyVersion == null ? p.unknownVersion : `v${trade.strategyVersion}`} · ${Object.values(trade.ruleChecks!).filter(state => state === "passed").length}/${Object.keys(trade.ruleChecks!).length}` : "—";
+    if (column === "rules") return ruleSummary(trade, strategyOf(trade.strategyId));
     return "—";
   };
   const extraHint = (trade: Trade, column: ExtraColumn) => column === "returnPercent" ? p.noCapital : column === "realizedR" ? p.storedR : column === "plannedRR" ? p.plannedHint : column === "fees" ? p.netHint : column === "rules" ? `${rulesText(trade)}${strategyOf(trade.strategyId)?.version !== trade.strategyVersion ? ` · ${p.unknownVersion}` : ""}` : undefined;
@@ -255,12 +264,12 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
                     {t.filters.strategy}
                   </th>}
                   {shown("process") && <th scope="col" className="px-3 py-2 text-right font-semibold">
-                    {dict.journal.overview.kpiProcess}
+                    {polish.short.process}
                   </th>}
                   <th scope="col" className="px-3 py-2 font-semibold">
                     {tt.colAccount}
                   </th>
-                  {extraColumns.map(column => ["pnl", "fees", "riskPercent", "riskAmount", "realizedR", "plannedRR"].includes(column) ? <React.Fragment key={column}>{sortHeader(column as ProfessionalSortKey, p.labels[column], "right")}</React.Fragment> : <th key={column} scope="col" className="px-3 py-2 font-semibold">{p.labels[column]}</th>)}
+                  {extraColumns.map(column => <React.Fragment key={column}>{["pnl", "fees", "riskPercent", "riskAmount", "realizedR", "plannedRR"].includes(column) ? <React.Fragment>{sortHeader(column as ProfessionalSortKey, shortLabel(column), "right", p.labels[column])}</React.Fragment> : <th scope="col" aria-label={p.labels[column]} className="px-3 py-2 font-semibold" title={p.labels[column]}>{shortLabel(column)}</th>}</React.Fragment>)}
                 </tr>
               </thead>
               {rows.map((g) => (
@@ -300,7 +309,8 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
                         <td className={cn("px-3 tabular-nums text-mu", "py-1.5")}>{timeLabel(x.openedAt || x.createdAt)}</td>
                         <td className={cn("px-3 font-semibold text-tx", "py-1.5")}>
                           <span className="inline-flex items-center gap-1.5">
-                            {x.instrument}
+                            <span className="max-w-[140px] truncate" title={x.instrument}>{x.instrument}</span>
+                            {!readOnly && onQuickSave && inline("instrument", x, <ChevronDown size={13} aria-hidden="true" />)}
                             {x.attachmentIds && x.attachmentIds.length > 0 && (
                               <span className="inline-flex items-center gap-0.5 rounded bg-vi/15 px-1.5 py-0.5 text-[11px] font-medium text-vi" data-testid="trade-shots-count">
                                 <Camera size={11} aria-hidden="true" />
@@ -321,9 +331,9 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
                         </td>
                         {shown("strategy") && <td className={cn("max-w-[160px] truncate px-3 text-mu", "py-1.5")} title={strat?.name ?? undefined}>
                           {strat ? (
-                            <span className="inline-flex items-center gap-1.5">
+                            <span className="inline-flex max-w-full items-center gap-1.5">
                               <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: strat.color }} aria-hidden="true" />
-                              {strat.name || dict.journal.strategiesTab.defaultName}
+                              {inline("strategy", x, strat.name || dict.journal.strategiesTab.defaultName)}
                             </span>
                           ) : (
                             "—"
@@ -336,7 +346,7 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
                         {extraColumns.map(column => {
                           const value = column === "pnl" ? x.pnlMoney : column === "realizedR" ? x.rMultiple : undefined;
                           const tone = x.status === "closed" && finiteNumber(value) ? value > 0 ? "text-long" : value < 0 ? "text-short" : "text-tx" : "text-mu";
-                          return <td key={column} data-column={column} className={cn("max-w-[200px] truncate px-3 py-1.5", tone, ["pnl", "fees", "returnPercent", "riskPercent", "riskAmount", "realizedR", "plannedRR"].includes(column) && "text-right tabular-nums")} title={extraHint(x, column) ?? (typeof extraValue(x, column) === "string" ? String(extraValue(x, column)) : undefined)}>{extraValue(x, column)}</td>;
+                          return <td key={column} data-column={column} className={cn("max-w-[180px] truncate px-3 py-1.5", tone, ["pnl", "fees", "returnPercent", "riskPercent", "riskAmount", "realizedR", "plannedRR"].includes(column) && "text-right tabular-nums")} title={extraHint(x, column) ?? (typeof extraValue(x, column) === "string" ? String(extraValue(x, column)) : undefined)}>{column === "session" || column === "rules" ? inline(column, x, extraValue(x, column)) : extraValue(x, column)}</td>;
                         })}
                       </tr>
                     );
@@ -412,10 +422,10 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
   }
 
   return (
-    <div className="min-w-0 max-w-full space-y-3" data-testid="trades-table">
+    <div className={cn(presentation.table, "min-w-0 max-w-full space-y-3")} data-testid="trades-table">
       {/* Toolbar */}
-      <div className="min-w-0 space-y-2 md:space-y-3 md:rounded-lg md:border md:border-line md:bg-s1 md:p-3">
-        <div className="flex flex-col gap-2 xl:flex-row xl:items-end">
+      <div className={cn(presentation.toolbar, "min-w-0 space-y-2 bg-s1")}>
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
           <Input
             aria-label={tt.searchPlaceholder}
             value={query}
@@ -458,7 +468,7 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
               name={t.views.label}
               value={view}
               onChange={changeView}
-              className="w-[212px] shrink-0 [&_[role=radio]]:gap-2 [&_[role=radio]]:whitespace-nowrap [&_[role=radio]]:px-3 [&_[role=radio]]:text-[13px] [&_svg]:shrink-0"
+              className="w-[212px] shrink-0 [&_[role=radio]]:gap-2 [&_[role=radio]]:whitespace-nowrap [&_[role=radio]]:px-3 [&_svg]:shrink-0"
               options={[
                 { value: "list", label: t.views.list, icon: <List size={16} aria-hidden="true" />, tone: "accent" },
                 { value: "days", label: t.views.days, icon: <Rows3 size={16} aria-hidden="true" />, tone: "accent" },

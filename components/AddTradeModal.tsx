@@ -20,6 +20,9 @@ import {
 } from "@/lib/journal/types";
 import { getLocalDateString } from "@/lib/date-utils";
 import { calculateProcessScore } from "@/lib/journal/process-score";
+import { canReviewScore } from "@/lib/journal/score-review";
+import { TradeRuleName, TradeRuleStatus } from "./journal/TradeRuleStatus";
+import tradesPresentation from "./journal/TradesPresentation.module.css";
 import {
   parseNumberInput,
   normalizeInstrument,
@@ -571,7 +574,7 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
       rMultiple: unchangedFinancialInputs ? initialTrade.rMultiple : parsedR ?? undefined,
       result: calculatedResult,
       strategyId: strategyId || null,
-      strategyVersion: unchangedAssessment ? initialTrade.strategyVersion : selectedStrategy?.version ?? null,
+      strategyVersion: initialTrade && strategyId === (initialTrade.strategyId ?? "") ? initialTrade.strategyVersion : selectedStrategy?.version ?? null,
       ruleChecks,
       session: session || undefined,
       emotions,
@@ -588,7 +591,8 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
     };
 
     const psRes = calculateProcessScore(tempTrade, selectedStrategy, selectedAccount, nowIso);
-    const tradeToSave: Trade = { ...tempTrade, processScore: unchangedAssessment ? initialTrade.processScore : psRes.score, processScoreSnapshot: unchangedAssessment ? initialTrade.processScoreSnapshot : psRes.snapshot };
+    const preserveAssessment = initialTrade && (unchangedAssessment || (strategyId === (initialTrade.strategyId ?? "") && !canReviewScore(initialTrade, selectedStrategy)));
+    const tradeToSave: Trade = { ...tempTrade, processScore: preserveAssessment ? initialTrade.processScore : psRes.score, processScoreSnapshot: preserveAssessment ? initialTrade.processScoreSnapshot : psRes.snapshot };
 
     const prevMetrics = selectedAccount?.propRules ? calculatePropMetrics(selectedAccount, trades) : undefined;
 
@@ -711,7 +715,7 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
       isOpen={isOpen}
       onClose={onClose}
       title={initialTrade ? t.editTitle : t.title}
-      subtitle={t.subtitle}
+      className={tradesPresentation.editor}
       closeLabel={t.closeLabel}
       footer={footer}
       data-testid="add-trade-drawer"
@@ -1026,28 +1030,19 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
                     ]}
                   />
                 )}
-                {selectedStrategy && selectedStrategy.rules.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="text-sm font-medium text-tx">{t.ruleChecklistTitle}</div>
-                    <ul className="space-y-2">
+                {initialTrade?.strategyId && strategyId === initialTrade.strategyId && !canReviewScore(initialTrade, selectedStrategy) && <p className="text-xs text-mu" role="note">{dict.journal.polish.blocked}</p>}
+                {selectedStrategy && (!initialTrade || strategyId !== initialTrade.strategyId || canReviewScore(initialTrade, selectedStrategy)) && selectedStrategy.rules.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-mu">{t.ruleChecklistTitle}</div>
+                    <ul>
                       {selectedStrategy.rules.map((rule) => (
-                        <li key={rule.id} className="space-y-2 rounded-md border border-line bg-s1 p-3">
-                          <div className="flex items-start gap-2 text-sm text-tx">
-                            <span className="mt-0.5 shrink-0 rounded border border-line bg-s2 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-mu">
-                              {rule.group}
-                            </span>
-                            <span className="min-w-0 flex-1">{rule.text}</span>
-                            {rule.weight === "required" && <span className="shrink-0 font-bold text-amber-300">*</span>}
-                          </div>
-                          <Segmented
+                        <li key={rule.id} className={tradesPresentation.ruleRow}>
+                          <TradeRuleName rule={rule} dict={dict} />
+                          <TradeRuleStatus
                             name={rule.text}
                             value={ruleChecks[rule.id] ?? null}
                             onChange={(v) => setRuleChecks((prev) => ({ ...prev, [rule.id]: v }))}
-                            options={[
-                              { value: "passed" as RuleCheckValue, label: t.rulePassed, tone: "long" },
-                              { value: "failed" as RuleCheckValue, label: t.ruleFailed, tone: "short" },
-                              { value: "na" as RuleCheckValue, label: t.ruleNA, tone: "neutral" },
-                            ]}
+                            dict={dict}
                           />
                         </li>
                       ))}

@@ -6,10 +6,12 @@ import type { Account, Note, Strategy, Trade } from "@/lib/journal/types";
 import { finiteNumber, plannedRR } from "@/lib/journal/professional-trades";
 import { formatSignedMoney, formatSignedR } from "./JournalKpiStrip";
 import { getProcessScoreCategory } from "@/lib/journal/process-score";
+import { canReviewScore, reviewScore, ruleSummary, type ScoreFeedback } from "@/lib/journal/score-review";
 import type { Dictionary } from "@/lib/i18n/types";
 import { AttachmentManager } from "@/components/journal/AttachmentManager";
 import { Button, Drawer } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import styles from "./TradesPresentation.module.css";
 
 type Props = {
   trade: Trade | null;
@@ -21,7 +23,7 @@ type Props = {
   formatTradeValue: (t: Trade) => string;
   onEdit: (t: Trade) => void;
   onConfirmDelete: (t: Trade) => void;
-  onRecalculate: (t: Trade) => void;
+  onRecalculate: (t: Trade) => Promise<ScoreFeedback> | void;
   onAddLinkedNote: (t: Trade) => void;
   onOpenNote: (n: Note) => void;
   /** The user added or deleted a screenshot here: store the new id list in the trade record (it syncs). */
@@ -74,9 +76,14 @@ export function TradeQuickView({
   const ov = dict.journal.overview;
   const p = dict.journal.professional;
   const [confirming, setConfirming] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [feedback, setFeedback] = useState<ScoreFeedback | null>(null);
+  const reviewLock = useRef(false);
+  const displayedId = useRef(trade?.id);
+  displayedId.current = trade?.id;
   const cancelRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => setConfirming(false), [trade?.id]);
+  useEffect(() => { setConfirming(false); setFeedback(null); setReviewing(false); }, [trade?.id]);
   useEffect(() => {
     if (confirming) cancelRef.current?.focus();
   }, [confirming]);
@@ -84,6 +91,19 @@ export function TradeQuickView({
   if (!trade) return null;
 
   const strat = strategies.find((s) => s.id === trade.strategyId);
+  const polish = dict.journal.polish;
+  const reviewable = canReviewScore(trade, strat);
+  const outdated = reviewable && reviewScore(trade, strat, accounts.find(account => account.id === trade.accountId)).status === "updated";
+  const recalculate = async () => {
+    if (reviewLock.current) return;
+    reviewLock.current = true; setReviewing(true); setFeedback(null);
+    const id = trade.id;
+    try {
+      const result = await onRecalculate(trade);
+      if (displayedId.current === id && result) setFeedback(result);
+    } catch { if (displayedId.current === id) setFeedback("reviewError"); }
+    finally { reviewLock.current = false; if (displayedId.current === id) setReviewing(false); }
+  };
   const currency = accounts.find(account => account.id === trade.accountId)?.currency;
   const money = (value: unknown) => finiteNumber(value) && currency ? formatSignedMoney(value, currency, lang) : "—";
   const planRR = plannedRR(trade);
@@ -132,20 +152,21 @@ export function TradeQuickView({
       closeLabel={am.closeLabel}
       footer={footer}
       width="md"
+      className={styles.quickView}
       data-testid="trade-quick-view"
     >
       <div className="space-y-4">
-        <div className="flex items-end justify-between gap-3 rounded-lg bg-s2/60 p-4">
+        <div className="flex items-end justify-between gap-3 rounded-lg bg-s2/40 p-3">
           <div>
             <div className="text-xs text-mu">{tt.colResult}</div>
-            <div className={cn("text-2xl font-bold tabular-nums", resultTone)}>{currency ? formatTradeValue(trade) : trade.status === "closed" && finiteNumber(trade.rMultiple) ? formatSignedR(trade.rMultiple) : "—"}</div>
+            <div className={cn("text-2xl font-bold tabular-nums", resultTone)}>{trade.status === "open" ? ov.views.openTrade : currency ? formatTradeValue(trade) : finiteNumber(trade.rMultiple) ? formatSignedR(trade.rMultiple) : "—"}</div>
           </div>
           <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", trade.direction === "long" ? "bg-long/15 text-long" : "bg-short/15 text-short")}>
             {directionLabel}
           </span>
         </div>
 
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
           <Stat label={p.labels.pnl} value={trade.status === "closed" ? money(trade.pnlMoney) : "—"} />
           <Stat label={p.labels.fees} value={money(trade.fees)} />
           <Stat label={p.labels.riskAmount} value={money(trade.riskAmount)} />
@@ -172,37 +193,47 @@ export function TradeQuickView({
               </div>
               {psScore != null && (
                 <div className="text-right">
-                  <div className="text-xs text-mu">{dict.journal.processScoreLabel}</div>
+                  <div className="text-[11px] text-mu">{polish.short.process}</div>
                   <div className={cn("text-lg font-bold", psCategory === "good" ? "text-long" : psCategory === "bad" ? "text-short" : "text-amber-300")}>{psScore}/100</div>
                 </div>
               )}
             </div>
-            {trade.processScoreSnapshot && (
-              <div className="grid grid-cols-3 gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mu"><span>{polish.rules}: {ruleSummary(trade, strat)}</span>{Boolean(trade.processScoreSnapshot?.mistakesPenalty) && <span className="text-short">−{trade.processScoreSnapshot?.mistakesPenalty}</span>}</div>
+            {trade.processScoreSnapshot && <details className={styles.scoreDetails}>
+              <summary className="cursor-pointer font-medium text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">{polish.review}</summary>
+              <div className={styles.scoreComponents}>
                 {trade.processScoreSnapshot.components.map((c) => (
-                  <div key={c.key} className="rounded-md bg-s2/60 p-2">
-                    <div className="capitalize text-mu">{c.key}</div>
+                  <div key={c.key}>
+                    <div className="text-mu">{polish.components[c.key]}</div>
                     <div className="font-semibold text-tx">
-                      {c.score}% <span className="font-normal text-mu">({c.weight}%)</span>
+                      {c.score}% <span className="font-normal text-mu">({polish.weight} {c.weight}%)</span>
                     </div>
                   </div>
                 ))}
               </div>
-            )}
             {trade.processScoreSnapshot && trade.processScoreSnapshot.mistakesPenalty > 0 && (
               <p className="text-xs text-short">
-                {dict.journal.mistakesPenaltyLabel}: -{trade.processScoreSnapshot.mistakesPenalty}
+                {polish.penalty}: −{trade.processScoreSnapshot.mistakesPenalty}
               </p>
             )}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs italic text-mu">{dict.journal.processScoreDisclaimer}</span>
+              {trade.mistakes.length > 0 && <p className="mt-1 text-short">{trade.mistakes.map(id => dict.journal.mistakes[id as keyof typeof dict.journal.mistakes] ?? id).join(" · ")}</p>}
+              <p className="mt-2 text-mu">{polish.formula} {trade.processScoreSnapshot.formulaVersion} · {fmtDate(trade.processScoreSnapshot.calculatedAt)}</p>
+              <p className="mt-1 text-mu">{polish.historical}</p>
+              <p className="mt-1 text-mu">{dict.journal.processScoreDisclaimer}</p>
+            </details>}
+            <div className="flex justify-end">
               {!readOnly && (
-                <Button variant="ghost" size="sm" onClick={() => onRecalculate(trade)}>
-                  <RefreshCw size={14} aria-hidden="true" />
-                  {dict.journal.recalculateProcessBtn}
+                <Button variant="ghost" size="sm" className={styles.recalculate} disabled={reviewing || !reviewable} onClick={recalculate}>
+                  <RefreshCw size={12} aria-hidden="true" />
+                  {reviewing ? polish.saving : dict.journal.recalculateProcessBtn}
                 </Button>
               )}
             </div>
+            {!reviewable && !readOnly && <p className="text-xs text-mu">{polish.blocked}</p>}
+            {outdated && <p className="text-xs text-amber-300" role="note">{polish.outdated}</p>}
+            {feedback && <p className="text-xs text-tx" role="status">{polish[feedback]}</p>}
+            <details className="text-sm">
+              <summary className="cursor-pointer text-xs text-mu focus-visible:ring-2 focus-visible:ring-vi">{polish.rules} · {ruleSummary(trade, strat)}</summary>
             {strat && trade.strategyVersion === strat.version && strat.rules.length > 0 && trade.ruleChecks && Object.keys(trade.ruleChecks).length > 0 && (
               <ul className="space-y-1.5" aria-label={ov.ruleChecklistTitle}>
                 {strat.rules.map((rule) => {
@@ -222,6 +253,7 @@ export function TradeQuickView({
               </ul>
             )}
             {trade.ruleChecks && Object.keys(trade.ruleChecks).length > 0 && (!strat || strat.version !== trade.strategyVersion) && <div className="space-y-1 text-xs text-mu"><p>{p.unknownVersion}</p>{Object.entries(trade.ruleChecks).map(([id, state]) => <p key={id} className="break-words">{id}: {state === "passed" ? am.rulePassed : state === "failed" ? am.ruleFailed : state === "na" ? am.ruleNA : state}</p>)}</div>}
+            </details>
           </Section>
         )}
 
