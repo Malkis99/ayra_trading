@@ -1,6 +1,8 @@
 import { Dictionary } from "../types";
+import { riskEn } from "@/lib/journal/risk/messages";
 
 export const en: Dictionary = {
+  risk: riskEn,
   notifications: {
     title: "Notifications", close: "Close", back: "Back", settings: "Notification settings", all: "All", unread: "Unread",
     read: "Mark as read", readAll: "Mark all as read", filterType: "Notification type", allTypes: "All types", more: "Load more",

@@ -4,6 +4,7 @@
 import http from "node:http";
 import crypto from "node:crypto";
 import { metadataWrite } from "./watchlist-meta.mjs";
+import { FakeRiskCloud } from "./risk-cloud.mjs";
 
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
 
@@ -21,6 +22,7 @@ function makeJwt(user, sessionId, hookClaims = {}, ageSec = 0, authAt = null, au
 }
 
 export function createFakeSupabase() {
+  const riskCloud=new FakeRiskCloud();
   const usersByEmail = new Map();
   const profiles = new Map();
   const pendingCodes = new Map(); // code -> { email, challenge, method }
@@ -1077,6 +1079,13 @@ export function createFakeSupabase() {
     if (path === "/rest/v1/rpc/game_my_day") {
       const user = userFromAuthHeader(req);
       return send(200, user ? myDays.get(user.id) ?? null : null);
+    }
+    if (path === "/rest/v1/rpc/journal_risk_read" || path === "/rest/v1/rpc/journal_risk_cas") {
+      const user=userFromAuthHeader(req);
+      if(!user||!cloudFlags.get(user.id))return send(403,{code:"42501",message:"risk_cloud_disabled"});
+      if(path.endsWith("journal_risk_read"))return send(200,riskCloud.read(user.id));
+      const body=await readBody(req);
+      const result=riskCloud.apply(user.id,body,journalRows);return send(result.status,result.data);
     }
     if (path.startsWith("/rest/v1/rpc/")) return send(200, null);
 

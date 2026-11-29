@@ -57,6 +57,12 @@ import { defaultAccountId } from "@/lib/journal/preferences";
 import { editorInstant, editorTime, editorTimeZone } from "@/lib/journal/editor-time";
 import { validEditorNumber } from "@/lib/journal/editor-number";
 import { defaultRiskPercent, realizedR } from "@/lib/journal/professional-trades";
+import { RiskTradePreview } from "./journal/risk/RiskTradePreview";
+import { useRisk } from "@/lib/journal/risk/use-risk";
+import { prepareTradeRisk,finalizeTradeRisk,type RiskTicket } from "@/lib/journal/risk/trade-receipt";
+import { riskScopeTicket } from "@/lib/journal/risk/store";
+import type { RiskReceipt } from "@/lib/journal/risk/types";
+import { assignedRisk } from "@/lib/journal/risk/model";
 
 interface AddTradeModalProps {
   isOpen: boolean;
@@ -140,6 +146,10 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
     getTradingPlan,
   } = useJournal();
   const { gameState } = useGame();
+  const personalRisk = useRisk();
+  const [pendingRisk,setPendingRisk] = useState<{receipt:RiskReceipt|null;trade:Trade;ticket:RiskTicket}|null>(null);
+  const [riskAcknowledged,setRiskAcknowledged] = useState(false);
+  useEffect(()=>{if(!isOpen){setPendingRisk(null);setRiskAcknowledged(false);}},[isOpen]);
 
   const todayStr = getLocalDateString(new Date(), gameState.profile?.timezone);
   const todayPlan = getTradingPlan(todayStr);
@@ -598,8 +608,18 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
 
     saving.current = true; setIsSaving(true);
     try {
+    const riskTicket=riskScopeTicket();
+    let riskReceipt:RiskReceipt|null=null,riskFailure=false;
+    if(personalRisk.row?.bundle.systems.length&&selectedAccount) {
+      try {riskReceipt=await prepareTradeRisk({account:selectedAccount,trade:tradeToSave,trades,timezone:gameState.profile?.timezone||"UTC",plan:getTradingPlan(getLocalDateString(new Date(tradeToSave.openedAt),gameState.profile?.timezone))},riskTicket,riskAcknowledged);}
+      catch{riskFailure=true;}
+    }
+    if(!riskTicket.active())return false;
     await Promise.resolve(saveTrade(tradeToSave));
-    if (editSpace.current !== AppStorage.getActiveSpaceId()) return false;
+    if (editSpace.current !== AppStorage.getActiveSpaceId()||!riskTicket.active()) return false;
+    if(riskReceipt) {try{await finalizeTradeRisk(riskReceipt,tradeToSave,riskTicket);}catch{riskFailure=true;}}
+    if(!riskTicket.active())return false;
+    if(riskFailure&&riskTicket.active())setPendingRisk({receipt:riskReceipt,trade:tradeToSave,ticket:riskTicket});
     if (!initialTrade) clearDraft();
 
     let propToastText = "";
@@ -638,7 +658,9 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
       showToast(initialTrade ? t.tradeUpdatedToast : t.tradeSavedToast);
     }
 
-    if (addAnother) {
+    if (riskFailure) {
+      showToast(dict.risk.receiptFailed,undefined,undefined,"risk");
+    } else if (addAnother) {
       // Keep account & instrument, new id for the next trade
       resetFields();
       setOpenedAt(getCurrentLocalIso());
@@ -682,6 +704,12 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
   const originalCurrency = accounts.find(a => a.id === initialTrade?.accountId)?.currency;
   const currencyUnit = selectedAccount?.currency === "USD" || !selectedAccount ? "$" : selectedAccount.currency;
   const selectedStrategy = activeStrategies.find((s) => s.id === strategyId);
+  const riskOpening=editorInstant(openedAt,nowInstants.current.open??initialTrade?.openedAt).iso;
+  const riskVersion=personalRisk.row&&riskOpening?assignedRisk(personalRisk.row.bundle,accountId,riskOpening)?.version:null;
+  const riskPreviewTrade:Trade|null=selectedAccount&&riskOpening?{
+    id:activeTradeId||initialTrade?.id||"preview",accountId,instrument:normalizeInstrument(instrument),direction,status:"open",result:"breakeven",openedAt:riskOpening,createdAt:initialTrade?.createdAt??riskOpening,updatedAt:riskOpening,verification:"unverified",source:"manual",schemaVersion:initialTrade?.schemaVersion??3,
+    riskPercent:parseNumberInput(riskPercentInput)??undefined,riskAmount:parseNumberInput(riskAmount)??undefined,entryPrice:parseNumberInput(entryPrice)??undefined,stopLoss:parseNumberInput(stopLoss)??undefined,takeProfit:parseNumberInput(takeProfit)??undefined,session:session||undefined,strategyId:strategyId||null,emotions:[],mistakes:[],
+  }:null;
 
   const preTrade = (() => {
     if (!selectedAccount || !selectedAccount.propRules || !selectedAccount.propRules.startedAt) return null;
@@ -696,16 +724,22 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
   const footer = showQuickAccount || activeAccounts.length === 0 ? undefined : (
     <div className="space-y-2">
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Button className="flex-1" disabled={isSaving} onClick={e => { if (e.detail < 2) void handleSave(false); }}>
+        <Button className="flex-1" disabled={isSaving||!!pendingRisk} onClick={e => { if (e.detail < 2) void handleSave(false); }}>
           {isSaving ? t.editorSaving : t.saveBtn}
         </Button>
         {!initialTrade && (
-          <Button variant="secondary" disabled={isSaving} onClick={e => { if (e.detail < 2) void handleSave(true); }}>
+          <Button variant="secondary" disabled={isSaving||!!pendingRisk} onClick={e => { if (e.detail < 2) void handleSave(true); }}>
             {t.saveAndAddAnotherBtn}
           </Button>
         )}
       </div>
       {errors.general && <p className="text-sm text-danger" role="alert">{t.editorSaveError}</p>}
+      {pendingRisk&&<div role="alert" className="space-y-2 text-xs text-amber-300"><p>{dict.risk.receiptFailed}</p><Button variant="secondary" disabled={isSaving} onClick={()=>void(async()=>{
+        const pending=pendingRisk,account=accounts.find(account=>account.id===pending.trade.accountId);if(!account||!pending.ticket.active())return;
+        setIsSaving(true);
+        try{const receipt=pending.receipt??await prepareTradeRisk({account,trade:pending.trade,trades,timezone:gameState.profile?.timezone||"UTC",plan:getTradingPlan(getLocalDateString(new Date(pending.trade.openedAt),gameState.profile?.timezone))},pending.ticket);if(receipt)await finalizeTradeRisk(receipt,pending.trade,pending.ticket);if(pending.ticket.active()){setPendingRisk(null);showToast(dict.risk.receiptSaved);onClose();}}
+        catch{if(pending.ticket.active())showToast(dict.risk.receiptFailed);}finally{if(pending.ticket.active())setIsSaving(false);}
+      })()}>{dict.risk.retryReceipt}</Button></div>}
       <p className="hidden text-center text-xs text-mu md:block">{t.shortcutHint}</p>
     </div>
   );
@@ -721,6 +755,9 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
       data-testid="add-trade-drawer"
     >
       <div className="space-y-5" onKeyDown={onKeyDown} aria-busy={isSaving}>
+        {riskPreviewTrade&&selectedAccount&&<RiskTradePreview context={{account:selectedAccount,trade:riskPreviewTrade,trades,timezone:gameState.profile?.timezone||"UTC",plan:getTradingPlan(getLocalDateString(new Date(riskPreviewTrade.openedAt),gameState.profile?.timezone))}}/>}
+        {personalRisk.error&&<p role="alert" className="text-xs text-amber-300">{dict.risk.readOnly}</p>}
+        {riskVersion?.rules.some(rule=>rule.enabled&&rule.reaction==="confirm")&&<label className="flex items-start gap-2 text-xs text-mu"><input type="checkbox" checked={riskAcknowledged} onChange={event=>setRiskAcknowledged(event.target.checked)}/>{dict.risk.confirmAck}</label>}
         {draftRestored && (
           <div className="flex items-center justify-between gap-3 rounded-md border border-vi/40 bg-vi/10 px-3 py-2 text-sm text-tx" role="status">
             <span>{t.draftRestored}</span>

@@ -8,9 +8,14 @@ for (const width of [360, 390, 1440]) for (const lang of ["ru", "en"] as const) 
     try {
       await page.addInitScript(language => { localStorage.setItem("ayra_guest_dismissed", "1"); localStorage.setItem("ayra_lang", language); }, lang);
       await page.goto("/market");
-      await expect(page.getByRole("tab")).toHaveText(lang === "ru"
+      const marketTabs = page.getByRole("tablist", { name: lang === "ru" ? "Разделы рынка" : "Market sections", exact: true }).getByRole("tab");
+      await expect(marketTabs).toHaveText(lang === "ru"
         ? ["Обзор", "График", "Календарь", "Новости", "Экономика", "Список наблюдения"]
         : ["Overview", "Chart", "Calendar", "News", "Economy", "Watchlist"]);
+      // Overview categories are a separate tablist, not additional Market destinations.
+      await expect(page.getByRole("tablist", { name: lang === "ru" ? "Категории" : "Categories", exact: true }).getByRole("tab")).toHaveText(lang === "ru"
+        ? ["Валюты", "Индексы", "Крипта", "Сырьё и металлы", "Облигации и доходности"]
+        : ["Forex", "Indices", "Crypto", "Commodities and metals", "Bonds and yields"]);
       await expect(page.getByRole("tab", { name: /Бэктест|Backtest/ })).toHaveCount(0);
       if (process.env.AYRA_BACKTEST_SCREENSHOTS && width !== 390)
         await page.screenshot({ path: `${process.env.AYRA_BACKTEST_SCREENSHOTS}/market-${width}-${lang}.png` });

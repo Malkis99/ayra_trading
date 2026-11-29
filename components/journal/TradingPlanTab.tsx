@@ -40,6 +40,7 @@ import { PlanSaveQueue, shiftPlanDay, type PlanSaveState } from "@/lib/journal/p
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import styles from "./TradingPlan.module.css";
 import { DailyPlanOverview } from "./DailyPlanOverview";
+import { RiskDayPlan } from "./risk/RiskDayPlan";
 
 export const STANDARD_CHECKLIST_KEYS = [
   "bias_defined",
@@ -50,12 +51,13 @@ export const STANDARD_CHECKLIST_KEYS = [
 ] as const;
 
 const subscribeSpace = (notify: () => void) => spaceTabChannel.subscribe(() => notify());
-export function TradingPlanTab() {
+export function TradingPlanTab({onConfigureRisk}:{onConfigureRisk?:(accountId:string)=>void}={}) {
   const scope = useSyncExternalStore(subscribeSpace, () => AppStorage.getActiveSpaceId(), () => "guest");
-  return <TradingPlanEditor key={scope} scope={scope} />;
+  return <TradingPlanEditor key={scope} scope={scope} onConfigureRisk={onConfigureRisk}/>;
 }
 
-function TradingPlanEditor({ scope }: { scope: string }) {
+function TradingPlanEditor({ scope,onConfigureRisk }: { scope: string;onConfigureRisk?:(accountId:string)=>void }) {
+  const [hasRiskSystem,setHasRiskSystem]=useState(false);
   const { dict, lang, showToast } = useApp();
   const { gameState, gameDay, checkAndClosePlanQuests, recordPlanAchievements } = useGame();
   const {
@@ -614,7 +616,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
             );
           })()}
 
-          <DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
+          {hasRiskSystem?<details className="rounded-lg border border-line p-3"><summary className="cursor-pointer text-xs text-mu">{dict.risk.daily.legacy} · {dict.journal.planWorkspace.overview}</summary><DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict}/></details>:<DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict}/>}
+          <RiskDayPlan date={dayPlan.date} onConfigure={onConfigureRisk} onSystem={setHasRiskSystem}/>
 
           {/* Card Blocks Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -858,7 +861,9 @@ function TradingPlanEditor({ scope }: { scope: string }) {
             </div>
 
             {/* BLOCK 4: LIMITS */}
-            <div id="plan-limits" className="scroll-mt-24 data-[focused=true]:ring-2 data-[focused=true]:ring-vi card p-4 space-y-3 border border-line">
+            <details id="plan-limits" open={!hasRiskSystem} className="scroll-mt-24 data-[focused=true]:ring-2 data-[focused=true]:ring-vi card p-4 space-y-3 border border-line">
+              <summary className="cursor-pointer text-sm font-semibold">{hasRiskSystem?dict.risk.daily.legacy:dict.journal.tradingPlan.limitsTitle}</summary>
+              {hasRiskSystem&&<p className="text-xs text-mu">{dict.risk.daily.legacyHelp}</p>}
               <div className="flex justify-between items-center border-b border-line pb-2">
                 <h4 className="font-bold text-sm text-tx">
                   {dict.journal.tradingPlan.limitsTitle}
@@ -1000,7 +1005,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                   />
                 </div>
               </div>
-            </div>
+            </details>
 
             {/* BLOCK 5: CHECKLIST */}
             <div id="plan-checklist" className="scroll-mt-24 data-[focused=true]:ring-2 data-[focused=true]:ring-vi card p-4 space-y-3 border border-line lg:col-span-2">
