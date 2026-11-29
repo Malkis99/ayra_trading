@@ -16,6 +16,8 @@ type DrawerProps = {
   footer?: React.ReactNode;
   /** Desktop width of the side panel. */
   width?: "md" | "lg";
+  /** Optional presentation scope; default visuals and lifecycle are unchanged. */
+  className?: string;
   "data-testid"?: string;
 };
 
@@ -27,7 +29,7 @@ const FOCUSABLE =
  * Side panel on the right from 768px, bottom sheet on phones. Focus trap, Esc and backdrop close,
  * focus returns to the opener. Popovers inside stop Esc themselves, so Esc closes them first.
  */
-export function Drawer({ isOpen, onClose, title, subtitle, closeLabel, children, footer, width = "lg", "data-testid": testId }: DrawerProps) {
+export function Drawer({ isOpen, onClose, title, subtitle, closeLabel, children, footer, width = "lg", className, "data-testid": testId }: DrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const onCloseRef = useRef(onClose);
@@ -90,11 +92,11 @@ export function Drawer({ isOpen, onClose, title, subtitle, closeLabel, children,
           "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-2xl border-t motion-safe:animate-[ayraSheetUp_220ms_ease-out]",
           // tablet/desktop: right panel
           "md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:rounded-none md:rounded-l-2xl md:border-l md:border-t-0 md:motion-safe:animate-[ayraSlideIn_220ms_ease-out]",
-          WIDTHS[width]
+          WIDTHS[width], className
         )}
       >
         <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-edge md:hidden" aria-hidden="true" />
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 pb-3 pt-3 md:pt-5">
+        <div data-ui="drawer-header" className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 pb-3 pt-3 md:pt-5">
           <div className="min-w-0">
             <h2 id={titleId} className="font-serif text-xl font-bold text-tx">
               {title}
@@ -110,8 +112,8 @@ export function Drawer({ isOpen, onClose, title, subtitle, closeLabel, children,
             <X size={20} aria-hidden="true" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
-        {footer && <div className="shrink-0 border-t border-line bg-s1 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>}
+        <div data-ui="drawer-content" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+        {footer && <div data-ui="drawer-footer" className="shrink-0 border-t border-line bg-s1 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>}
       </div>
     </div>,
     document.body
@@ -134,7 +136,7 @@ export function FormSection({ title, summary, open, onToggle, children, icon, id
   const autoId = useId();
   const id = idProp ?? autoId;
   return (
-    <section className="rounded-lg border border-line bg-ink/40">
+    <section data-ui="form-section" className="rounded-lg border border-line bg-ink/40">
       <h3>
         <button
           type="button"
@@ -152,7 +154,7 @@ export function FormSection({ title, summary, open, onToggle, children, icon, id
         </button>
       </h3>
       {open && (
-        <div id={`${id}-panel`} className="space-y-4 border-t border-line px-4 pb-4 pt-4">
+        <div data-ui="form-section-content" id={`${id}-panel`} className="space-y-4 border-t border-line px-4 pb-4 pt-4">
           {children}
         </div>
       )}

@@ -1,0 +1,35 @@
+import React from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { TradeInlineEdit } from "./TradeInlineEdit";
+import { ru } from "@/lib/i18n/dictionaries/ru";
+import type { Trade } from "@/lib/journal/types";
+vi.mock("@/lib/storage", () => ({ AppStorage: { getActiveSpaceId: () => "guest" } }));
+afterEach(cleanup);
+const trade: Trade = { id: "a", accountId: "a", instrument: "EURUSD", status: "closed", direction: "long", result: "win", openedAt: "2026-11-29T10:00:00Z", createdAt: "2026-11-29T10:00:00Z", updatedAt: "2026-11-29T10:00:00Z", source: "manual", verification: "unverified", emotions: [], mistakes: [], schemaVersion: 6 };
+it("acknowledges only a resolved write, serializes clicks and keeps the portal outside the table", async () => {
+  let resolve!: () => void;
+  const save = vi.fn(() => new Promise<void>(done => { resolve = done; }));
+  const parent = vi.fn();
+  render(<div onClick={parent}><TradeInlineEdit kind="session" trade={trade} instruments={[]} dict={ru} onSave={save}>—</TradeInlineEdit></div>);
+  fireEvent.click(screen.getByRole("button", { name: "Сессия: EURUSD" }));
+  const london = screen.getByRole("button", { name: ru.journal.sessions.london });
+  fireEvent.click(london); fireEvent.click(london);
+  expect(save).toHaveBeenCalledTimes(1); expect(parent).not.toHaveBeenCalled();
+  expect(screen.queryByText(ru.journal.polish.saved)).toBeNull();
+  await act(async () => resolve());
+  expect(screen.getByRole("status").textContent).toBe(ru.journal.polish.saved);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Сессия: EURUSD" }));
+});
+it("failed writes show an error, never Saved; read-only disables mutations", async () => {
+  const save = vi.fn(async () => { throw new Error("Unavailable"); });
+  const { rerender } = render(<TradeInlineEdit kind="session" trade={trade} instruments={[]} dict={ru} onSave={save}>—</TradeInlineEdit>);
+  fireEvent.click(screen.getByRole("button", { name: "Сессия: EURUSD" }));
+  fireEvent.click(screen.getByRole("button", { name: ru.journal.sessions.london }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(ru.journal.polish.saveError));
+  expect(screen.queryByText(ru.journal.polish.saved)).toBeNull();
+  rerender(<TradeInlineEdit kind="session" trade={trade} instruments={[]} dict={ru} onSave={save} readOnly>—</TradeInlineEdit>);
+  expect(screen.getByRole("button", { name: ru.journal.sessions.london }).hasAttribute("disabled")).toBe(true);
+});
