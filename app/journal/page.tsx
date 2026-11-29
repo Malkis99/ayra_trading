@@ -80,6 +80,7 @@ export default function JournalPage() {
   const searchParams = useSearchParams();
   // The URL is the durable tab state, including Back/Forward and legacy analytics links.
   const [activeTab, setActiveTabState] = useState<JournalTab>(() => journalTab(searchParams.get("tab")));
+  const wideWorkspace = activeTab === "trades" || activeTab === "plan";
   const setActiveTab = (tab: JournalTab) => {
     setActiveTabState(tab);
     if (typeof window !== "undefined") {
@@ -532,8 +533,8 @@ export default function JournalPage() {
         lang={lang}
       />
 
-      <div className={`grid grid-cols-1 gap-4 ${activeTab === "trades" ? "items-start" : "xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start"}`}>
-        <div className={`min-w-0 space-y-4 ${activeTab === "trades" ? "order-1" : "order-2 xl:order-1"}`}>
+      <div className={`grid grid-cols-1 gap-4 ${wideWorkspace ? "items-start" : "xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start"}`}>
+        <div className={`min-w-0 space-y-4 ${wideWorkspace ? "order-1" : "order-2 xl:order-1"}`}>
           <Tabs<JournalTab> items={journalTabs} value={activeTab} onChange={setActiveTab} label={dict.journal.title} idPrefix="journal" />
 
       <div role="tabpanel" id={`journal-panel-${activeTab}`} aria-labelledby={`journal-tab-${activeTab}`} tabIndex={0} className="min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
@@ -780,7 +781,7 @@ export default function JournalPage() {
       </div>
         </div>
 
-        <div className={activeTab === "trades" ? "order-2" : "order-1 xl:sticky xl:top-4 xl:order-2"}>
+        <div className={wideWorkspace ? "order-2" : "order-1 xl:sticky xl:top-4 xl:order-2"}>
           <TodayPanel
             trades={activeTrades}
             plan={isDemoMode ? null : todayPlan}
@@ -795,7 +796,7 @@ export default function JournalPage() {
             onOpenPlan={() => setActiveTab("plan")}
             onOpenTrade={setSelectedTrade}
             readOnly={isDemoMode}
-            compact={activeTab === "trades"}
+            compact={wideWorkspace}
           />
         </div>
       </div>

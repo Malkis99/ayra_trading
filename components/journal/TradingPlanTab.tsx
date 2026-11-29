@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { useJournal } from "@/lib/journal/context";
@@ -33,7 +33,13 @@ import {
   Sparkles,
   Info,
 } from "lucide-react";
-import { Checkbox, DateTimePicker, Segmented } from "@/components/ui";
+import { Button, Checkbox, DateTimePicker, Segmented } from "@/components/ui";
+import { AppStorage } from "@/lib/storage";
+import { spaceTabChannel } from "@/lib/auth/space-channel";
+import { PlanSaveQueue, shiftPlanDay, type PlanSaveState } from "@/lib/journal/plan-workspace";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import styles from "./TradingPlan.module.css";
+import { DailyPlanOverview } from "./DailyPlanOverview";
 
 export const STANDARD_CHECKLIST_KEYS = [
   "bias_defined",
@@ -43,7 +49,13 @@ export const STANDARD_CHECKLIST_KEYS = [
   "ready_to_follow_plan",
 ] as const;
 
+const subscribeSpace = (notify: () => void) => spaceTabChannel.subscribe(() => notify());
 export function TradingPlanTab() {
+  const scope = useSyncExternalStore(subscribeSpace, () => AppStorage.getActiveSpaceId(), () => "guest");
+  return <TradingPlanEditor key={scope} scope={scope} />;
+}
+
+function TradingPlanEditor({ scope }: { scope: string }) {
   const { dict, lang, showToast } = useApp();
   const { gameState, gameDay, checkAndClosePlanQuests, recordPlanAchievements } = useGame();
   const {
@@ -82,6 +94,7 @@ export function TradingPlanTab() {
         return;
       }
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (el instanceof HTMLDetailsElement) el.open = true;
       el.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
       el.querySelector<HTMLElement>("input, textarea, select, button")?.focus({ preventScroll: true });
       el.setAttribute("data-focused", "true");
@@ -94,21 +107,20 @@ export function TradingPlanTab() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Selected Day (Date object & YYYY-MM-DD string)
-  const [selectedDayDate, setSelectedDayDate] = useState<Date>(new Date());
+  // Explicit calendar date in the profile timezone; not a device-local midnight.
+  const [dayStr, setDayStr] = useState(() => getLocalDateString(new Date(), gameState.profile?.timezone));
+  const dayChosen = useRef(false);
+  const initialDayOffset = useRef(0);
 
   // A link from Quests to tomorrow's plan (`?day=tomorrow`, the mission «Plan for tomorrow»): open that day once
   useEffect(() => {
     const url = new URL(window.location.href);
     if (url.searchParams.get("day") !== "tomorrow") return;
-    setSelectedDayDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
+    initialDayOffset.current = 1;
+    setDayStr(shiftPlanDay(getLocalDateString(new Date(), gameState.profile?.timezone), 1));
     url.searchParams.delete("day");
     window.history.replaceState(window.history.state, "", url.toString());
-  }, []);
-  const dayStr = useMemo(() => {
-    return getLocalDateString(selectedDayDate, gameState.profile?.timezone);
-  }, [selectedDayDate, gameState.profile?.timezone]);
-
+  }, [gameState.profile?.timezone]);
   // Selected Week (Date object & Monday YYYY-MM-DD string)
   const [selectedWeekDate, setSelectedWeekDate] = useState<Date>(new Date());
   const mondayStr = useMemo(() => {
@@ -144,192 +156,107 @@ export function TradingPlanTab() {
     };
   });
 
-  // Save status: 'saved' | 'saving' | 'idle'
-  const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "idle">("saved");
-
-  // Every day plan of the Journal as it is now (read from timers and the unmount flush, so never a stale copy)
+  const [daySaveState, setDaySaveState] = useState<PlanSaveState>(() => getTradingPlan(dayStr) ? "saved" : "idle");
+  const [weekSaveState, setWeekSaveState] = useState<PlanSaveState>(() => getWeekPlan(mondayStr) ? "saved" : "idle");
+  const saveStatus = mode === "day" ? daySaveState : weekSaveState;
+  const mounted = useRef(true);
   const plansRef = useRef(plans);
   plansRef.current = plans;
-  /**
-   * Saves the day plan, closes its quests as before and checks the day-plan achievements (firstPlan, firstReview, plans7)
-   * with every day plan — the saved one included: their rule needs the Journal's plans, which were never passed (Q4.7).
-   */
-  const savePlanAndCheck = useCallback(
-    (plan: TradingPlan) => {
-      // the saved copy carries the time of the first save (catalog 3: «made today»)
-      const saved = saveTradingPlan(plan);
-      checkAndClosePlanQuests(saved, trades);
-      recordPlanAchievements([saved, ...plansRef.current.filter((p) => p.date !== saved.date)]);
-    },
-    [saveTradingPlan, checkAndClosePlanQuests, recordPlanAchievements, trades]
-  );
-
-  // References for debounce timers and pending flush
-  const daySaveTimer = useRef<NodeJS.Timeout | null>(null);
-  const weekSaveTimer = useRef<NodeJS.Timeout | null>(null);
-  const pendingDayPlanRef = useRef<TradingPlan | null>(null);
-  const pendingWeekPlanRef = useRef<WeekPlan | null>(null);
-
-  // Sync state when dayStr changes
-  useEffect(() => {
-    // Flush pending day plan first if switching days
-    if (pendingDayPlanRef.current) {
-      savePlanAndCheck(pendingDayPlanRef.current);
-      pendingDayPlanRef.current = null;
-    }
-
-    const existing = getTradingPlan(dayStr);
-    if (existing) {
-      setDayPlan(existing);
-    } else {
-      const nowIso = new Date().toISOString();
-      setDayPlan({
-        date: dayStr,
-        bias: [],
-        levels: [],
-        events: [],
-        checklist: STANDARD_CHECKLIST_KEYS.map((key) => ({ key, done: false })),
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      });
-    }
-    setSaveStatus("saved");
-  }, [dayStr, getTradingPlan]);
-
-  // Sync state when mondayStr changes
-  useEffect(() => {
-    if (pendingWeekPlanRef.current) {
-      saveWeekPlan(pendingWeekPlanRef.current);
-      pendingWeekPlanRef.current = null;
-    }
-
-    const existing = getWeekPlan(mondayStr);
-    if (existing) {
-      setWeekPlanState(existing);
-    } else {
-      const nowIso = new Date().toISOString();
-      setWeekPlanState({
-        weekStartDate: mondayStr,
-        goals: [""],
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      });
-    }
-    setSaveStatus("saved");
-  }, [mondayStr, getWeekPlan]);
-
-  // Flush on unmount & window unload
+  // Existing quest/achievement conditions and call arguments are unchanged.
+  const savePlanAndCheck = useCallback((plan: TradingPlan) => {
+    const saved = saveTradingPlan(plan);
+    checkAndClosePlanQuests(saved, trades);
+    recordPlanAchievements([saved, ...plansRef.current.filter(p => p.date !== saved.date)]);
+    return saved;
+  }, [saveTradingPlan, checkAndClosePlanQuests, recordPlanAchievements, trades]);
+  const dayRef = useRef(dayPlan);
+  const weekRef = useRef(weekPlanState);
+  const writeDay = useRef<(plan: TradingPlan) => void>(() => {});
+  const writeWeek = useRef<(plan: WeekPlan) => void>(() => {});
+  writeDay.current = plan => {
+    const saved = savePlanAndCheck(plan);
+    if (mounted.current && dayRef.current === plan) { dayRef.current = saved; setDayPlan(saved); }
+  };
+  writeWeek.current = plan => {
+    const saved = saveWeekPlan(plan);
+    if (mounted.current && weekRef.current === plan) { weekRef.current = saved; setWeekPlanState(saved); }
+  };
+  const dayQueue = useMemo(() => new PlanSaveQueue<TradingPlan>(plan => writeDay.current(plan), () => AppStorage.getActiveSpaceId(), scope, state => { if (mounted.current) setDaySaveState(state); }), [scope]);
+  const weekQueue = useMemo(() => new PlanSaveQueue<WeekPlan>(plan => writeWeek.current(plan), () => AppStorage.getActiveSpaceId(), scope, state => { if (mounted.current) setWeekSaveState(state); }), [scope]);
   const flushPending = useCallback(() => {
-    if (pendingDayPlanRef.current) {
-      savePlanAndCheck(pendingDayPlanRef.current);
-      pendingDayPlanRef.current = null;
-    }
-    if (pendingWeekPlanRef.current) {
-      saveWeekPlan(pendingWeekPlanRef.current);
-      pendingWeekPlanRef.current = null;
-    }
-  }, [savePlanAndCheck, saveWeekPlan]);
-
+    const daySaved = dayQueue.flush();
+    const weekSaved = weekQueue.flush();
+    return daySaved && weekSaved;
+  }, [dayQueue, weekQueue]);
   useEffect(() => {
-    const handleBeforeUnload = () => {
-      flushPending();
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-      flushPending();
-    };
+    // Profile data can arrive after hydration. Follow its today until the person edits/navigates.
+    if (!dayChosen.current) setDayStr(shiftPlanDay(getLocalDateString(new Date(), gameState.profile?.timezone), initialDayOffset.current));
+  }, [gameState.profile?.timezone]);
+  useEffect(() => {
+    const existing = getTradingPlan(dayStr);
+    const now = new Date().toISOString();
+    const plan = existing || { date: dayStr, bias: [], levels: [], events: [], checklist: STANDARD_CHECKLIST_KEYS.map(key => ({ key, done: false })), createdAt: now, updatedAt: now };
+    dayRef.current = plan; setDayPlan(plan); setDaySaveState(existing ? "saved" : "idle");
+  }, [dayStr, getTradingPlan]);
+  useEffect(() => {
+    const existing = getWeekPlan(mondayStr);
+    const now = new Date().toISOString();
+    const plan = existing || { weekStartDate: mondayStr, goals: [""], createdAt: now, updatedAt: now };
+    weekRef.current = plan; setWeekPlanState(plan); setWeekSaveState(existing ? "saved" : "idle");
+  }, [mondayStr, getWeekPlan]);
+  useEffect(() => {
+    mounted.current = true;
+    const beforeUnload = (event: BeforeUnloadEvent) => { if (!flushPending()) { event.preventDefault(); event.returnValue = ""; } };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => { mounted.current = false; window.removeEventListener("beforeunload", beforeUnload); flushPending(); };
   }, [flushPending]);
-
-  // Trigger day plan auto-save with ~500ms debounce
-  const updateDayPlan = useCallback(
-    (updater: (prev: TradingPlan) => TradingPlan) => {
-      setDayPlan((prev) => {
-        const next = updater(prev);
-        const updatedWithTs: TradingPlan = {
-          ...next,
-          updatedAt: new Date().toISOString(),
-        };
-        pendingDayPlanRef.current = updatedWithTs;
-        setSaveStatus("saving");
-
-        if (daySaveTimer.current) clearTimeout(daySaveTimer.current);
-        daySaveTimer.current = setTimeout(() => {
-          if (pendingDayPlanRef.current) {
-            savePlanAndCheck(pendingDayPlanRef.current);
-            pendingDayPlanRef.current = null;
-            setSaveStatus("saved");
-          }
-        }, 500);
-
-        return updatedWithTs;
-      });
-    },
-    [savePlanAndCheck]
-  );
-
-  // Trigger week plan auto-save with ~500ms debounce
-  const updateWeekPlan = useCallback(
-    (updater: (prev: WeekPlan) => WeekPlan) => {
-      setWeekPlanState((prev) => {
-        const next = updater(prev);
-        const updatedWithTs: WeekPlan = {
-          ...next,
-          updatedAt: new Date().toISOString(),
-        };
-        pendingWeekPlanRef.current = updatedWithTs;
-        setSaveStatus("saving");
-
-        if (weekSaveTimer.current) clearTimeout(weekSaveTimer.current);
-        weekSaveTimer.current = setTimeout(() => {
-          if (pendingWeekPlanRef.current) {
-            saveWeekPlan(pendingWeekPlanRef.current);
-            pendingWeekPlanRef.current = null;
-            setSaveStatus("saved");
-          }
-        }, 500);
-
-        return updatedWithTs;
-      });
-    },
-    [saveWeekPlan]
-  );
+  const updateDayPlan = useCallback((updater: (previous: TradingPlan) => TradingPlan) => {
+    dayChosen.current = true;
+    const next = { ...updater(dayRef.current), updatedAt: new Date().toISOString() };
+    dayRef.current = next; setDayPlan(next); dayQueue.enqueue(next);
+  }, [dayQueue]);
+  const updateWeekPlan = useCallback((updater: (previous: WeekPlan) => WeekPlan) => {
+    const next = { ...updater(weekRef.current), updatedAt: new Date().toISOString() };
+    weekRef.current = next; setWeekPlanState(next); weekQueue.enqueue(next);
+  }, [weekQueue]);
 
   // Day Navigation handlers
   const handlePrevDay = () => {
-    const prev = new Date(selectedDayDate);
-    prev.setDate(prev.getDate() - 1);
-    setSelectedDayDate(prev);
+    dayChosen.current = true;
+    if (flushPending()) setDayStr(previous => shiftPlanDay(previous, -1));
   };
 
   const handleNextDay = () => {
-    const next = new Date(selectedDayDate);
-    next.setDate(next.getDate() + 1);
-    setSelectedDayDate(next);
+    dayChosen.current = true;
+    if (flushPending()) setDayStr(previous => shiftPlanDay(previous, 1));
   };
 
   const handleTodayDay = () => {
-    setSelectedDayDate(new Date());
+    dayChosen.current = true;
+    if (flushPending()) setDayStr(getLocalDateString(new Date(), gameState.profile?.timezone));
   };
 
   // Week Navigation handlers
   const handlePrevWeek = () => {
+    if (!flushPending()) return;
     const prev = new Date(selectedWeekDate);
     prev.setDate(prev.getDate() - 7);
     setSelectedWeekDate(prev);
   };
 
   const handleNextWeek = () => {
+    if (!flushPending()) return;
     const next = new Date(selectedWeekDate);
     next.setDate(next.getDate() + 7);
     setSelectedWeekDate(next);
   };
 
   const handleThisWeek = () => {
-    setSelectedWeekDate(new Date());
+    if (flushPending()) setSelectedWeekDate(new Date());
   };
 
   // Copy previous day's plan
+  const [copyConfirm, setCopyConfirm] = useState(false);
   const handleCopyPreviousPlan = () => {
     // Find last existing plan before current dayStr
     const allSorted = [...plans]
@@ -363,39 +290,8 @@ export function TradingPlanTab() {
       };
     });
 
-    showToast(dict.journal.tradingPlan.planCopiedToast);
+    if (dayQueue.flush()) showToast(dict.journal.tradingPlan.planCopiedToast);
   };
-
-  // Trades for selected day
-  const dayTrades = useMemo(() => {
-    return trades.filter((t) => t.openedAt.startsWith(dayStr));
-  }, [trades, dayStr]);
-
-  // Calculate Plan vs Fact stats
-  const planFactStats = useMemo(() => {
-    const tradesCount = dayTrades.length;
-    const maxTrades = dayPlan.limits?.maxTrades;
-
-    // First trade timestamp vs plan creation timestamp
-    const firstTradeOpenedAt = dayTrades.length > 0
-      ? dayTrades.map((t) => new Date(t.openedAt).getTime()).sort((a, b) => a - b)[0]
-      : null;
-
-    const planCreatedAt = new Date(dayPlan.createdAt).getTime();
-    const createdBeforeFirstTrade =
-      firstTradeOpenedAt != null ? planCreatedAt <= firstTradeOpenedAt : null;
-
-    // Check limit exceeded
-    const isMaxTradesExceeded = maxTrades != null && tradesCount > maxTrades;
-
-    return {
-      tradesCount,
-      maxTrades,
-      firstTradeOpenedAt,
-      createdBeforeFirstTrade,
-      isMaxTradesExceeded,
-    };
-  }, [dayTrades, dayPlan]);
 
   // Active strategy default risk tooltip
   const activeStrategyWithLimit = useMemo(() => {
@@ -542,7 +438,7 @@ export function TradingPlanTab() {
       ...prev,
       completedAt: new Date().toISOString(),
     }));
-    showToast(dict.journal.tradingPlan.dayCompletedToast);
+    if (dayQueue.flush()) showToast(dict.journal.tradingPlan.dayCompletedToast);
   };
 
   // Week Goals handlers
@@ -570,41 +466,17 @@ export function TradingPlanTab() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className={styles.plan} data-testid="trading-plan">
+      <ConfirmDialog isOpen={copyConfirm} title={dict.journal.planWorkspace.copyTitle} description={dict.journal.planWorkspace.copyDescription} confirmLabel={dict.journal.tradingPlan.copyPrevPlanBtn} cancelLabel={dict.confirmDialog.cancel} onCancel={() => setCopyConfirm(false)} onConfirm={() => { setCopyConfirm(false); handleCopyPreviousPlan(); }} />
       {/* Mode Switcher & Save Status Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-s2/60 p-3 rounded-2xl border border-line">
+      <div className={styles.toolbar}>
         <div className="flex items-center gap-2">
-          <div className="flex rounded-xl bg-s1 border border-line p-1 text-xs font-semibold">
-            <button
-              onClick={() => setMode("day")}
-              className={`py-1.5 px-3 rounded-lg transition-colors ${
-                mode === "day" ? "bg-vi text-white shadow" : "text-mu hover:text-tx"
-              }`}
-            >
-              {dict.journal.tradingPlan.dayTab}
-            </button>
-            <button
-              onClick={() => setMode("week")}
-              className={`py-1.5 px-3 rounded-lg transition-colors ${
-                mode === "week" ? "bg-vi text-white shadow" : "text-mu hover:text-tx"
-              }`}
-            >
-              {dict.journal.tradingPlan.weekTab}
-            </button>
-          </div>
-
-          <span className="text-[11px] text-mu font-medium flex items-center gap-1.5 ml-2">
-            {saveStatus === "saving" && (
-              <span className="text-amber-400 flex items-center gap-1 animate-pulse">
-                <span>●</span> {dict.journal.saving}
-              </span>
-            )}
-            {saveStatus === "saved" && (
-              <span className="text-emerald-400 flex items-center gap-1">
-                <Check size={12} /> {dict.journal.saved}
-              </span>
-            )}
-          </span>
+          <Segmented name={dict.journal.tradingPlan.dayTab} value={mode} onChange={value => { if (flushPending()) setMode(value); }} options={[
+            { value: "day" as const, label: dict.journal.tradingPlan.dayTab, tone: "accent" },
+            { value: "week" as const, label: dict.journal.tradingPlan.weekTab, tone: "accent" },
+          ]} />
+          <span role="status" aria-live="polite" className={saveStatus === "error" ? "text-danger text-xs" : "text-mu text-xs"} data-testid="plan-save-status">{dict.journal.planWorkspace[saveStatus]}</span>
+          {saveStatus === "error" && <Button size="sm" variant="secondary" onClick={flushPending}>{dict.journal.planWorkspace.retry}</Button>}
         </div>
 
         {/* Date Selector */}
@@ -614,6 +486,7 @@ export function TradingPlanTab() {
               onClick={handlePrevDay}
               className="btn-ghost p-1.5 text-mu hover:text-tx"
               title={dict.journal.prevBtn}
+              aria-label={dict.journal.prevBtn}
             >
               <ChevronLeft size={16} />
             </button>
@@ -627,18 +500,15 @@ export function TradingPlanTab() {
               mode="date"
               showNow={false}
               value={dayStr}
-              onChange={(v) => {
-                if (v) {
-                  const [y, m, d] = v.split("-").map(Number);
-                  setSelectedDayDate(new Date(y, m - 1, d));
-                }
-              }}
-              className="w-48"
+              onChange={value => { if (value && flushPending()) { dayChosen.current = true; setDayStr(value); } }}
+              className="min-w-0 flex-1 sm:w-48"
+              label={dict.journal.planWorkspace.date}
             />
             <button
               onClick={handleNextDay}
               className="btn-ghost p-1.5 text-mu hover:text-tx"
               title={dict.journal.nextBtn}
+              aria-label={dict.journal.nextBtn}
             >
               <ChevronRight size={16} />
             </button>
@@ -646,6 +516,7 @@ export function TradingPlanTab() {
         ) : (
           <div className="flex items-center gap-1.5 self-start sm:self-auto text-xs">
             <button
+              aria-label={dict.journal.prevBtn}
               onClick={handlePrevWeek}
               className="btn-ghost p-1.5 text-mu hover:text-tx"
             >
@@ -661,6 +532,7 @@ export function TradingPlanTab() {
               {mondayStr}
             </span>
             <button
+              aria-label={dict.journal.nextBtn}
               onClick={handleNextWeek}
               className="btn-ghost p-1.5 text-mu hover:text-tx"
             >
@@ -673,83 +545,12 @@ export function TradingPlanTab() {
       {/* MODE 1: DAY PLAN */}
       {mode === "day" && (
         <div className="space-y-4">
-          {/* "Plan & Fact" Banner */}
-          {(dayTrades.length > 0 || dayPlan.limits?.maxTrades != null) && (
-            <div className="card p-4 bg-s2/80 border border-line space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-line/40 pb-2">
-                <div className="flex items-center gap-2">
-                  <h4 className="font-serif font-bold text-sm text-tx">
-                    {dict.journal.tradingPlan.planFactTitle}
-                  </h4>
-                  {planFactStats.isMaxTradesExceeded && (
-                    <span className="badge-free text-[10px] text-amber-300 bg-amber-500/10 border-amber-500/30">
-                      {dict.journal.tradingPlan.limitReachedBadge}
-                    </span>
-                  )}
-                </div>
-
-                {/* Plan Created Before First Trade Badge */}
-                {planFactStats.createdBeforeFirstTrade != null && (
-                  <div className="flex items-center gap-1.5 text-xs text-mu">
-                    <span>
-                      {dict.journal.tradingPlan.createdBeforeFirstTradeLabel}
-                    </span>
-                    <span
-                      className={`font-bold px-1.5 py-0.5 rounded text-[11px] ${
-                        planFactStats.createdBeforeFirstTrade
-                          ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                          : "bg-s2 text-mu border border-line"
-                      }`}
-                    >
-                      {planFactStats.createdBeforeFirstTrade ? "✓" : "—"}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className="p-2.5 bg-s1 rounded-xl border border-line">
-                  <span className="text-mu block text-[11px]">
-                    {dict.journal.tradingPlan.tradesCountLabel}
-                  </span>
-                  <b className="text-tx text-sm font-bold">
-                    {planFactStats.maxTrades != null
-                      ? dict.journal.tradingPlan.tradesCountOf
-                          .replace("{count}", String(planFactStats.tradesCount))
-                          .replace("{max}", String(planFactStats.maxTrades))
-                      : `${planFactStats.tradesCount}`}
-                  </b>
-                </div>
-
-                <div className="p-2.5 bg-s1 rounded-xl border border-line">
-                  <span className="text-mu block text-[11px]">
-                    {dict.journal.tradingPlan.maxRiskLabel}
-                  </span>
-                  <b className="text-tx text-sm font-bold">
-                    {dayPlan.limits?.maxRiskPerTrade
-                      ? `${dayPlan.limits.maxRiskPerTrade.value} ${dayPlan.limits.maxRiskPerTrade.type.toUpperCase()}`
-                      : "—"}
-                  </b>
-                </div>
-
-                <div className="p-2.5 bg-s1 rounded-xl border border-line">
-                  <span className="text-mu block text-[11px]">
-                    {dict.journal.tradingPlan.maxDailyLossLabel}
-                  </span>
-                  <b className="text-tx text-sm font-bold">
-                    {dayPlan.limits?.maxDailyLoss
-                      ? `${dayPlan.limits.maxDailyLoss.value} ${dayPlan.limits.maxDailyLoss.type.toUpperCase()}`
-                      : "—"}
-                  </b>
-                </div>
-              </div>
-            </div>
-          )}
+          <DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
 
           {/* Copy Previous Plan Button & Prop Limits Suggestion */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
-              onClick={handleCopyPreviousPlan}
+              onClick={() => { if (dayPlan.checklist.some(item => item.done) || Object.values(dayPlan.limits || {}).some(value => value != null)) setCopyConfirm(true); else handleCopyPreviousPlan(); }}
               className="btn-ghost text-xs py-1.5 px-3 flex items-center gap-1.5 text-acc hover:text-tx border border-line rounded-xl"
             >
               <Copy size={14} />
@@ -1102,6 +903,7 @@ export function TradingPlanTab() {
                   <div className="flex gap-1">
                     <input
                       type="number"
+                      aria-label={dict.journal.tradingPlan.maxRiskPerTrade}
                       step="any"
                       value={
                         dayPlan.limits?.maxRiskPerTrade?.value != null
@@ -1148,6 +950,7 @@ export function TradingPlanTab() {
                   <div className="flex gap-1">
                     <input
                       type="number"
+                      aria-label={dict.journal.tradingPlan.maxDailyLoss}
                       step="any"
                       value={
                         dayPlan.limits?.maxDailyLoss?.value != null
@@ -1193,6 +996,7 @@ export function TradingPlanTab() {
                   </label>
                   <input
                     type="number"
+                    aria-label={dict.journal.tradingPlan.maxTrades}
                     value={dayPlan.limits?.maxTrades != null ? dayPlan.limits.maxTrades : ""}
                     onChange={(e) => {
                       const val = e.target.value ? parseInt(e.target.value, 10) : undefined;
@@ -1293,8 +1097,8 @@ export function TradingPlanTab() {
             </div>
 
             {/* BLOCK 7: DAY REVIEW (SECTION 4) */}
-            <div id="plan-review" className="scroll-mt-24 data-[focused=true]:ring-2 data-[focused=true]:ring-vi card p-5 space-y-4 border border-line lg:col-span-2 bg-s2/40">
-              <div className="flex justify-between items-center border-b border-line pb-3">
+            <details id="plan-review" className="scroll-mt-24 data-[focused=true]:ring-2 data-[focused=true]:ring-vi card p-5 space-y-4 border border-line lg:col-span-2 bg-s2/40">
+              <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
                 <div className="flex items-center gap-2">
                   <h4 className="font-serif font-bold text-base text-tx">
                     {dict.journal.tradingPlan.reviewTitle}
@@ -1305,7 +1109,8 @@ export function TradingPlanTab() {
                     </span>
                   )}
                 </div>
-              </div>
+                <ChevronRight size={15} aria-hidden="true" />
+              </summary>
 
               {/* Day Rating 1-5 */}
               <div className="space-y-1">
@@ -1484,7 +1289,7 @@ export function TradingPlanTab() {
                   <span>{dict.journal.tradingPlan.completeDayBtn}</span>
                 </button>
               </div>
-            </div>
+            </details>
           </div>
         </div>
       )}
