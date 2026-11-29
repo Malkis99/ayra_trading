@@ -15,7 +15,8 @@ import { StrategiesTab } from "@/components/journal/StrategiesTab";
 import { NoTradeTab } from "@/components/journal/NoTradeTab";
 import { TradingPlanTab } from "@/components/journal/TradingPlanTab";
 import { NotesTab } from "@/components/journal/NotesTab";
-import { calculateProcessScore } from "@/lib/journal/process-score";
+import { canReviewScore, persistReviewedTrade, reviewScore, type QuickTradePatch, type ScoreFeedback } from "@/lib/journal/score-review";
+import { journalRepository } from "@/lib/journal/cloud";
 import { getDemoTrades, DEMO_ACCOUNT } from "@/lib/journal/demo-trades";
 import { Plus, Download, AlertTriangle, Trash2, Edit2, FileUp, FileDown } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -418,23 +419,45 @@ export default function JournalPage() {
     }
   };
 
-  const handleRecalculateProcessScore = (trade: Trade) => {
-    const currentStrategy = strategies.find((s) => s.id === trade.strategyId) || null;
-    const currentAccount = accounts.find((a) => a.id === trade.accountId) || null;
-    const nowIso = new Date().toISOString();
+  const reviewBusy = useRef(false);
+  const handleRecalculateProcessScore = async (trade: Trade): Promise<ScoreFeedback> => {
+    if (isDemoMode || reviewBusy.current) return "blocked";
+    if (!canReviewScore(trade, strategies.find(s => s.id === trade.strategyId))) return "blocked";
+    reviewBusy.current = true;
+    try {
+      let message: ScoreFeedback = "current";
+      persistReviewedTrade(trade, () => journalRepository.getTrade(trade.id), next => {
+        const saved = saveTrade(next);
+        setSelectedTrade(saved);
+        message = "updated";
+        return saved;
+      }, fresh => {
+        const result = reviewScore(fresh, strategies.find(s => s.id === fresh.strategyId), accounts.find(a => a.id === fresh.accountId));
+        if (result.status === "blocked") { message = "blocked"; return fresh; }
+        if (result.status === "unchanged") return fresh;
+        return result.trade;
+      });
+      // Unchanged reviews do not refresh the historical calculation timestamp.
+      return message;
+    } catch { return "reviewError"; }
+    finally { reviewBusy.current = false; }
+  };
 
-    const psRes = calculateProcessScore(trade, currentStrategy, currentAccount, nowIso);
-    const updatedTrade: Trade = {
-      ...trade,
-      strategyVersion: currentStrategy ? currentStrategy.version : trade.strategyVersion,
-      processScore: psRes.score,
-      processScoreSnapshot: psRes.snapshot,
-      updatedAt: nowIso,
-    };
-
-    saveTrade(updatedTrade);
-    setSelectedTrade(updatedTrade);
-    showToast(dict.journal.recalculatedToast);
+  const handleQuickTradeSave = async (trade: Trade, patch: QuickTradePatch): Promise<void> => {
+    if (isDemoMode) throw new Error("Read only");
+    persistReviewedTrade(trade, () => journalRepository.getTrade(trade.id), saveTrade, fresh => {
+      const next = { ...fresh, ...patch };
+      if ("session" in patch || "ruleChecks" in patch) {
+        const strategy = strategies.find(s => s.id === fresh.strategyId);
+        if (fresh.strategyId && !canReviewScore(fresh, strategy)) throw new Error("Historical rules unavailable");
+        if (strategy) {
+          const review = reviewScore(next, strategy, accounts.find(a => a.id === fresh.accountId));
+          if (review.status === "blocked") throw new Error("Assessment unavailable");
+          return review.trade;
+        }
+      }
+      return next;
+    });
   };
 
   // Screenshots added or deleted in the quick view: keep the trade record's list in step (other devices see it)
@@ -547,6 +570,8 @@ export default function JournalPage() {
               formatTradeValue={formatTradeValue}
               onOpenTrade={setSelectedTrade}
               onAddTrade={openAddTrade}
+              onQuickSave={handleQuickTradeSave}
+              onEditTrade={setEditingTrade}
               readOnly={isDemoMode}
               onFilteredChange={setTableTrades}
             />

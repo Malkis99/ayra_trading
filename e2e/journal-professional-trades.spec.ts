@@ -34,7 +34,7 @@ async function allColumns(page: Page, lang: "ru" | "en" = "ru") {
 const rows = (page: Page) => page.evaluate<Trade[]>(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).trades);
 async function edit(page: Page) {
   await page.goto("/journal?tab=trades");
-  await table(page).locator('[data-trade-id="eur-win"]').getByRole("button").click();
+  await table(page).locator('[data-trade-id="eur-win"]').getByRole("button", { name: `${ru.journal.tradesTab.viewTradeTitle}: EURUSD`, exact: true }).click();
   await page.getByTestId("trade-quick-view").getByRole("button", { name: "Редактировать", exact: true }).click();
 }
 async function save(page: Page) {
