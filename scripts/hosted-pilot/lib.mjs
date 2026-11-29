@@ -210,3 +210,62 @@ export function readRegistry(root = "pilot-runs") {
   }
   return ids;
 }
+
+// ------------------------------------------------------------------ F. rollback: an explicit target, the whole plan checked first
+/** The migrations in the repository (supabase/migrations), without the .down files, in order. */
+export function migrationFiles(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => /^\d{4}_.+\.sql$/.test(f) && !f.endsWith(".down.sql")).sort();
+}
+const ROLLBACK_USAGE = "rollback needs --to NNNN: the oldest migration to roll back (it and every later one are rolled back; e.g. --to 0024 rolls back 0024 only)";
+/**
+ * `--to` is required: there is no default (it used to be 0001 — every migration). Missing, given twice, without a value,
+ * not 4 digits, or not a migration of this repository — refused before anything is read from or written to a database.
+ */
+export function parseRollbackTo(argv, files) {
+  const at = argv.reduce((acc, a, i) => (a === "--to" || a.startsWith("--to=") ? [...acc, i] : acc), []);
+  if (at.length === 0) return { ok: false, reason: ROLLBACK_USAGE };
+  if (at.length > 1) return { ok: false, reason: "rollback takes --to once" };
+  if (argv[at[0]].startsWith("--to=")) return { ok: false, reason: "write --to NNNN (with a space), not --to=NNNN" };
+  const to = argv[at[0] + 1];
+  if (to === undefined || to.startsWith("--")) return { ok: false, reason: ROLLBACK_USAGE };
+  if (!/^\d{4}$/.test(to) || to === "0000") return { ok: false, reason: `--to must be 4 digits of a migration (e.g. 0024), not «${to.slice(0, 20)}»` };
+  if (!files.some((f) => f.startsWith(`${to}_`))) return { ok: false, reason: `--to ${to}: there is no migration ${to} in supabase/migrations` };
+  return { ok: true, to };
+}
+/**
+ * The whole rollback, planned before any of it runs: every applied migration from the newest down to `to`. Refused —
+ * and nothing runs — if `to` is not applied, an applied one is not in this repository, or any of them has no .down file.
+ * (Before: the .down files ran one by one and the first missing one stopped the rollback half-way.)
+ */
+export function planRollback({ to, applied, files, hasDown }) {
+  const known = new Set(files);
+  const targets = [...applied].filter((f) => f.slice(0, 4) >= to).sort().reverse();
+  if (!applied.some((f) => f.startsWith(`${to}_`))) return { ok: false, reason: `${to} is not applied to this project (nothing to roll back to)`, steps: [] };
+  const unknown = targets.filter((f) => !known.has(f));
+  if (unknown.length) return { ok: false, reason: `applied but not in this repository: ${unknown.join(", ")}`, steps: [] };
+  const noDown = targets.filter((f) => !hasDown(f.replace(/\.sql$/, ".down.sql")));
+  if (noDown.length) return { ok: false, reason: `no .down file: ${noDown.join(", ")}`, steps: [] };
+  return { ok: true, reason: null, steps: targets.map((name) => ({ name, down: name.replace(/\.sql$/, ".down.sql") })) };
+}
+/**
+ * Runs a checked plan: the applied list is read, the plan made, and only then each .down file (newest first). The first
+ * error stops it; what ran before stays rolled back (each .down file is its own transaction).
+ */
+export async function runRollback({ query, to, files, hasDown, readDown }) {
+  const applied = (await query("SELECT name FROM public.ayra_pilot_migrations ORDER BY name")).rows.map((r) => r.name);
+  const plan = planRollback({ to, applied, files, hasDown });
+  const done = [];
+  if (!plan.ok) return { ok: false, reason: plan.reason, plan: [], done, failed: null };
+  for (const s of plan.steps) {
+    try {
+      await query(readDown(s.down));
+      await query("DELETE FROM public.ayra_pilot_migrations WHERE name = $1", [s.name]);
+      done.push(s.name);
+    } catch (e) {
+      await query("ROLLBACK").catch(() => undefined);
+      return { ok: false, reason: "a .down file failed", plan: plan.steps.map((x) => x.name), done, failed: { name: s.name, code: e.code ?? null, message: String(e.message).slice(0, 200) } };
+    }
+  }
+  return { ok: true, reason: null, plan: plan.steps.map((x) => x.name), done, failed: null };
+}
