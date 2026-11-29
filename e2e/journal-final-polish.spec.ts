@@ -29,6 +29,9 @@ async function shot(page: Page, name: string) {
   if (dir) { fs.mkdirSync(dir, { recursive: true }); await page.screenshot({ path: path.join(dir, `${name}.png`), fullPage: true }); }
 }
 async function openSection(page: Page, title: string) {
+  // Initial editor hydration sets both values and expanded sections in one effect.
+  // Read aria-expanded only after that effect, not before a click's auto-wait.
+  await expect(page.getByTestId("add-trade-drawer").getByTestId("instrument-input")).not.toHaveValue("");
   const button = page.getByTestId("add-trade-drawer").getByRole("button", { name: new RegExp(title) });
   if (await button.getAttribute("aria-expanded") !== "true") await button.click();
 }
@@ -147,20 +150,77 @@ test("inline session/rules/instrument: portal follows horizontal scrolling, N/A,
   await expect(quick(page)).toBeHidden();
 });
 for (const [lang, width] of [["ru", 390], ["en", 360], ["en", 1440]] as const) test(`compact ${lang} ${width}: values, empty R, mobile, original editor`, async ({ page }) => {
-  await seed(page, lang); await page.setViewportSize({ width, height: 1000 }); await page.goto("/journal?tab=trades");
+  await seed(page, lang);
+  const longName = "Wait for the confirmed entry after liquidity is reached and a clear reaction follows in the selected trading session";
+  if (lang === "en" && width === 360) await page.addInitScript(name => {
+    const data = JSON.parse(localStorage.getItem("ayra_journal_v1")!); data.strategies[0].rules[0].text = name;
+    localStorage.setItem("ayra_journal_v1", JSON.stringify(data));
+  }, longName);
+  await page.setViewportSize({ width, height: 1000 }); await page.goto("/journal?tab=trades");
   const dict = lang === "ru" ? ru : en;
   if (width === 1440) { await table(page).getByRole("radio", { name: dict.journal.overview.views.days, exact: true }).click(); await page.getByTestId("trade-day").locator("summary").first().click(); await shot(page, "en-1440-days"); }
   await table(page).getByText("EURUSD", { exact: true }).locator("visible=true").first().click();
   await expect(quick(page)).toContainText("500");
   await expect(quick(page).locator("dt").filter({ hasText: dict.journal.professional.labels.realizedR }).locator("..")).toContainText("—");
   await quick(page).getByText(dict.journal.polish.review, { exact: true }).click();
-  if (lang === "ru") await shot(page, "ru-390-score");
   await quick(page).getByRole("button", { name: dict.journal.tradesTab.editTradeBtn, exact: true }).click();
   const editor = page.getByTestId("add-trade-drawer");
   await openSection(page, dict.journal.addTradeModal.sectionContext);
-  const checklist = editor.getByRole("radiogroup", { name: "Wait for the confirmed entry" });
+  const checklist = editor.getByRole("radiogroup", { name: lang === "en" && width === 360 ? longName : "Wait for the confirmed entry" });
   await expect(checklist).toBeVisible();
-  if (lang === "en" && width === 360) await checklist.scrollIntoViewIfNeeded();
+  if (width < 768) await checklist.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (lang === "en" && width === 360) await shot(page, "en-360-editor");
+  if (lang === "ru" && width === 390) await shot(page, "ru-390-editor");
+});
+
+for (const lang of ["ru", "en"] as const) for (const width of [360, 390, 768, 1024, 1440]) test(`refined geometry ${lang} ${width}: compact controls, rows, panels and no overflow`, async ({ page }) => {
+  await seed(page, lang); await page.setViewportSize({ width, height: 900 }); await page.goto("/journal?tab=trades");
+  const dict = lang === "ru" ? ru : en;
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (width >= 768) {
+    const height = (await row(page).boundingBox())!.height;
+    expect(height).toBeGreaterThanOrEqual(34); expect(height).toBeLessThanOrEqual(38);
+    await row(page).getByRole("button", { name: `${dict.journal.polish.rules}: EURUSD`, exact: true }).click();
+    const popover = page.getByRole("dialog", { name: `${dict.journal.polish.quickEdit}: ${dict.journal.polish.rules}`, exact: true });
+    const panel = (await popover.boundingBox())!;
+    expect(panel.x).toBeGreaterThanOrEqual(0); expect(panel.y).toBeGreaterThanOrEqual(0);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(width); expect(panel.y + panel.height).toBeLessThanOrEqual(900);
+    expect((await popover.getByRole("radio").first().boundingBox())!.height).toBeLessThanOrEqual(32);
+    // Keep the existing placement engine's inline height constraint authoritative.
+    // A compact CSS skin must not override it on short desktop viewports.
+    if (width === 1440) {
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width, height: 480 });
+      const trigger = row(page).getByRole("button", { name: `${dict.journal.polish.rules}: EURUSD`, exact: true });
+      // A real click scrolls its trigger into the new viewport before opening.
+      await trigger.click();
+      await expect(popover).toBeVisible();
+      await expect.poll(async () => {
+        const bounds = await popover.boundingBox();
+        return Boolean(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 480);
+      }).toBe(true);
+      await page.setViewportSize({ width, height: 900 });
+    }
+    await page.keyboard.press("Escape"); await expect(popover).toBeHidden();
+    await expect(row(page).getByRole("button", { name: `${dict.journal.polish.rules}: EURUSD`, exact: true })).toBeFocused();
+  }
+  await table(page).getByText("EURUSD", { exact: true }).locator("visible=true").first().click();
+  await quick(page).getByRole("button", { name: dict.journal.tradesTab.editTradeBtn, exact: true }).click();
+  const editor = page.getByTestId("add-trade-drawer");
+  await openSection(page, dict.journal.addTradeModal.sectionContext);
+  const control = editor.getByRole("radiogroup", { name: "Wait for the confirmed entry" });
+  await control.scrollIntoViewIfNeeded();
+  for (const button of await control.getByRole("radio").all()) {
+    const size = (await button.boundingBox())!;
+    expect(size.height).toBeGreaterThanOrEqual(width < 768 ? 40 : 28);
+    expect(size.height).toBeLessThanOrEqual(width < 768 ? 42 : 32);
+    expect(await button.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width, height: 580 });
+  const save = editor.getByRole("button", { name: dict.journal.addTradeModal.saveBtn, exact: true });
+  await expect(save).toBeVisible();
+  const footer = (await save.boundingBox())!;
+  expect(footer.y + footer.height).toBeLessThanOrEqual(580);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

@@ -1,0 +1,88 @@
+/* Journal Trades only. Shared AYRA control defaults remain unchanged. */
+.table { font-size: 13px; }
+.toolbar { padding: 10px; border: 1px solid rgb(var(--c-line)); border-radius: 10px; }
+.toolbar input, .toolbar button[aria-haspopup="listbox"] { min-height: 34px; font-size: 13px; }
+.toolbar > div { gap: 8px; }
+.toolbar button { min-height: 32px; }
+.toolbar [role="radio"] { min-height: 30px; font-size: 12px; border-radius: 6px; }
+.toolbar [role="radiogroup"] { padding: 2px; gap: 2px; }
+.toolbar [role="group"] button { padding-inline: 10px; font-size: 12px; }
+.table table { font-size: 13px; }
+.table table th { padding: 5px 9px; font-size: 11px; font-weight: 500; }
+.table table thead button { min-height: 24px; font-weight: 500; }
+.table table td { height: 36px; padding: 4px 9px; vertical-align: middle; }
+.table table td button { line-height: 20px; }
+.table table td :global(.rounded-full) { font-size: 11px; }
+.table table td[data-column="outcome"] { font-size: 11px; font-weight: 600; }
+.subtabs { max-width: 300px; }
+.subtabs [role="radiogroup"] { padding: 2px; gap: 2px; }
+.subtabs [role="radio"] { min-height: 32px; border-radius: 6px; font-size: 12px; }
+
+.panel { border-radius: 10px; font-size: 13px; box-shadow: 0 14px 38px #0007; }
+.panelHeader { display: flex; flex-shrink: 0; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid rgb(var(--c-line) / .6); }
+.panelHeader strong { font-size: 12px; font-weight: 600; }
+.panelHeader small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.panelHeader button { display: grid; place-items: center; min-width: 28px; min-height: 28px; margin-left: auto; border-radius: 5px; }
+.panelBody { min-height: 0; padding: 10px; overflow-y: auto; font-size: 13px; }
+.panelBody input { min-height: 32px; font-size: 13px; }
+.panelBody label { font-size: 11px; }
+.panelBody > div + div { margin-top: 8px; }
+.panelBody > p[role="status"], .panelBody > p[role="alert"] { margin-top: 8px; line-height: 1.4; }
+.option { display: flex; align-items: center; width: 100%; min-height: 32px; gap: 8px; padding: 5px 8px; border-radius: 5px; text-align: left; }
+.option[aria-pressed="true"] { background: rgb(var(--c-vi) / .1); color: rgb(var(--c-vi)); }
+.option:hover { background: rgb(var(--c-s2)); }
+.panelFooter { border-top: 1px solid rgb(var(--c-line) / .6); padding-top: 8px; margin-top: 8px; }
+.panelFooter > button { min-height: 28px; padding-inline: 0; font-size: 11px; }
+.ruleRow { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; padding-block: 9px; border-bottom: 1px solid rgb(var(--c-line) / .6); }
+.ruleRow:first-child { padding-top: 0; }
+.ruleRow:last-child { border-bottom: 0; padding-bottom: 0; }
+.ruleName { flex: 1 1 160px; min-width: 0; white-space: normal; color: rgb(var(--c-tx)); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.ruleName small { display: block; margin-bottom: 3px; color: rgb(var(--c-mu)); font-size: 10px; font-weight: 500; }
+.ruleStatus { flex-shrink: 0; }
+.ruleStatus [role="radiogroup"] { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; border-color: rgb(var(--c-line)); background: rgb(var(--c-field)); }
+.ruleStatus [role="radio"], .editor .ruleStatus [role="radio"] { min-width: 38px; min-height: 28px; padding-inline: 8px; font-size: 11px; font-weight: 500; white-space: nowrap; border-radius: 4px; }
+.ruleStatus [role="radio"][aria-checked="true"] { background: rgb(var(--c-pri) / .2); border-color: rgb(var(--c-vi) / .4); color: rgb(var(--c-tx)); }
+
+.editor [data-ui="drawer-header"], .quickView [data-ui="drawer-header"] { padding: 12px 16px 10px; align-items: center; }
+.editor [data-ui="drawer-header"] h2, .quickView [data-ui="drawer-header"] h2 { font-size: 18px; }
+.editor [data-ui="drawer-header"] button, .quickView [data-ui="drawer-header"] button { width: 32px; height: 32px; margin-right: -4px; }
+.editor [data-ui="drawer-content"], .quickView [data-ui="drawer-content"] { padding: 12px 16px; }
+.editor [data-ui="drawer-content"] > div > * + *, .quickView [data-ui="drawer-content"] > div > * + * { margin-top: 14px; }
+.editor [data-ui="drawer-content"] section > * + * { margin-top: 10px; }
+.editor input, .editor textarea, .editor button[aria-haspopup="listbox"] { min-height: 36px; font-size: 13px; }
+.editor label, .editor legend { font-size: 12px; }
+.editor [role="radiogroup"] { padding: 2px; gap: 3px; }
+.editor [role="radio"] { min-height: 32px; font-size: 12px; border-radius: 6px; }
+.editor [data-ui="form-section"] { border: 0; border-top: 1px solid rgb(var(--c-line)); border-radius: 0; background: transparent; }
+.editor [data-ui="form-section"] > h3 > button { min-height: 38px; padding-inline: 0; gap: 8px; }
+.editor [data-ui="form-section-content"] { border-top: 0; padding: 4px 0 10px; }
+.editor [data-ui="form-section-content"] > * + * { margin-top: 10px; }
+.editor [data-ui="drawer-footer"], .quickView [data-ui="drawer-footer"] { padding: 10px 16px max(10px, env(safe-area-inset-bottom)); }
+.editor [data-ui="drawer-footer"] button, .quickView [data-ui="drawer-footer"] button { min-height: 36px; font-size: 13px; }
+.quickView dt { font-size: 11px; }
+.quickView dd { margin-top: 2px; font-size: 13px; }
+.quickView section { padding-top: 12px; }
+.scoreDetails { margin-top: 8px; font-size: 12px; }
+.scoreDetails > summary { cursor: pointer; color: rgb(var(--c-mu)); font-size: 11px; }
+.scoreComponents { display: grid; gap: 6px; padding-block: 8px; }
+.scoreComponents > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.recalculate { min-height: 28px; padding-inline: 8px; font-size: 11px; font-weight: 500; }
+
+@media (max-width: 767px) {
+  .ruleRow { display: block; }
+  .ruleStatus { margin-top: 6px; }
+  .toolbar { padding: 8px; }
+  .toolbar input, .toolbar button[aria-haspopup="listbox"] { min-height: 40px; font-size: 13px; }
+  .toolbar button, .toolbar [role="radio"] { min-height: 36px; }
+  .toolbar [role="group"] { gap: 6px; }
+  .toolbar [role="group"] button { min-height: 36px; }
+  .editor input, .editor textarea { min-height: 40px; font-size: 16px; }
+  .editor button[aria-haspopup="listbox"] { min-height: 40px; font-size: 14px; }
+  .editor [role="radio"] { min-height: 40px; font-size: 13px; }
+  .editor [data-ui="form-section"] > h3 > button { min-height: 42px; }
+  .editor [data-ui="drawer-header"] button, .quickView [data-ui="drawer-header"] button { width: 40px; height: 40px; }
+  .editor [data-ui="drawer-footer"] button, .quickView [data-ui="drawer-footer"] button { min-height: 44px; }
+  .ruleStatus [role="radio"], .editor .ruleStatus [role="radio"] { min-height: 40px; min-width: 44px; padding-inline: 10px; font-size: 12px; }
+  .panelHeader button, .option { min-height: 40px; }
+  .panelHeader button { min-width: 40px; }
+}

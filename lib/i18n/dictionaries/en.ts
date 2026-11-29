@@ -661,6 +661,7 @@ export const en: Dictionary = {
   },
   journal: {
     polish: {
+  "ruleStates": { "yes": "Yes", "no": "No", "na": "N/A" },
   "weight": "weight",
   "outdated": "The saved score differs from a review of the current trade inputs. Select Recalculate to update it.",
   "strategyHint": "Use the editor to change strategy: its version and incompatible rule checks require an explicit choice.",

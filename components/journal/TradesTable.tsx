@@ -13,6 +13,7 @@ import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { CORE_COLUMNS, DEFAULT_COLUMNS, EXTRA_COLUMNS, finiteNumber, parseColumns, plannedRR, professionalTradeDays, type ExtraColumn, type ProfessionalSortKey, type TradeColumn } from "@/lib/journal/professional-trades";
 import { tradeDayPages, tradeDaySummary, type TradeDay, type TradeView } from "@/lib/journal/trades-view";
 import { cn } from "@/components/ui/cn";
+import presentation from "./TradesPresentation.module.css";
 import { formatSignedMoney, formatSignedR, type JournalUnit } from "./JournalKpiStrip";
 
 const VIEW_KEY = "ayra_journal_trade_view_v1";
@@ -308,7 +309,7 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
                         <td className={cn("px-3 tabular-nums text-mu", "py-1.5")}>{timeLabel(x.openedAt || x.createdAt)}</td>
                         <td className={cn("px-3 font-semibold text-tx", "py-1.5")}>
                           <span className="inline-flex items-center gap-1.5">
-                            {x.instrument}
+                            <span className="max-w-[140px] truncate" title={x.instrument}>{x.instrument}</span>
                             {!readOnly && onQuickSave && inline("instrument", x, <ChevronDown size={13} aria-hidden="true" />)}
                             {x.attachmentIds && x.attachmentIds.length > 0 && (
                               <span className="inline-flex items-center gap-0.5 rounded bg-vi/15 px-1.5 py-0.5 text-[11px] font-medium text-vi" data-testid="trade-shots-count">
@@ -421,10 +422,10 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
   }
 
   return (
-    <div className="min-w-0 max-w-full space-y-3" data-testid="trades-table">
+    <div className={cn(presentation.table, "min-w-0 max-w-full space-y-3")} data-testid="trades-table">
       {/* Toolbar */}
-      <div className="min-w-0 space-y-2 md:space-y-3 md:rounded-lg md:border md:border-line md:bg-s1 md:p-3">
-        <div className="flex flex-col gap-2 xl:flex-row xl:items-end">
+      <div className={cn(presentation.toolbar, "min-w-0 space-y-2 bg-s1")}>
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
           <Input
             aria-label={tt.searchPlaceholder}
             value={query}
@@ -467,7 +468,7 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
               name={t.views.label}
               value={view}
               onChange={changeView}
-              className="w-[212px] shrink-0 [&_[role=radio]]:gap-2 [&_[role=radio]]:whitespace-nowrap [&_[role=radio]]:px-3 [&_[role=radio]]:text-[13px] [&_svg]:shrink-0"
+              className="w-[190px] shrink-0 [&_[role=radio]]:gap-1.5 [&_[role=radio]]:whitespace-nowrap [&_[role=radio]]:px-2.5 [&_svg]:shrink-0"
               options={[
                 { value: "list", label: t.views.list, icon: <List size={16} aria-hidden="true" />, tone: "accent" },
                 { value: "days", label: t.views.days, icon: <Rows3 size={16} aria-hidden="true" />, tone: "accent" },

@@ -3,9 +3,12 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import type { Dictionary } from "@/lib/i18n/types";
 import { INSTRUMENT_AUTOCOMPLETE, SESSIONS_CATALOG, type Strategy, type Trade } from "@/lib/journal/types";
-import { canReviewScore, type QuickTradePatch } from "@/lib/journal/score-review";
+import { canReviewScore, ruleSummary, type QuickTradePatch } from "@/lib/journal/score-review";
 import { Popover, useOutsideClose } from "@/components/ui/forms/popover";
-import { Button, Input, Segmented } from "@/components/ui";
+import { Button, Input } from "@/components/ui";
+import { X } from "lucide-react";
+import { TradeRuleName, TradeRuleStatus } from "./TradeRuleStatus";
+import styles from "./TradesPresentation.module.css";
 import { AppStorage } from "@/lib/storage";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 
@@ -64,27 +67,25 @@ export function TradeInlineEdit({ kind, trade, strategy, instruments, children, 
       className="inline-flex max-w-full items-center rounded px-1 py-0.5 text-left hover:bg-vi/15 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
       <span className="truncate">{children}</span>
     </button>
-    <Popover anchor={anchor} panelRef={panel} open={open} role="dialog" id={id} aria-label={`${text.quickEdit}: ${label}`} minWidth={kind === "rules" ? 320 : 240} preferredHeight={380}>
-      <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2 text-xs font-semibold text-tx">
-        <span>{label} · {trade.instrument}</span><button type="button" aria-label={text.close} onClick={() => { close(); anchor.current?.focus(); }} className="rounded px-2 py-1 focus-visible:ring-2 focus-visible:ring-vi">×</button>
+    <Popover anchor={anchor} panelRef={panel} open={open} role="dialog" id={id} aria-label={`${text.quickEdit}: ${label}`} minWidth={kind === "rules" ? 300 : 240} preferredHeight={380} className={styles.panel}>
+      <div className={styles.panelHeader}>
+        <strong>{label}</strong><small className="text-mu">{trade.instrument}</small>{kind === "rules" && <small className="rounded bg-vi/10 px-1.5 py-0.5 tabular-nums text-vi">{ruleSummary(trade, strategy)}</small>}<button type="button" aria-label={text.close} onClick={() => { close(); anchor.current?.focus(); }} className="text-mu hover:bg-s2 focus-visible:ring-2 focus-visible:ring-vi"><X size={14} aria-hidden="true" /></button>
       </div>
-      <div className="space-y-2 overflow-y-auto p-3 text-sm">
+      <div className={styles.panelBody}>
         {(kind === "instrument" || kind === "session") && <>
-          <Input label={dict.journal.tradesTab.searchPlaceholder} value={query} onChange={event => setQuery(event.target.value)} />
+          <Input label={dict.forms.searchPlaceholder} value={query} onChange={event => setQuery(event.target.value)} />
           <div className="space-y-0.5">{options.filter(option => option.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(option => <button key={option.value} type="button" disabled={!editable || pending} aria-pressed={(kind === "instrument" ? trade.instrument : trade.session ?? "") === option.value}
-            className="block min-h-8 w-full rounded px-2 py-1 text-left text-tx hover:bg-vi/15 focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-50"
+            className={`${styles.option} text-tx focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-50`}
             onClick={() => { void save(kind === "instrument" ? { instrument: option.value } : { session: option.value as Trade["session"] || undefined }); }}>{option.label}</button>)}</div>
         </>}
-        {kind === "rules" && (strategy && canReviewScore(trade, strategy) ? strategy.rules.map(rule => <div key={rule.id} className="space-y-1 border-b border-line pb-2 last:border-0">
-          <p className="whitespace-normal break-words text-tx">{rule.text}</p>
-          <Segmented name={rule.text} disabled={!editable || pending} value={trade.ruleChecks?.[rule.id] ?? null} onChange={value => { void save({ ruleChecks: { ...trade.ruleChecks, [rule.id]: value } }); }} options={[
-            { value: "passed" as const, label: dict.journal.addTradeModal.rulePassed, tone: "long" }, { value: "failed" as const, label: dict.journal.addTradeModal.ruleFailed, tone: "short" }, { value: "na" as const, label: dict.journal.addTradeModal.ruleNA },
-          ]} />
-        </div>) : <><p className="whitespace-normal text-xs text-mu">{text.blocked}</p>{Object.entries(trade.ruleChecks ?? {}).map(([key, value]) => <p key={key} className="whitespace-normal break-words text-xs text-mu">{key}: {value === "passed" ? dict.journal.addTradeModal.rulePassed : value === "failed" ? dict.journal.addTradeModal.ruleFailed : dict.journal.addTradeModal.ruleNA}</p>)}</>)}
+        {kind === "rules" && (strategy && canReviewScore(trade, strategy) ? <div>{strategy.rules.map(rule => <div key={rule.id} className={styles.ruleRow}>
+          <TradeRuleName rule={rule} dict={dict} />
+          <TradeRuleStatus name={rule.text} disabled={!editable || pending} value={trade.ruleChecks?.[rule.id] ?? null} onChange={value => { void save({ ruleChecks: { ...trade.ruleChecks, [rule.id]: value } }); }} dict={dict} />
+        </div>)}</div> : <><p className="whitespace-normal text-xs text-mu">{text.blocked}</p>{Object.entries(trade.ruleChecks ?? {}).map(([key, value]) => <p key={key} className="whitespace-normal break-words text-xs text-mu">{key}: {value === "passed" ? dict.journal.addTradeModal.rulePassed : value === "failed" ? dict.journal.addTradeModal.ruleFailed : dict.journal.addTradeModal.ruleNA}</p>)}</>)}
         {kind === "strategy" && <p className="whitespace-normal text-xs text-mu">{text.strategyHint}</p>}
         {pending && <p role="status" className="text-xs text-mu">{text.saving}</p>}
         {!pending && message && <p role={message === "saveError" ? "alert" : "status"} className="whitespace-normal text-xs text-tx">{text[message]}</p>}
-        {!readOnly && onEdit && <Button variant="ghost" size="sm" onClick={() => { close(); onEdit(trade); }}>{text.editor}</Button>}
+        {!readOnly && onEdit && <div className={styles.panelFooter}><Button variant="ghost" size="sm" onClick={() => { close(); onEdit(trade); }}>{text.editor}</Button></div>}
       </div>
     </Popover>
   </span>;
