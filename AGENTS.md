@@ -36,3 +36,12 @@ Next.js 14 (App Router) + TypeScript (strict) + Tailwind CSS + lucide-react. Lat
 - Works at 360px and 1440px widths.
 - PR description (Russian): what changed, how to check (steps), screenshots if UI, open questions, placeholders used.
 - If anything is ambiguous, ask in the PR instead of guessing.
+
+## Efficient development protocol (owner decision 2026-11-29)
+- Audit the task's files first; expand only for a concrete dependency or risk.
+- Run targeted unit/E2E, TypeScript and lint. Add integration, financial, security or concurrency checks when affected. Do not duplicate full CI locally without a reason.
+- Use a small representative RU/EN desktop/mobile screenshot set; avoid redundant galleries.
+- After pushing a Draft PR, verify the workflow started, report its URL and PASS/PENDING/FAIL status, then stop. No CI polling or active-session waiting.
+- On CI failure, inspect the specific failure, attempt targeted reproduction, compare flaky cases with main. At most one failed-job rerun without a new owner decision. Do not change unrelated auth/security code to obtain green CI.
+- Report PR, HEAD, changes, tests, limitations and required owner action concisely. Never claim an unrelated flaky scenario was fixed.
+- Keep full necessary safety checks for financial accuracy, RLS, migrations, authentication and destructive operations. Do not weaken mandatory CI, branch protection or production safeguards.

@@ -25,6 +25,7 @@ type Props = {
   onOpenPlan: () => void;
   onOpenTrade: (t: Trade) => void;
   readOnly?: boolean;
+  compact?: boolean;
 };
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
@@ -53,6 +54,7 @@ export function TodayPanel({
   onOpenPlan,
   onOpenTrade,
   readOnly,
+  compact = false,
 }: Props) {
   const t = dict.journal.overview;
   const [open, setOpen] = useState(false);
@@ -80,7 +82,7 @@ export function TodayPanel({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex min-h-[52px] w-full items-center gap-3 px-4 text-left xl:hidden"
+        className={cn("flex w-full items-center gap-3 px-4 text-left", compact ? "min-h-[40px]" : "min-h-[52px] xl:hidden")}
       >
         <CalendarCheck size={18} className="text-vi" aria-hidden="true" />
         <span className="flex-1 text-sm font-semibold text-tx">{t.showToday}</span>
@@ -90,8 +92,8 @@ export function TodayPanel({
         <ChevronDown size={16} className={cn("text-mu transition-transform", open && "rotate-180")} aria-hidden="true" />
       </button>
 
-      <div className={cn("space-y-3 px-4 pb-4 xl:block xl:pt-4", open ? "block border-t border-line pt-3" : "hidden")}>
-        <div className="hidden items-baseline justify-between gap-2 xl:flex">
+      <div className={cn("space-y-3 px-4 pb-4", !compact && "xl:block xl:pt-4", open ? "block border-t border-line pt-3" : "hidden")}>
+        <div className={cn("hidden items-baseline justify-between gap-2", !compact && "xl:flex")}>
           <h2 className="font-serif text-lg font-bold text-tx">{t.todayTitle}</h2>
           <span className="text-xs text-mu first-letter:uppercase">{dateLabel}</span>
         </div>
