@@ -54,7 +54,14 @@ test.describe("Q4.7 achievement unlocks on the device (guest)", () => {
     // the plan closes no quest (no bias, no limits, no review): every XP and Coin as before
     expect({ xp: totalXp(g), coins: g.coins }).toEqual({ xp: totalXp(before), coins: before.coins });
 
-    await page.getByRole("button", { name: "Завершить день" }).click();
+    // Daily Review is collapsed until the person opens it; keep the real keyboard interaction.
+    const review = page.locator("#plan-review");
+    await expect(review).not.toHaveAttribute("open", "");
+    await review.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(review).toHaveAttribute("open", "");
+    await review.getByRole("button", { name: "Завершить день" }).click();
+    await expect.poll(async () => (await savedPlan(page))?.review?.completedAt).toBeTruthy();
     await expect.poll(async () => (await game(page)).achievements?.firstReview).toBe(true);
     g = await game(page);
     const afterReview = { xp: totalXp(g), coins: g.coins };
@@ -62,6 +69,10 @@ test.describe("Q4.7 achievement unlocks on the device (guest)", () => {
     await page.reload();
     await openJournalTab(page, "План");
     await writeNote(page, "Ещё одна мысль после перезагрузки.");
+    await expect.poll(async () => (await savedPlan(page))?.review?.completedAt).toBeTruthy();
+    await review.locator("summary").click();
+    await review.getByRole("button", { name: "Завершить день" }).click();
+    await expect(page.getByTestId("plan-save-status")).toHaveText("Сохранено на устройстве");
     g = await game(page);
     expect(g.achievements).toMatchObject({ stylist: true, firstPlan: true, firstReview: true });
     expect(unlocks(g, "firstPlan")).toBe(1);
