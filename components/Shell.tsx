@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useCallback } from "react";
+import React, { useEffect, useCallback, useState } from "react";
+import dynamic from "next/dynamic";
 import { Logo } from "@/components/brand/Logo";
 import { SiteFooter } from "@/components/brand/SiteFooter";
 import { usePathname, useRouter } from "next/navigation";
@@ -10,10 +11,6 @@ import { Sidebar } from "@/components/Sidebar";
 import { Topbar } from "@/components/Topbar";
 import { BottomNav } from "@/components/BottomNav";
 import { Starfield } from "@/components/Starfield";
-import { AddModal } from "@/components/AddModal";
-import { AddTradeModal } from "@/components/AddTradeModal";
-import { NoteModal } from "@/components/journal/NoteModal";
-import { SearchModal } from "@/components/SearchModal";
 import { Toast } from "@/components/Toast";
 import { Language } from "@/lib/i18n/types";
 import { JournalProvider } from "@/lib/journal/context";
@@ -30,6 +27,21 @@ import { DeletedAccountNotice } from "@/components/settings/DeletedAccountNotice
 import { OwnerDiagnosticsBlock } from "@/components/OwnerDiagnosticsBlock";
 import { UserCheck } from "lucide-react";
 import { UniverseLoader } from "@/components/universe/UniverseBackdrop";
+
+// The global modals are not part of every page's first load (AddTradeModal alone brings the Temporal polyfill): each is
+// fetched the first time it opens and then stays mounted, so its own state and effects behave as before (closed, they
+// render nothing and their effects do nothing; the trade draft is read from storage on open).
+const AddModal = dynamic(() => import("@/components/AddModal").then((m) => m.AddModal), { ssr: false });
+const AddTradeModal = dynamic(() => import("@/components/AddTradeModal").then((m) => m.AddTradeModal), { ssr: false });
+const NoteModal = dynamic(() => import("@/components/journal/NoteModal").then((m) => m.NoteModal), { ssr: false });
+const SearchModal = dynamic(() => import("@/components/SearchModal").then((m) => m.SearchModal), { ssr: false });
+
+/** True from the first time `open` is true (adjusted during render, so the modal mounts in the same render it opens). */
+function useOpenedOnce(open: boolean): boolean {
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
+  return opened || open;
+}
 
 function ShellSkeleton() {
   return (
@@ -80,7 +92,11 @@ function ShellContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { isLoaded, syncCloudNickname } = useGame();
-  const { dict, isAddTradeModalOpen, setAddTradeModalOpen, isNoteModalOpen, setNoteModalOpen, noteModalLinks } = useApp();
+  const { dict, isAddModalOpen, isSearchOpen, isAddTradeModalOpen, setAddTradeModalOpen, isNoteModalOpen, setNoteModalOpen, noteModalLinks } = useApp();
+  const addModalUsed = useOpenedOnce(isAddModalOpen);
+  const addTradeUsed = useOpenedOnce(isAddTradeModalOpen);
+  const noteUsed = useOpenedOnce(isNoteModalOpen);
+  const searchUsed = useOpenedOnce(isSearchOpen);
   const {
     authState,
     loadingTimedOut,
@@ -260,17 +276,21 @@ function ShellContent({ children }: { children: React.ReactNode }) {
       <BottomNav />
 
       {/* Overlay Modals & Toasts */}
-      <AddModal />
-      <AddTradeModal
-        isOpen={isAddTradeModalOpen}
-        onClose={() => setAddTradeModalOpen(false)}
-      />
-      <NoteModal
-        isOpen={isNoteModalOpen}
-        onClose={() => setNoteModalOpen(false)}
-        initialLinks={noteModalLinks}
-      />
-      <SearchModal />
+      {addModalUsed && <AddModal />}
+      {addTradeUsed && (
+        <AddTradeModal
+          isOpen={isAddTradeModalOpen}
+          onClose={() => setAddTradeModalOpen(false)}
+        />
+      )}
+      {noteUsed && (
+        <NoteModal
+          isOpen={isNoteModalOpen}
+          onClose={() => setNoteModalOpen(false)}
+          initialLinks={noteModalLinks}
+        />
+      )}
+      {searchUsed && <SearchModal />}
       <Toast />
     </div>
   );
