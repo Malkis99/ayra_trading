@@ -53,6 +53,7 @@ import {
 import { defaultAccountId } from "@/lib/journal/preferences";
 import { editorInstant, editorTime, editorTimeZone } from "@/lib/journal/editor-time";
 import { validEditorNumber } from "@/lib/journal/editor-number";
+import { defaultRiskPercent, realizedR } from "@/lib/journal/professional-trades";
 
 interface AddTradeModalProps {
   isOpen: boolean;
@@ -77,6 +78,8 @@ type Draft = {
   closedAt: string;
   pnlInput: string;
   rInput: string;
+  rMode?: "auto" | "manual";
+  riskPercentInput?: string;
   entryPrice: string;
   exitPrice: string;
   stopLoss: string;
@@ -120,6 +123,7 @@ const numOrEmpty = (n: number | undefined | null) => (n != null ? String(n) : ""
 export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }: AddTradeModalProps) {
   const { dict, showToast } = useApp();
   const t = dict.journal.addTradeModal;
+  const p = dict.journal.professional;
   const { recordTrade } = useGame();
   const {
     accounts,
@@ -170,6 +174,8 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
   const [closedAt, setClosedAt] = useState<string>("");
   const [pnlInput, setPnlInput] = useState<string>("");
   const [rInput, setRInput] = useState<string>("");
+  const [rMode, setRMode] = useState<"auto" | "manual">("auto");
+  const [riskPercentInput, setRiskPercentInput] = useState("1");
   const [entryPrice, setEntryPrice] = useState<string>("");
   const [exitPrice, setExitPrice] = useState<string>("");
   const [stopLoss, setStopLoss] = useState<string>("");
@@ -199,7 +205,7 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
   const [draftRestored, setDraftRestored] = useState(false);
   const draftReady = useRef(false);
 
-  const [errors, setErrors] = useState<TradeValidationErrors & Partial<Record<"rMultiple" | "fees" | "size" | "takeProfit", string>>>({});
+  const [errors, setErrors] = useState<TradeValidationErrors & Partial<Record<"rMultiple" | "fees" | "size" | "takeProfit" | "riskPercent", string>>>({});
   const [isSaving, setIsSaving] = useState(false);
   const saving = useRef(false);
   const datePanel = useRef<HTMLDivElement>(null);
@@ -227,6 +233,8 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
     setClosedAt(d.closedAt);
     setPnlInput(d.pnlInput);
     setRInput(d.rInput);
+    setRMode(d.rMode ?? (d.rInput ? "manual" : "auto"));
+    setRiskPercentInput(d.riskPercentInput ?? "");
     setEntryPrice(d.entryPrice);
     setExitPrice(d.exitPrice);
     setStopLoss(d.stopLoss);
@@ -245,9 +253,11 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
     setAttachmentIds(d.attachmentIds ?? []);
   };
 
-  const resetFields = () => {
+  const resetFields = (riskDefault = defaultRiskPercent(todayPlan?.limits?.maxRiskPerTrade)) => {
     setPnlInput("");
     setRInput("");
+    setRMode("auto");
+    setRiskPercentInput(String(riskDefault));
     setEntryPrice("");
     setExitPrice("");
     setStopLoss("");
@@ -284,6 +294,8 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
       setClosedAt(initialTrade.closedAt ? editorTime(initialTrade.closedAt) : "");
       setPnlInput(numOrEmpty(initialTrade.pnlMoney));
       setRInput(numOrEmpty(initialTrade.rMultiple));
+      setRMode("manual");
+      setRiskPercentInput(numOrEmpty(initialTrade.riskPercent));
       setEntryPrice(numOrEmpty(initialTrade.entryPrice));
       setExitPrice(numOrEmpty(initialTrade.exitPrice));
       setStopLoss(numOrEmpty(initialTrade.stopLoss));
@@ -322,7 +334,9 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
         setInstrument(lastSelectedInstrument || "");
         setDirection("long");
         setOpenedAt(initialOpenedAt || getCurrentLocalIso());
-        resetFields();
+        const initialInstant = initialOpenedAt ? editorInstant(initialOpenedAt).iso : undefined;
+        const openingPlan = initialInstant ? getTradingPlan(getLocalDateString(new Date(initialInstant), gameState.profile?.timezone)) : initialOpenedAt ? undefined : todayPlan;
+        resetFields(defaultRiskPercent(openingPlan?.limits?.maxRiskPerTrade));
         setSession(preferences.defaultSession ?? "");
         setStrategyId("");
         setRuleChecks({});
@@ -367,6 +381,8 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
         closedAt,
         pnlInput,
         rInput,
+        rMode,
+        riskPercentInput,
         entryPrice,
         exitPrice,
         stopLoss,
@@ -401,6 +417,8 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
     closedAt,
     pnlInput,
     rInput,
+    rMode,
+    riskPercentInput,
     entryPrice,
     exitPrice,
     stopLoss,
@@ -489,8 +507,10 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
     if (!timeValidity.current.close) validation.closedAt = "invalidTime";
     if (!accounts.some(a => a.id === accountId && (!a.archivedAt || a.id === initialTrade?.accountId))) validation.accountId = "required";
 
-    const numeric = { pnlMoney: pnlInput, rMultiple: rInput, riskAmount, entryPrice, exitPrice, stopLoss, takeProfit, size, fees };
+    const numeric = { pnlMoney: pnlInput, rMultiple: rMode === "manual" ? rInput : "", riskAmount, riskPercent: riskPercentInput, entryPrice, exitPrice, stopLoss, takeProfit, size, fees };
     const numberErrors = Object.fromEntries(Object.entries(numeric).filter(([, raw]) => !validEditorNumber(raw)).map(([key]) => [key, "invalidNumber"]));
+    if ((parseNumberInput(riskAmount) ?? 0) < 0) numberErrors.riskAmount = "invalidNumber";
+    if ((parseNumberInput(riskPercentInput) ?? 0) < 0) numberErrors.riskPercent = "invalidNumber";
     if (Object.keys(numberErrors).length) {
       setErrors({ ...validation, ...numberErrors });
       setOpenSections(s => ({ ...s, time: true, risk: true }));
@@ -514,25 +534,14 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
     const parsedTP = parseNumberInput(takeProfit);
     const parsedSize = parseNumberInput(size);
     const parsedFees = parseNumberInput(fees);
-    let parsedR = parseNumberInput(rInput);
+    let parsedR = rMode === "manual" ? parseNumberInput(rInput) : realizedR(parsedPnl, parsedRisk);
 
-    if (parsedR == null) {
-      parsedR = calculateRMultiple({
-        direction,
-        pnlMoney: parsedPnl,
-        riskAmount: parsedRisk,
-        entryPrice: parsedEntry,
-        exitPrice: parsedExit,
-        stopLoss: parsedSL,
-      });
-    }
-
-    const unchangedFinancialInputs = initialTrade && pnlInput === numOrEmpty(initialTrade.pnlMoney) && rInput === numOrEmpty(initialTrade.rMultiple) && riskAmount === numOrEmpty(initialTrade.riskAmount) && entryPrice === numOrEmpty(initialTrade.entryPrice) && exitPrice === numOrEmpty(initialTrade.exitPrice) && stopLoss === numOrEmpty(initialTrade.stopLoss);
+    const unchangedFinancialInputs = initialTrade && rMode === "manual" && pnlInput === numOrEmpty(initialTrade.pnlMoney) && rInput === numOrEmpty(initialTrade.rMultiple) && riskAmount === numOrEmpty(initialTrade.riskAmount) && entryPrice === numOrEmpty(initialTrade.entryPrice) && exitPrice === numOrEmpty(initialTrade.exitPrice) && stopLoss === numOrEmpty(initialTrade.stopLoss);
     if (unchangedFinancialInputs) parsedR = initialTrade.rMultiple ?? null;
     const calculatedResult = unchangedFinancialInputs ? initialTrade.result : determineTradeResult({ pnlMoney: parsedPnl, rMultiple: parsedR });
 
     const nowIso = new Date().toISOString();
-    const unchangedStatusFields = initialTrade && closedAt === (initialTrade.closedAt ? editorTime(initialTrade.closedAt) : "") && pnlInput === numOrEmpty(initialTrade.pnlMoney) && rInput === numOrEmpty(initialTrade.rMultiple) && exitPrice === numOrEmpty(initialTrade.exitPrice);
+    const unchangedStatusFields = initialTrade && rMode === "manual" && closedAt === (initialTrade.closedAt ? editorTime(initialTrade.closedAt) : "") && pnlInput === numOrEmpty(initialTrade.pnlMoney) && rInput === numOrEmpty(initialTrade.rMultiple) && exitPrice === numOrEmpty(initialTrade.exitPrice);
     const isClosed = unchangedStatusFields ? initialTrade.status === "closed" : initialTrade?.status === "closed" || Boolean(closedAt || parsedPnl !== null || parsedR !== null || parsedExit !== null);
     // Missing historical close time stays unknown. A result does not prove an execution timestamp.
     const resolvedClosedAt = closing?.iso;
@@ -557,6 +566,7 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
       size: initialTrade && size === numOrEmpty(initialTrade.size) ? initialTrade.size : parsedSize ?? undefined,
       fees: initialTrade && fees === numOrEmpty(initialTrade.fees) ? initialTrade.fees : parsedFees ?? undefined,
       riskAmount: initialTrade && riskAmount === numOrEmpty(initialTrade.riskAmount) ? initialTrade.riskAmount : parsedRisk ?? undefined,
+      riskPercent: initialTrade && riskPercentInput === numOrEmpty(initialTrade.riskPercent) ? initialTrade.riskPercent : parseNumberInput(riskPercentInput) ?? undefined,
       pnlMoney: initialTrade && pnlInput === numOrEmpty(initialTrade.pnlMoney) ? initialTrade.pnlMoney : parsedPnl ?? undefined,
       rMultiple: unchangedFinancialInputs ? initialTrade.rMultiple : parsedR ?? undefined,
       result: calculatedResult,
@@ -820,7 +830,7 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
               />
               <div className="grid grid-cols-2 gap-3">
                 <NumberInput
-                  label={dict.journal.resultMoneyLabel}
+                  label={p.labels.pnl}
                   unit={currencyUnit}
                   signed
                   value={pnlInput}
@@ -832,13 +842,22 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
                   label={dict.journal.resultRLabel}
                   unit="R"
                   signed
-                  value={rInput}
-                  onChange={(e) => setRInput(e.target.value)}
+                  value={rMode === "auto" ? numOrEmpty(realizedR(parseNumberInput(pnlInput), parseNumberInput(riskAmount))) : rInput}
+                  onChange={(e) => { setRMode("manual"); setRInput(e.target.value); }}
                   placeholder="2.5 / -1"
                   error={errors.rMultiple ? t.editorNumberError : undefined}
                 />
               </div>
-              <p className="-mt-2 text-xs text-mu">{t.resultHint}</p>
+              <p className="-mt-2 text-xs text-mu">{p.resultHint}</p>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-mu" role="status">{rMode === "manual" ? p.manualR : realizedR(parseNumberInput(pnlInput), parseNumberInput(riskAmount)) === null ? p.needRisk : p.autoR}</span>
+                {rMode === "manual" && <Button size="sm" variant="ghost" onClick={() => setRMode("auto")}>{p.enableAutoR}</Button>}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <NumberInput label={p.labels.riskPercent} unit="%" value={riskPercentInput} onChange={event => setRiskPercentInput(event.target.value)} error={errors.riskPercent ? p.riskInvalid : undefined} />
+                <NumberInput label={t.riskAmountLabel} unit={currencyUnit} value={riskAmount} onChange={event => setRiskAmount(event.target.value)} placeholder="—" error={errors.riskAmount ? p.riskInvalid : undefined} />
+              </div>
+              <p className="-mt-2 text-xs text-mu">{p.riskHint}</p>
               {selectedAccount?.propRules && !closedAt && (initialTrade?.status === "closed" || pnlInput.trim() || rInput.trim() || exitPrice.trim()) && <p className="text-xs text-amber-200" role="status">{t.editorPropCloseUnknown}</p>}
               <Select
                 label={t.accountLabel}
@@ -933,7 +952,6 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
                 onToggle={() => toggleSection("risk")}
                 summary={filled(countFilled(riskAmount, size, fees))}
               >
-                <NumberInput label={t.riskAmountLabel} unit={currencyUnit} value={riskAmount} onChange={(e) => setRiskAmount(e.target.value)} placeholder="100" error={errors.riskAmount ? t.editorNumberError : undefined} />
                 {preTrade && (
                   <div
                     className={`flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs font-medium ${

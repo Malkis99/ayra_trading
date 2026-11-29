@@ -165,7 +165,7 @@ export interface Trade extends SyncMeta {
   fees?: number;
   swap?: number; // Swap / financing in account money (signed), imported trades
   riskAmount?: number; // Risk in account money
-  riskPercent?: number; // Risk in % of the account (imported files that give it)
+  riskPercent?: number; // Reported/entered risk percent; does not prove a historical capital base or imply money risk.
   pnlMoney?: number; // Net result in money
   rMultiple?: number; // Entered or calculated R
   result: TradeResult; // Derived/calculated

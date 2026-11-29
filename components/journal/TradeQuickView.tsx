@@ -2,7 +2,9 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Edit2, Minus, Plus, RefreshCw, Trash2, X } from "lucide-react";
-import type { Note, Strategy, Trade } from "@/lib/journal/types";
+import type { Account, Note, Strategy, Trade } from "@/lib/journal/types";
+import { finiteNumber, plannedRR } from "@/lib/journal/professional-trades";
+import { formatSignedMoney, formatSignedR } from "./JournalKpiStrip";
 import { getProcessScoreCategory } from "@/lib/journal/process-score";
 import type { Dictionary } from "@/lib/i18n/types";
 import { AttachmentManager } from "@/components/journal/AttachmentManager";
@@ -13,6 +15,7 @@ type Props = {
   trade: Trade | null;
   onClose: () => void;
   strategies: Strategy[];
+  accounts?: Account[];
   notes: Note[];
   readOnly: boolean;
   formatTradeValue: (t: Trade) => string;
@@ -53,6 +56,7 @@ export function TradeQuickView({
   trade,
   onClose,
   strategies,
+  accounts = [],
   notes,
   readOnly,
   formatTradeValue,
@@ -68,6 +72,7 @@ export function TradeQuickView({
   const tt = dict.journal.tradesTab;
   const am = dict.journal.addTradeModal;
   const ov = dict.journal.overview;
+  const p = dict.journal.professional;
   const [confirming, setConfirming] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -79,6 +84,9 @@ export function TradeQuickView({
   if (!trade) return null;
 
   const strat = strategies.find((s) => s.id === trade.strategyId);
+  const currency = accounts.find(account => account.id === trade.accountId)?.currency;
+  const money = (value: unknown) => finiteNumber(value) && currency ? formatSignedMoney(value, currency, lang) : "—";
+  const planRR = plannedRR(trade);
   const psScore = trade.processScore ?? null;
   const psCategory = getProcessScoreCategory(psScore);
   const linked = notes.filter((n) => !n.archivedAt && n.links?.tradeId === trade.id);
@@ -130,7 +138,7 @@ export function TradeQuickView({
         <div className="flex items-end justify-between gap-3 rounded-lg bg-s2/60 p-4">
           <div>
             <div className="text-xs text-mu">{tt.colResult}</div>
-            <div className={cn("text-2xl font-bold tabular-nums", resultTone)}>{formatTradeValue(trade)}</div>
+            <div className={cn("text-2xl font-bold tabular-nums", resultTone)}>{currency ? formatTradeValue(trade) : trade.status === "closed" && finiteNumber(trade.rMultiple) ? formatSignedR(trade.rMultiple) : "—"}</div>
           </div>
           <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", trade.direction === "long" ? "bg-long/15 text-long" : "bg-short/15 text-short")}>
             {directionLabel}
@@ -138,6 +146,12 @@ export function TradeQuickView({
         </div>
 
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+          <Stat label={p.labels.pnl} value={trade.status === "closed" ? money(trade.pnlMoney) : "—"} />
+          <Stat label={p.labels.fees} value={money(trade.fees)} />
+          <Stat label={p.labels.riskAmount} value={money(trade.riskAmount)} />
+          <Stat label={p.labels.riskPercent} value={finiteNumber(trade.riskPercent) && trade.riskPercent >= 0 ? `${trade.riskPercent}%` : "—"} />
+          <Stat label={p.labels.realizedR} value={trade.status === "closed" && finiteNumber(trade.rMultiple) ? formatSignedR(trade.rMultiple) : "—"} />
+          <Stat label={p.labels.plannedRR} value={planRR === null ? "—" : `1:${planRR.toFixed(2)}`} />
           <Stat label={am.openedAtLabel} value={fmtDate(trade.openedAt)} />
           <Stat label={am.closedAtLabel} value={fmtDate(trade.closedAt)} />
           {trade.entryPrice != null && <Stat label={am.entryPriceLabel} value={trade.entryPrice} />}
@@ -148,13 +162,13 @@ export function TradeQuickView({
           {trade.executionRating ? <Stat label={am.executionRatingLabel} value={"★".repeat(trade.executionRating)} tone="text-amber-300" /> : null}
         </dl>
 
-        {(strat || psScore != null) && (
+        {(strat || psScore != null || Object.keys(trade.ruleChecks ?? {}).length > 0) && (
           <Section title={dict.journal.strategyLabel}>
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2">
                 {strat && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: strat.color }} aria-hidden="true" />}
                 <span className="truncate font-semibold text-tx">{strat?.name || dict.journal.strategiesTab.defaultName}</span>
-                <span className="rounded border border-line bg-s2 px-1.5 text-xs text-mu">v{trade.strategyVersion || strat?.version || 1}</span>
+                <span className="rounded border border-line bg-s2 px-1.5 text-xs text-mu">{trade.strategyVersion == null ? p.unknownVersion : `v${trade.strategyVersion}`}</span>
               </div>
               {psScore != null && (
                 <div className="text-right">
@@ -189,7 +203,7 @@ export function TradeQuickView({
                 </Button>
               )}
             </div>
-            {strat && strat.rules.length > 0 && trade.ruleChecks && Object.keys(trade.ruleChecks).length > 0 && (
+            {strat && trade.strategyVersion === strat.version && strat.rules.length > 0 && trade.ruleChecks && Object.keys(trade.ruleChecks).length > 0 && (
               <ul className="space-y-1.5" aria-label={ov.ruleChecklistTitle}>
                 {strat.rules.map((rule) => {
                   const v = trade.ruleChecks?.[rule.id];
@@ -207,6 +221,7 @@ export function TradeQuickView({
                 })}
               </ul>
             )}
+            {trade.ruleChecks && Object.keys(trade.ruleChecks).length > 0 && (!strat || strat.version !== trade.strategyVersion) && <div className="space-y-1 text-xs text-mu"><p>{p.unknownVersion}</p>{Object.entries(trade.ruleChecks).map(([id, state]) => <p key={id} className="break-words">{id}: {state === "passed" ? am.rulePassed : state === "failed" ? am.ruleFailed : state === "na" ? am.ruleNA : state}</p>)}</div>}
           </Section>
         )}
 
