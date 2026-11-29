@@ -11,7 +11,7 @@ const trade = (id: string, extra: Partial<Trade> = {}): Trade => ({ id, accountI
 describe("professional trade projection", () => {
   it("keeps defaults, supports an empty extra selection and rejects corrupt preferences", () => {
     expect(parseColumns(null)).toEqual(DEFAULT_COLUMNS); expect(parseColumns("broken")).toEqual(DEFAULT_COLUMNS);
-    expect(parseColumns("[]")).toEqual([]); expect(parseColumns('["fees","fees","untrusted","actions"]')).toEqual(["fees"]);
+    expect(parseColumns("[]")).toEqual(["result"]); expect(parseColumns('["fees","fees","untrusted","actions"]')).toEqual(["result", "fees"]);
   });
   it.each([[250, 100, 2.5], [-100, 100, -1], [50, 100, .5], [0, 100, 0]])("net %s / initial risk %s = %s without deducting fees", (pnl, risk, expected) => expect(realizedR(pnl, risk)).toBe(expected));
   it.each([undefined, null, 0, -100, Infinity, NaN])("cannot divide by unconfirmed/invalid risk %s", risk => expect(realizedR(250, risk)).toBeNull());

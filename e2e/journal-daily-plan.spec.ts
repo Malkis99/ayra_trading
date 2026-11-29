@@ -21,7 +21,7 @@ async function seed(page: Page, lang = "ru", zone = "Asia/Tbilisi", now = "2026-
     data.trades = data.trades.map((trade: Record<string, unknown>) => ({ ...trade, schemaVersion: 6, deletedAt: null, attachmentIds: [], ruleChecks: {}, strategyId: trade.strategyId ?? null, strategyVersion: null, processScore: trade.processScore ?? null, processScoreSnapshot: null }));
     const template = { bias: [], levels: [], events: [], createdAt: "2026-11-28T08:00:00Z", updatedAt: "2026-11-28T08:00:00Z" };
     data.plans = [
-      { ...template, date: "2026-11-29", firstSavedAt: "2026-11-29T08:00:00Z", limits: { maxRiskPerTrade: { type: "percent", value: .5 }, maxDailyLoss: { type: "r", value: 2 }, maxTrades: 3 }, checklist: [{ key: "bias_defined", done: true }, { key: "events_checked", done: false }], note: "Current note", futureMetadata: { keep: true } },
+      { ...template, date: "2026-11-29", bias: [{ instrument: "EURUSD", direction: "bullish" }], levels: [{ instrument: "EURUSD", price: 1.23, label: "Current level" }], events: [{ time: "14:00", text: "Current event" }], firstSavedAt: "2026-11-29T08:00:00Z", limits: { maxRiskPerTrade: { type: "percent", value: .5 }, maxDailyLoss: { type: "r", value: 2 }, maxTrades: 3 }, checklist: [{ key: "bias_defined", done: true }, { key: "events_checked", done: false }], note: "Current note", review: { rating: 3, followedPlan: "yes", emotions: [], lesson: "Keep this review", completedAt: "2026-11-29T09:00:00Z" }, futureMetadata: { keep: true } },
       { ...template, date: "2026-11-28", limits: { maxRiskPerTrade: { type: "percent", value: 1 }, maxDailyLoss: { type: "r", value: 1 }, maxTrades: 2 }, checklist: [{ key: "bias_defined", done: true }, { text: "Check the session", done: true }], note: "Previous note" },
     ];
     data.weekPlans = []; localStorage.setItem("ayra_journal_v1", JSON.stringify(data));
@@ -67,12 +67,15 @@ test("copy confirms reset and copies only limits/checklist, not stale prices/eve
   const before = (await journal(page)).plans.find((plan: { date: string }) => plan.date === "2026-11-29");
   await root(page).getByRole("button", { name: ru.journal.tradingPlan.copyPrevPlanBtn, exact: true }).click();
   const confirm = page.getByRole("dialog", { name: ru.journal.planWorkspace.copyTitle });
+  if (process.env.AYRA_J212_SCREENS) { fs.mkdirSync(process.env.AYRA_J212_SCREENS, { recursive: true }); await page.screenshot({ path: path.join(process.env.AYRA_J212_SCREENS, "ru-copy-confirmation.png") }); }
   await confirm.getByRole("button", { name: ru.confirmDialog.cancel, exact: true }).filter({ hasText: ru.confirmDialog.cancel }).click();
   expect((await journal(page)).plans.find((plan: { date: string }) => plan.date === "2026-11-29")).toEqual(before);
   await root(page).getByRole("button", { name: ru.journal.tradingPlan.copyPrevPlanBtn, exact: true }).click();
-  await confirm.getByRole("button", { name: ru.journal.tradingPlan.copyPrevPlanBtn, exact: true }).click(); await saved(page);
+  await confirm.getByRole("button", { name: ru.journal.planWorkspace.copyAction, exact: true }).click(); await saved(page);
   const after = (await journal(page)).plans.find((plan: { date: string }) => plan.date === "2026-11-29");
-  expect(after.limits.maxTrades).toBe(2); expect(after.note).toBe("Current note"); expect(after.bias).toEqual(before.bias); expect(after.events).toEqual(before.events);
+  expect(after.limits.maxTrades).toBe(2); expect(after.note).toBe("Current note"); expect(after.bias).toEqual(before.bias); expect(after.events).toEqual(before.events); expect(after.levels).toEqual(before.levels); expect(after.review).toEqual(before.review);
+  expect((await journal(page)).weekPlans).toEqual([]);
+  expect((await journal(page)).plans.find((plan: { date: string }) => plan.date === "2026-11-28").note).toBe("Previous note");
   expect(after.checklist.every((item: { done: boolean }) => !item.done)).toBe(true);
   expect(after.checklist.some((item: { text?: string }) => item.text === "Check the session")).toBe(true);
 });
@@ -87,10 +90,14 @@ test("failed write stays unsaved, blocks date change and succeeds only after exp
   const note = root(page).getByPlaceholder(ru.journal.tradingPlan.notePlaceholder); await note.fill("Pending draft");
   await expect(status(page)).toHaveText(ru.journal.planWorkspace.error);
   await root(page).getByRole("button", { name: ru.journal.prevBtn, exact: true }).click(); await expect(note).toHaveValue("Pending draft");
+  await root(page).getByRole("button", { name: ru.journal.tradingPlan.copyPrevPlanBtn, exact: true }).click();
+  await page.getByRole("dialog", { name: ru.journal.planWorkspace.copyTitle }).getByRole("button", { name: ru.journal.planWorkspace.copyAction, exact: true }).click();
+  await expect(status(page)).toHaveText(ru.journal.planWorkspace.error);
   expect((await journal(page)).plans).toEqual(before);
   await page.evaluate(() => { (window as Window & { j22Restore?: () => void }).j22Restore?.(); });
   await root(page).getByRole("button", { name: ru.journal.planWorkspace.retry, exact: true }).click(); await saved(page);
   await page.reload(); await expect(note).toHaveValue("Pending draft");
+  await expect(root(page).getByRole("spinbutton", { name: ru.journal.tradingPlan.maxTrades, exact: true })).toHaveValue("2");
 });
 
 test("profile timezone owns the selected day and tomorrow link uses a calendar date", async ({ page }) => {

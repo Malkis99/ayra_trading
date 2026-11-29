@@ -2,6 +2,7 @@ import { test, expect, type Page, type APIRequestContext, type BrowserContext } 
 import { completeOnboarding } from "../e2e/helpers/onboarding";
 import { signIn } from "../e2e/helpers/auth";
 import { pickOption } from "../e2e/helpers/forms";
+import { expectJournalResult, expectJournalUnitSetting, expectStoredJournalUnit } from "../e2e/helpers/journal-units";
 
 const FAKE_SUPABASE = "http://127.0.0.1:54329";
 
@@ -87,7 +88,7 @@ test.describe("Settings → Journal", () => {
 
     // the Journal opens in $; a new trade gets Prop and London
     await A.goto("/journal?tab=trades");
-    await expect(A.getByRole("radiogroup", { name: "Единицы" }).getByRole("radio", { name: "$" })).toHaveAttribute("aria-checked", "true");
+    await expectStoredJournalUnit(A, userId, "money");
     await A.getByRole("button", { name: "Добавить сделку" }).first().click();
     const drawer = A.getByTestId("add-trade-drawer");
     await expect(drawer.getByTestId("account-select")).toContainText("Prop");
@@ -96,7 +97,13 @@ test.describe("Settings → Journal", () => {
     await A.getByTestId("instrument-input").press("Control+Enter");
     await expect(drawer).toBeHidden();
     const saved = await A.evaluate((id) => JSON.parse(localStorage.getItem(`ayra:${id}:ayra_journal_v1`)!).trades[0], userId);
-    expect(saved).toMatchObject({ accountId: "acc_prop", session: "london", instrument: "NAS100" });
+    expect(saved).toMatchObject({ accountId: "acc_prop", session: "london", instrument: "NAS100", pnlMoney: 40 });
+    await expectJournalResult(A, /\+40\s\$/);
+    await A.reload();
+    await expectStoredJournalUnit(A, userId, "money");
+    await expectJournalResult(A, /\+40\s\$/);
+    await expectJournalUnitSetting(A, "$");
+    await expect.poll(async () => ((await (await request.get(`${FAKE_SUPABASE}/__test/cloud-rows?email=${q(email)}`)).json()) as { table: string; data: Record<string, unknown> }[]).filter(row => row.table === "journal_trades").map(row => row.data), { timeout: 15000 }).toContainEqual(expect.objectContaining({ instrument: "NAS100", pnlMoney: 40, accountId: "acc_prop", session: "london" }));
 
     // second device: the settings come from the cloud
     const ctxB = await browser.newContext();
@@ -108,6 +115,12 @@ test.describe("Settings → Journal", () => {
     await expect(cardB.getByTestId("journal-settings-unit").getByRole("radio", { name: "$" })).toHaveAttribute("aria-checked", "true", { timeout: 15000 });
     await expect(B.getByTestId("journal-settings-account-select")).toContainText("Prop");
     await expect(B.getByTestId("journal-settings-session-select")).toContainText("Лондон");
+    await expectStoredJournalUnit(B, userId, "money");
+    await expectJournalResult(B, /\+40\s\$/);
+    await B.reload();
+    await expectStoredJournalUnit(B, userId, "money");
+    await expectJournalResult(B, /\+40\s\$/);
+    await expectJournalUnitSetting(B, "$");
 
     // 360px: a tap opens the hint under the question, inside the screen; a second tap closes it
     const hintBtnB = B.getByRole("button", { name: "Подсказка: Главный счёт по умолчанию" });

@@ -270,18 +270,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     }
 
     updateDayPlan((current) => {
-      // Copy limits, copy checklist items (both standard and custom) resetting done to false
-      const copiedChecklist = current.checklist.map((c) => ({ ...c, done: false }));
-      if (prevPlan.checklist) {
-        prevPlan.checklist.forEach((item) => {
-          if (item.text) {
-            // custom item
-            if (!copiedChecklist.some((c) => c.text === item.text)) {
-              copiedChecklist.push({ text: item.text, done: false });
-            }
-          }
-        });
-      }
+      // Copy only the previous checklist structure; never carry completion marks.
+      const copiedChecklist = (prevPlan.checklist || []).map(item => ({ ...item, done: false }));
 
       return {
         ...current,
@@ -467,7 +457,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
 
   return (
     <div className={styles.plan} data-testid="trading-plan">
-      <ConfirmDialog isOpen={copyConfirm} title={dict.journal.planWorkspace.copyTitle} description={dict.journal.planWorkspace.copyDescription} confirmLabel={dict.journal.tradingPlan.copyPrevPlanBtn} cancelLabel={dict.confirmDialog.cancel} onCancel={() => setCopyConfirm(false)} onConfirm={() => { setCopyConfirm(false); handleCopyPreviousPlan(); }} />
+      <ConfirmDialog isOpen={copyConfirm} title={dict.journal.planWorkspace.copyTitle} description={dict.journal.planWorkspace.copyDescription} confirmLabel={dict.journal.planWorkspace.copyAction} cancelLabel={dict.confirmDialog.cancel} onCancel={() => setCopyConfirm(false)} onConfirm={() => { setCopyConfirm(false); handleCopyPreviousPlan(); }} />
       {/* Mode Switcher & Save Status Header */}
       <div className={styles.toolbar}>
         <div className="flex items-center gap-2">
@@ -545,12 +535,10 @@ function TradingPlanEditor({ scope }: { scope: string }) {
       {/* MODE 1: DAY PLAN */}
       {mode === "day" && (
         <div className="space-y-4">
-          <DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
-
           {/* Copy Previous Plan Button & Prop Limits Suggestion */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
-              onClick={() => { if (dayPlan.checklist.some(item => item.done) || Object.values(dayPlan.limits || {}).some(value => value != null)) setCopyConfirm(true); else handleCopyPreviousPlan(); }}
+              onClick={() => { if (plans.some(plan => plan.date < dayStr)) setCopyConfirm(true); else showToast(dict.journal.tradingPlan.noPreviousPlanToast); }}
               className="btn-ghost text-xs py-1.5 px-3 flex items-center gap-1.5 text-acc hover:text-tx border border-line rounded-xl"
             >
               <Copy size={14} />
@@ -625,6 +613,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
               </div>
             );
           })()}
+
+          <DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
 
           {/* Card Blocks Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
