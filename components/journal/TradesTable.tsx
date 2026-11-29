@@ -468,7 +468,7 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
               name={t.views.label}
               value={view}
               onChange={changeView}
-              className="w-[190px] shrink-0 [&_[role=radio]]:gap-1.5 [&_[role=radio]]:whitespace-nowrap [&_[role=radio]]:px-2.5 [&_svg]:shrink-0"
+              className="w-[212px] shrink-0 [&_[role=radio]]:gap-2 [&_[role=radio]]:whitespace-nowrap [&_[role=radio]]:px-3 [&_svg]:shrink-0"
               options={[
                 { value: "list", label: t.views.list, icon: <List size={16} aria-hidden="true" />, tone: "accent" },
                 { value: "days", label: t.views.days, icon: <Rows3 size={16} aria-hidden="true" />, tone: "accent" },

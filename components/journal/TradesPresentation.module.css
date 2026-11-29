@@ -4,7 +4,7 @@
 .toolbar input, .toolbar button[aria-haspopup="listbox"] { min-height: 34px; font-size: 13px; }
 .toolbar > div { gap: 8px; }
 .toolbar button { min-height: 32px; }
-.toolbar [role="radio"] { min-height: 30px; font-size: 12px; border-radius: 6px; }
+.toolbar [role="radio"] { min-height: 40px; font-size: 12px; border-radius: 6px; }
 .toolbar [role="radiogroup"] { padding: 2px; gap: 2px; }
 .toolbar [role="group"] button { padding-inline: 10px; font-size: 12px; }
 .table table { font-size: 13px; }
@@ -73,12 +73,12 @@
   .ruleStatus { margin-top: 6px; }
   .toolbar { padding: 8px; }
   .toolbar input, .toolbar button[aria-haspopup="listbox"] { min-height: 40px; font-size: 13px; }
-  .toolbar button, .toolbar [role="radio"] { min-height: 36px; }
+  .toolbar button { min-height: 36px; }
   .toolbar [role="group"] { gap: 6px; }
   .toolbar [role="group"] button { min-height: 36px; }
-  .editor input, .editor textarea { min-height: 40px; font-size: 16px; }
-  .editor button[aria-haspopup="listbox"] { min-height: 40px; font-size: 14px; }
-  .editor [role="radio"] { min-height: 40px; font-size: 13px; }
+  .editor input, .editor textarea { min-height: 44px; font-size: 16px; }
+  .editor button[aria-haspopup="listbox"] { min-height: 44px; font-size: 14px; }
+  .editor [role="radio"] { min-height: 44px; font-size: 13px; }
   .editor [data-ui="form-section"] > h3 > button { min-height: 42px; }
   .editor [data-ui="drawer-header"] button, .quickView [data-ui="drawer-header"] button { width: 40px; height: 40px; }
   .editor [data-ui="drawer-footer"] button, .quickView [data-ui="drawer-footer"] button { min-height: 44px; }
