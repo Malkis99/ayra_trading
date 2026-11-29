@@ -1,8 +1,14 @@
 import { test, expect } from "@playwright/test";
 import { openJournalTab } from "./helpers/forms";
+import { getDemoTrades } from "../lib/journal/demo-trades";
+import type { Trade } from "../lib/journal/types";
+
+const NOW = "2026-11-29T12:00:00Z";
+test.use({ timezoneId: "UTC" });
 
 test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
   test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(new Date(NOW));
     await page.goto("/");
     await page.evaluate(() => localStorage.clear());
     await page.evaluate(() => {
@@ -61,20 +67,25 @@ test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
     await expect(page.locator("text=Демо-данные (только просмотр)")).toBeVisible();
     await expect(page.locator("text=Кривая капитала (Equity)")).toBeVisible();
 
-    // 2. Unit Switcher (R / $ / %)
-    await page.getByRole("radio", { name: "$", exact: true }).click();
-    await page.getByRole("radio", { name: "%", exact: true }).click();
-    await page.getByRole("radio", { name: "R", exact: true }).click();
+    // Dashboard has its own metrics; the shared strip and its switch no longer exist.
+    const demo = getDemoTrades(new Date(NOW));
+    const recent = demo.filter(trade => Date.parse(NOW) - Date.parse(trade.closedAt!) <= 30 * 86400000);
+    const sumR = (trades: typeof demo) => Number(trades.reduce((sum, trade) => sum + trade.rMultiple!, 0).toFixed(2));
+    await expect(page.locator('[data-metric="result"] dd.tabular-nums')).toHaveText(`+${sumR(recent).toFixed(2)} R`);
+    await expect(page.getByTestId("journal-kpis")).toHaveCount(0);
 
-    // 3. Calendar Interaction
-    await expect(page.locator("text=Итог месяца")).toBeVisible();
-    // Open a day cell
-    const dayCell = page.locator("button:has-text('15')").first();
-    if (await dayCell.isVisible()) {
-      await dayCell.click();
-      await expect(page.locator("text=Итог дня:")).toBeVisible();
-      await page.click("button:has-text('Отмена')");
-    }
+    // Always open a populated calendar day and verify its actual result.
+    const date = demo[demo.length - 1].closedAt!.slice(0, 10);
+    const dayTrades = demo.filter(trade => trade.closedAt!.startsWith(date));
+    const monthTrades = demo.filter(trade => trade.closedAt!.startsWith("2026-11"));
+    await expect(page.getByText("Итог месяца", { exact: true }).locator("..").locator("b")).toHaveText(`+${sumR(monthTrades).toFixed(2)} R`);
+    await page.getByRole("button", { name: new RegExp(`^${date}:`) }).click();
+    const dayModal = page.getByTestId("day-trades-modal");
+    await expect(dayModal).toBeVisible();
+    await expect(dayModal).toContainText(`+${sumR(dayTrades).toFixed(2)} R`);
+    await expect(dayModal).toContainText(dayTrades[0].instrument);
+    await dayModal.getByRole("button", { name: "Отмена", exact: true }).click();
+    await expect(dayModal).toBeHidden();
 
     // 4. Reports Tab & Process x Outcome Matrix
     await openJournalTab(page, "Отчёты");
@@ -84,6 +95,9 @@ test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
     // Switch slice chip
     await page.click("button:has-text('Сессия')");
     await expect(page.locator("table")).toBeVisible();
+    const londonR = sumR(recent.filter(trade => trade.session === "london"));
+    const london = page.getByRole("row").filter({ has: page.getByRole("cell", { name: /^Лондон(?:\s|$)/ }) });
+    await expect(london.locator("td").nth(4)).toHaveText(`${londonR > 0 ? "+" : ""}${londonR} R`);
 
     // 5. Exit Demo Mode
     await openJournalTab(page, "Дешборд");
@@ -99,6 +113,24 @@ test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
 
     // Verify trade appears in Dashboard recent trades
     await expect(page.locator("text=XAUUSD").first()).toBeVisible();
-    await expect(page.locator("text=+2.50 R").first()).toBeVisible();
+    await expect(page.locator('[data-metric="result"] dd.tabular-nums')).toHaveText("+2.50 R");
+
+    // Units are still configurable in Settings → Journal. The same real test trade must retain its values.
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).trades);
+    // The existing repository stamps legacy row schema versions on its next write.
+    // Compare every trade field except that migration marker, including all financial values and timestamps.
+    const tradeValues = (trades: Trade[]) => trades.map(({ schemaVersion: _schemaVersion, ...trade }) => trade);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ instrument: "XAUUSD", pnlMoney: 500, rMultiple: 2.5 });
+    for (const [label, value, expected] of [["$", "money", /\+500\s\$/], ["%", "percent", "+5.00%"], ["R", "R", "+2.50 R"]] as const) {
+      await page.goto("/settings/journal");
+      const units = page.getByTestId("journal-settings-unit");
+      await units.getByRole("radio", { name: label, exact: true }).click();
+      await expect(units.getByRole("radio", { name: label, exact: true })).toHaveAttribute("aria-checked", "true");
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).preferences?.defaultUnit)).toBe(value);
+      await page.goto("/journal?tab=dashboard");
+      await expect(page.locator('[data-metric="result"] dd.tabular-nums')).toHaveText(expected);
+      expect(tradeValues(await page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).trades))).toEqual(tradeValues(stored));
+    }
   });
 });
