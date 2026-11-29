@@ -286,9 +286,9 @@ export class LocalStorageJournalRepository implements JournalRepository {
   }
 
   saveTradingPlan(plan: TradingPlan): TradingPlan {
-    const data = this.loadData();
+    const data = this.loadData(true);
     const saved = this.upsert(data.plans, stampFirstSave(data.plans.find((p) => p.date === plan.date), plan, this.now()), (p) => p.date === plan.date);
-    this.saveData(data);
+    this.saveData(data, true);
     return saved;
   }
 
@@ -308,9 +308,9 @@ export class LocalStorageJournalRepository implements JournalRepository {
   }
 
   saveWeekPlan(plan: WeekPlan): WeekPlan {
-    const data = this.loadData();
+    const data = this.loadData(true);
     const saved = this.upsert(data.weekPlans, plan, (p) => p.weekStartDate === plan.weekStartDate);
-    this.saveData(data);
+    this.saveData(data, true);
     return saved;
   }
 

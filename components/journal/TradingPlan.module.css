@@ -1,0 +1,35 @@
+/* Local Daily/Weekly Plan presentation. No global control or finance changes. */
+.plan { min-width: 0; max-width: 100%; display: grid; gap: 14px; }
+.toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid rgb(var(--c-line)); }
+.toolbar > div { min-width: 0; }
+.toolbar > div:first-child { flex-wrap: wrap; }
+.toolbar [role="radio"] { min-height: 40px; padding-inline: 12px; font-size: 12px; }
+.toolbar [role="radiogroup"] { padding: 2px; gap: 2px; }
+.toolbar label { font-size: 11px; }
+.toolbar > div:last-child { flex: 0 1 360px; }
+.toolbar button { min-height: 36px; }
+.overview { display: grid; gap: 10px; padding: 14px; border: 1px solid rgb(var(--c-line)); border-radius: 12px; background: rgb(var(--c-s1)); }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.metrics dt { font-size: 11px; color: rgb(var(--c-mu)); }
+.metrics dd { margin-top: 3px; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; color: rgb(var(--c-tx)); }
+.plan :global(.card) { padding: 14px; border-radius: 12px; box-shadow: none; min-width: 0; align-self: start; }
+.plan :global(.input) { min-height: 40px; min-width: 0; font-size: 13px; border-radius: 8px; }
+.plan :global(.card) > div:first-child { flex-wrap: wrap; gap: 6px; }
+.plan [id^="plan-"] { scroll-margin-top: 20px; }
+.plan label, .plan select { font-size: 12px; }
+.plan :global(.btn-ghost), .plan :global(.btn-secondary), .plan :global(.btn-primary) { min-height: 36px; border-radius: 8px; }
+.plan input[type="number"] { width: 100%; min-width: 0; }
+.plan textarea { resize: vertical; }
+.plan [id="plan-review"][open] > summary > svg { transform: rotate(90deg); }
+.plan [id="plan-review"] > summary::-webkit-details-marker { display: none; }
+.plan [id="plan-limits"] > div:last-child { grid-template-columns: minmax(0, 1fr); }
+.plan [id="plan-limits"] [role="radio"] { min-height: 36px; padding-inline: 10px; font-size: 12px; }
+.plan [id="plan-limits"] [role="radiogroup"] { padding: 2px; }
+@media (min-width: 1280px) { .plan [id="plan-limits"] > div:last-child { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 767px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .toolbar > div:last-child { flex-basis: 100%; width: 100%; }
+  .plan :global(.input), .plan select { min-height: 44px; font-size: 16px; }
+  .plan :global(.btn-ghost), .plan :global(.btn-secondary), .plan :global(.btn-primary) { min-height: 44px; }
+  .plan [id="plan-limits"] [role="radio"] { min-height: 40px; }
+}
