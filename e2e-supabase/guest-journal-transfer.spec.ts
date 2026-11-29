@@ -48,6 +48,9 @@ async function cloudOn(page: Page, request: APIRequestContext, email: string) {
   await page.waitForURL("**/awakening**", { timeout: 15000 });
   await request.get(`${FAKE_SUPABASE}/__test/cloud-flag?email=${q(email)}&on=1`);
   await page.reload();
+  // the awakening page comes back at its first step: onboarding goes on once the nickname field is there again (before
+  // it is, completeOnboarding would take the step as done and wait on a disabled «Continue»)
+  await expect(page.locator('input[placeholder="A-Z a-z 0-9 _ . -"]')).toBeVisible({ timeout: 15000 });
 }
 const accountGame = (page: Page, userId: string) => page.evaluate((id) => JSON.parse(localStorage.getItem(`ayra:${id}:ayra_demo_v1`) || "{}"), userId);
 
