@@ -67,23 +67,14 @@ async function seed(page: Page) {
 test.describe("Journal page", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("dashboard first, KPI strip by period, Today panel with plan, checklist and daily R limit", async ({ page }) => {
+  test("dashboard first, no global KPI strip, Today panel with plan, checklist and daily R limit", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await seed(page);
     await page.goto("/journal");
 
     await expect(page.getByRole("tab", { name: "Дешборд" })).toHaveAttribute("aria-selected", "true");
 
-    const kpis = page.getByTestId("journal-kpis");
-    await kpis.getByRole("radio", { name: "День" }).click();
-    await expect(kpis.locator('[data-kpi="result"]')).toContainText("+0.50 R");
-    await expect(kpis.locator('[data-kpi="winrate"]')).toContainText("50%");
-    await expect(kpis.locator('[data-kpi="process"]')).toContainText("65/100");
-    await expect(kpis.locator('[data-kpi="clean"]')).toContainText("0");
-    await kpis.getByRole("radio", { name: "Всё" }).click();
-    await expect(kpis.locator('[data-kpi="result"]')).toContainText("+1.50 R");
-    await kpis.getByRole("radio", { name: "$" }).click();
-    await expect(kpis.locator('[data-kpi="result"]')).toContainText("150");
+    await expect(page.getByTestId("journal-kpis")).toHaveCount(0);
 
     const today = page.getByTestId("today-panel");
     await expect(today).toContainText("XAUUSD · Бычий");
@@ -154,16 +145,11 @@ test.describe("Journal page", () => {
     await expect(page.getByRole("tab", { name: /Стратегии/ })).toHaveAttribute("aria-selected", "true");
   });
 
-  test("360px: Today collapses, cards instead of table, no horizontal scroll", async ({ page }) => {
+  test("360px: Today stays on Dashboard, trade cards have no horizontal scroll", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await seed(page);
     await page.goto("/journal?tab=trades");
-    const today = page.getByTestId("today-panel");
-    const toggle = today.getByRole("button", { name: /Сегодня/ });
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(today.getByText("План дня")).toBeHidden();
-    await toggle.click();
-    await expect(today.getByText("План дня")).toBeVisible();
+    await expect(page.getByTestId("today-panel")).toHaveCount(0);
     await expect(page.getByTestId("trades-table").locator("table")).toBeHidden();
     await expect(page.getByTestId("trades-table").getByRole("button", { name: /XAUUSD/ })).toBeVisible();
     const overflow = await page.evaluate(() => {

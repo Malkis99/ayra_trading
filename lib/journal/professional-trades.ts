@@ -2,14 +2,44 @@ import type { Account, RiskLimit, Trade } from "./types";
 import { tradeDays } from "./trades-view";
 import type { SortDir, TradeSortKey } from "./overview";
 
-export const CORE_COLUMNS = ["actions", "date", "instrument", "direction", "result", "account"] as const;
-export const EXTRA_COLUMNS = ["strategy", "process", "pnl", "fees", "returnPercent", "riskPercent", "riskAmount", "realizedR", "plannedRR", "outcome", "session", "rules", "mistakes"] as const;
+export const CORE_COLUMNS = ["actions", "date", "account", "instrument", "direction"] as const;
+export const EXTRA_COLUMNS = ["result", "strategy", "process", "pnl", "fees", "returnPercent", "riskPercent", "riskAmount", "realizedR", "plannedRR", "outcome", "session", "rules", "mistakes"] as const;
 export type ExtraColumn = typeof EXTRA_COLUMNS[number];
 export type TradeColumn = typeof CORE_COLUMNS[number] | ExtraColumn;
-export const DEFAULT_COLUMNS: ExtraColumn[] = ["strategy", "process"];
-export function parseColumns(raw: string | null): ExtraColumn[] {
-  try { const data: unknown = JSON.parse(raw ?? "null"); return Array.isArray(data) ? EXTRA_COLUMNS.filter(key => data.includes(key)) : [...DEFAULT_COLUMNS]; }
-  catch { return [...DEFAULT_COLUMNS]; }
+export const DEFAULT_COLUMNS: ExtraColumn[] = ["pnl", "fees", "returnPercent", "riskPercent", "realizedR", "outcome", "session", "strategy", "rules", "mistakes"];
+export const DEFAULT_COLUMN_ORDER: TradeColumn[] = [...CORE_COLUMNS, ...DEFAULT_COLUMNS];
+const LEGACY_ORDER: TradeColumn[] = ["actions", "date", "instrument", "direction", "result", "strategy", "process", "account", ...EXTRA_COLUMNS.filter(key => !["result", "strategy", "process"].includes(key))];
+const allowed = [...CORE_COLUMNS, ...EXTRA_COLUMNS] as readonly string[];
+/** Old arrays keep their exact historical layout. A v2 object adds ordering without resetting old preferences. */
+export function columnPreferences(raw: string | null): { visible: ExtraColumn[]; order: TradeColumn[] } {
+  try {
+    const data: unknown = JSON.parse(raw ?? "null");
+    if (Array.isArray(data)) {
+      const visible = EXTRA_COLUMNS.filter(key => key === "result" || data.includes(key));
+      return { visible, order: LEGACY_ORDER };
+    }
+    if (data && typeof data === "object" && "version" in data && data.version === 2 && "visible" in data && Array.isArray(data.visible) && "order" in data && Array.isArray(data.order)) {
+      const visible = EXTRA_COLUMNS.filter(key => (data.visible as unknown[]).includes(key));
+      const order = [...new Set(data.order.filter((key): key is TradeColumn => typeof key === "string" && allowed.includes(key)))];
+      return { visible, order: [...order, ...allowed.filter(key => !order.includes(key as TradeColumn)) as TradeColumn[]] };
+    }
+  } catch {}
+  return { visible: [...DEFAULT_COLUMNS], order: [...DEFAULT_COLUMN_ORDER, ...EXTRA_COLUMNS.filter(key => !DEFAULT_COLUMNS.includes(key))] };
+}
+export function parseColumns(raw: string | null): ExtraColumn[] { return columnPreferences(raw).visible; }
+/** Swap visible neighbours only, keeping hidden columns in their existing slots. */
+export function moveVisibleColumn(order: TradeColumn[], visible: TradeColumn[], column: TradeColumn, delta: -1 | 1): TradeColumn[] {
+  const neighbour = visible[visible.indexOf(column) + delta];
+  if (!neighbour || neighbour === "actions" || column === "actions") return order;
+  const next = [...order], index = next.indexOf(column), target = next.indexOf(neighbour);
+  if (index < 0 || target < 0) return order;
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
+}
+export function mistakeCountText(count: number, template: string, lang: string): string {
+  const forms = template.split("|"); const last = count % 10, teen = count % 100;
+  const index = lang === "ru" ? last === 1 && teen !== 11 ? 0 : last >= 2 && last <= 4 && (teen < 12 || teen > 14) ? 1 : 2 : count === 1 ? 0 : 1;
+  return forms[index].replace("{count}", String(count));
 }
 export const finiteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 /** A plan contains a cap, not a target. The owner-approved 1% default never exceeds a finite non-negative percent cap. */

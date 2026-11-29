@@ -3,7 +3,7 @@ import { seedJournalV2 } from "./helpers/journal-v2";
 import { pickOption } from "./helpers/forms";
 import { ru } from "../lib/i18n/dictionaries/ru";
 import { en } from "../lib/i18n/dictionaries/en";
-import { EXTRA_COLUMNS } from "../lib/journal/professional-trades";
+import { DEFAULT_COLUMNS, EXTRA_COLUMNS } from "../lib/journal/professional-trades";
 import type { Trade } from "../lib/journal/types";
 import fs from "node:fs";
 import path from "node:path";
@@ -68,7 +68,7 @@ test("J2.1.1-B: columns persist/reset, locked core, both views share values, no 
   await expect(row.locator('[data-column="fees"]')).toHaveCount(0);
   await table(page).getByRole("button", { name: "Столбцы", exact: true }).click();
   await dialog.getByRole("button", { name: "По умолчанию" }).click(); await page.keyboard.press("Escape");
-  await expect(row.locator('[data-column]')).toHaveCount(0); expect(await rows(page)).toEqual(before);
+  await expect(row.locator('[data-column]')).toHaveCount(5 + DEFAULT_COLUMNS.length); expect(await rows(page)).toEqual(before);
 });
 test("J2.1.1-B: numeric fee sorting keeps zero, missing and currencies distinct", async ({ page }) => {
   await seed(page); await page.goto("/journal?tab=trades"); await allColumns(page);

@@ -25,14 +25,13 @@ import dynamic from "next/dynamic";
 const ImportWizard = dynamic(() => import("@/components/journal/ImportWizard").then((m) => m.ImportWizard), { ssr: false });
 const ExportDialog = dynamic(() => import("@/components/journal/ExportDialog").then((m) => m.ExportDialog), { ssr: false });
 import { Tabs, Segmented, Button, Input, Modal, NumberInput, Select } from "@/components/ui";
-import { JournalKpiStrip, type JournalUnit } from "@/components/journal/JournalKpiStrip";
+import type { JournalUnit } from "@/components/journal/JournalKpiStrip";
 import { initialUnit } from "@/lib/journal/preferences";
 import { TodayPanel } from "@/components/journal/TodayPanel";
 import { TradesTable } from "@/components/journal/TradesTable";
 import { TradeQuickView } from "@/components/journal/TradeQuickView";
 import { JournalSetupWindow } from "@/components/journal/JournalSetupWindow";
 import { NoTradeModal } from "@/components/journal/NoTradeModal";
-import type { KpiPeriod } from "@/lib/journal/overview";
 import { getLocalDateString } from "@/lib/date-utils";
 import { PropRulesModal } from "@/components/journal/PropRulesModal";
 import { PropRulesCard } from "@/components/journal/PropRulesCard";
@@ -44,7 +43,6 @@ import tradesPresentation from "@/components/journal/TradesPresentation.module.c
 import { InitialSyncButton } from "@/components/journal/InitialSyncDialog";
 
 import { JOURNAL_TABS, journalTab, type JournalTab } from "@/lib/journal/trades-view";
-const KPI_PERIOD_KEY = "ayra_journal_kpi_period";
 
 export default function JournalPage() {
   const { dict, lang, showToast, setAddTradeModalOpen, openNoteModal } = useApp();
@@ -80,7 +78,7 @@ export default function JournalPage() {
   const searchParams = useSearchParams();
   // The URL is the durable tab state, including Back/Forward and legacy analytics links.
   const [activeTab, setActiveTabState] = useState<JournalTab>(() => journalTab(searchParams.get("tab")));
-  const wideWorkspace = activeTab === "trades" || activeTab === "plan";
+  const wideWorkspace = activeTab !== "dashboard";
   const setActiveTab = (tab: JournalTab) => {
     setActiveTabState(tab);
     if (typeof window !== "undefined") {
@@ -120,26 +118,12 @@ export default function JournalPage() {
 
   // Unit Switcher: 'R' | 'money' | 'percent'
   const [unit, setUnit] = useState<JournalUnit>("R");
-  const [kpiPeriod, setKpiPeriod] = useState<KpiPeriod>("month");
   const [isNoTradeModalOpen, setNoTradeModalOpen] = useState(false);
   const [isImportOpen, setImportOpen] = useState(false);
   const [isExportOpen, setExportOpen] = useState(false);
   const [tableTrades, setTableTrades] = useState<Trade[]>([]);
   const tz = gameState.profile?.timezone || "UTC";
   const todayPlan = getTradingPlan(getLocalDateString(new Date(), gameState.profile?.timezone));
-
-  useEffect(() => {
-    try {
-      const saved = AppStorage.getItem(KPI_PERIOD_KEY);
-      if (saved === "day" || saved === "week" || saved === "month" || saved === "all") setKpiPeriod(saved);
-    } catch {}
-  }, []);
-  const handleKpiPeriodChange = (p: KpiPeriod) => {
-    setKpiPeriod(p);
-    try {
-      AppStorage.setItem(KPI_PERIOD_KEY, p);
-    } catch {}
-  };
 
   // Opens with the default unit from «Settings → Journal», else the last switch on this device, else R
   useEffect(() => {
@@ -521,20 +505,8 @@ export default function JournalPage() {
         </div>
       )}
 
-      <JournalKpiStrip
-        trades={activeTrades}
-        accounts={activeAccounts}
-        tz={tz}
-        unit={unit}
-        onUnitChange={handleUnitChange}
-        period={kpiPeriod}
-        onPeriodChange={handleKpiPeriodChange}
-        dict={dict}
-        lang={lang}
-      />
-
       <div className={`grid grid-cols-1 gap-4 ${wideWorkspace ? "items-start" : "xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start"}`}>
-        <div className={`min-w-0 space-y-4 ${wideWorkspace ? "order-1" : "order-2 xl:order-1"}`}>
+        <div className="min-w-0 space-y-4">
           <Tabs<JournalTab> items={journalTabs} value={activeTab} onChange={setActiveTab} label={dict.journal.title} idPrefix="journal" />
 
       <div role="tabpanel" id={`journal-panel-${activeTab}`} aria-labelledby={`journal-tab-${activeTab}`} tabIndex={0} className="min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
@@ -781,7 +753,7 @@ export default function JournalPage() {
       </div>
         </div>
 
-        <div className={wideWorkspace ? "order-2" : "order-1 xl:sticky xl:top-4 xl:order-2"}>
+        {activeTab === "dashboard" && <div className="xl:sticky xl:top-4">
           <TodayPanel
             trades={activeTrades}
             plan={isDemoMode ? null : todayPlan}
@@ -796,9 +768,9 @@ export default function JournalPage() {
             onOpenPlan={() => setActiveTab("plan")}
             onOpenTrade={setSelectedTrade}
             readOnly={isDemoMode}
-            compact={wideWorkspace}
+            compact={false}
           />
-        </div>
+        </div>}
       </div>
 
       {/* CONFIRM DIALOG */}

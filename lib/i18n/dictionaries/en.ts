@@ -707,6 +707,10 @@ export const en: Dictionary = {
   "breakeven": "BE"
 },
     professional: {
+      time: "Time",
+      mistakeCount: "{count} mistake|{count} mistakes|{count} mistakes",
+      moveLeft: "Move left",
+      moveRight: "Move right",
       columns: "Columns",
       columnsHint: "Core columns stay visible. Preferences are local to this account space on this device. Wide tables scroll inside their own region.",
       resetColumns: "Reset defaults",
@@ -1574,8 +1578,9 @@ export const en: Dictionary = {
   "unknown": "Unknown",
   "yes": "Yes",
   "no": "No",
+  "copyAction": "Copy",
   "copyTitle": "Replace limits and reset checkmarks?",
-  "copyDescription": "The previous plan’s limits and custom checklist items will be copied. All checkmarks will reset. Bias, levels, events and the daily review will stay unchanged."
+  "copyDescription": "Limits and checklist structure will be replaced with the previous plan’s data, including custom items. All checkmarks will reset. Bias, levels, events and the daily review will stay unchanged."
 },
     tradingPlan: {
       dayTab: "Day Plan",
@@ -1588,7 +1593,7 @@ export const en: Dictionary = {
       tradesCountOf: "Trades: {count} of {max}",
       maxRiskLabel: "Risk limit per trade",
       maxDailyLossLabel: "Max daily loss",
-      copyPrevPlanBtn: "Copy limits and checklist",
+      copyPrevPlanBtn: "Copy from previous day",
       noPreviousPlanToast: "No previous plan to copy",
       planCopiedToast: "Limits and checklist copied",
       biasTitle: "Daily Bias",
