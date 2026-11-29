@@ -41,10 +41,14 @@ import { evaluatePropToastAlert } from "@/lib/journal/prop-toast";
 import { AppStorage } from "@/lib/storage";
 import tradesPresentation from "@/components/journal/TradesPresentation.module.css";
 import { InitialSyncButton } from "@/components/journal/InitialSyncDialog";
+import { RiskBuilder } from "@/components/journal/risk/RiskBuilder";
+import { RiskAccountCard } from "@/components/journal/risk/RiskAccountCard";
+import { RiskReview } from "@/components/journal/risk/RiskReview";
 
 import { JOURNAL_TABS, journalTab, type JournalTab } from "@/lib/journal/trades-view";
 
 export default function JournalPage() {
+  const [riskAccountId,setRiskAccountId] = useState<string|null>(null);
   const { dict, lang, showToast, setAddTradeModalOpen, openNoteModal } = useApp();
   const { gameState, recordNoTrade, recordPropRulesSaved } = useGame();
   const {
@@ -570,6 +574,7 @@ export default function JournalPage() {
             dict={dict}
             lang={lang}
           />
+          {!isDemoMode && <RiskReview compact onConfigure={accountId=>{setRiskAccountId(accountId);setActiveTab("accounts");}} />}
 
         </div>
       )}
@@ -602,7 +607,8 @@ export default function JournalPage() {
       )}
 
       {/* TAB 5: ACCOUNTS */}
-      {activeTab === "accounts" && (
+      {activeTab === "accounts" && riskAccountId && accounts.some(account=>account.id===riskAccountId) && <RiskBuilder accountId={riskAccountId} onBack={()=>setRiskAccountId(null)} />}
+      {activeTab === "accounts" && (!riskAccountId || !accounts.some(account=>account.id===riskAccountId)) && (
         <div className="space-y-6">
           <div className="flex justify-between items-center">
             <h3 className="h3">{dict.journal.accountsTab.title}</h3>
@@ -705,6 +711,7 @@ export default function JournalPage() {
                       </div>
                     </div>
 
+                    <RiskAccountCard accountId={a.id} onConfigure={()=>setRiskAccountId(a.id)} />
                     <div className="flex flex-wrap gap-2 pt-1 border-t border-line/40">
                       <button
                         onClick={() => handleOpenAccountModal(a)}

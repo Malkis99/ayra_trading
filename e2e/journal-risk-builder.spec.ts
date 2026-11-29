@@ -1,0 +1,73 @@
+import { test,expect } from "@playwright/test";
+import { seedJournalV2 } from "./helpers/journal-v2";
+import { createRiskSystem,openRiskBuilder,riskRoot,riskLocalRow,captureRisk } from "./helpers/risk-builder";
+import { ru } from "../lib/i18n/dictionaries/ru";
+import { en } from "../lib/i18n/dictionaries/en";
+import type { RiskBundle } from "../lib/journal/risk/types";
+import fs from "node:fs";
+test.use({timezoneId:"UTC",reducedMotion:"reduce"});
+test("builder → assignment → trade receipt → manual review → version: immutable and reloadable",async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));await seedJournalV2(page);await openRiskBuilder(page);
+ const t=ru.risk,root=riskRoot(page);await createRiskSystem(page);
+ await root.getByRole("button",{name:t.assign,exact:true}).click();await expect(root.getByText(/Назначенная версия 1 · 2/)).toBeVisible();
+ await root.getByRole("button",{name:t.assign,exact:true}).scrollIntoViewIfNeeded();await captureRisk(page,"assignment");
+ await page.goto("/journal?tab=plan");const review=page.getByTestId("risk-review");await expect(review).toContainText("My personal rules");await review.getByText(t.personal,{exact:false}).click();await expect(review).toContainText(t.kinds.tradeRisk);
+ await review.scrollIntoViewIfNeeded();await captureRisk(page,"daily-plan");
+ await page.goto("/journal?tab=trades");await page.getByRole("button",{name:"Добавить сделку",exact:true}).first().click();
+ await page.getByTestId("instrument-input").fill("EURUSD");
+ await page.getByTestId("risk-trade-preview").locator("summary").click();await expect(page.getByTestId("risk-trade-preview").locator('[data-risk-state="violated"]')).toHaveCount(1);
+ await captureRisk(page,"trade-preview");
+ await page.getByTestId("add-trade-drawer").getByRole("button",{name:"Сохранить сделку",exact:true}).click();await expect(page.getByTestId("add-trade-drawer")).toBeHidden();
+ let bundle=(await riskLocalRow(page)).bundle as RiskBundle;expect(bundle.receipts).toHaveLength(1);expect(bundle.receipts[0].checks.map(check=>check.state)).toEqual(["violated","pending"]);
+ const first=structuredClone(bundle.receipts[0]);
+ await page.goto("/journal?tab=plan");await page.getByTestId("risk-review").locator("details").filter({hasText:"EURUSD · 2026-11-29"}).locator("summary").first().click();
+ await page.getByTestId("risk-review").getByRole("button",{name:t.states.passed,exact:true}).click();
+ await expect.poll(async()=>((await riskLocalRow(page)).bundle as RiskBundle).receipts.length).toBe(2);
+ bundle=(await riskLocalRow(page)).bundle as RiskBundle;expect(bundle.receipts[0]).toEqual(first);expect(bundle.receipts[1].checks[1].reason).toBe("selfReport");
+ await expect(page.getByTestId("risk-review")).toContainText("Соблюдено: 1");await page.getByTestId("risk-review").locator("details").filter({hasText:"EURUSD · 2026-11-29"}).locator("summary").first().click();await page.getByTestId("risk-review").scrollIntoViewIfNeeded();await captureRisk(page,"daily-review");
+ await page.reload();await expect(page.getByTestId("risk-review")).toContainText("Соблюдено: 1");
+ await openRiskBuilder(page);await root.getByRole("button",{name:/^My personal rules · 1/}).click();await root.getByTestId("risk-system-name").fill("Revised rules");await root.getByRole("button",{name:t.save,exact:true}).click();
+ await expect(root.getByRole("status").filter({hasText:t.saved})).toBeVisible();bundle=(await riskLocalRow(page)).bundle as RiskBundle;
+ expect(bundle.systems[0].versions).toHaveLength(2);expect(bundle.receipts[0]).toEqual(first);expect(bundle.assignments[0].versionId).toBe(bundle.systems[0].versions[0].id);expect((await riskLocalRow(page)).pending).toEqual([]);
+});
+test("two tabs retain editor drafts and reject stale-revision saves without overwriting history",async({page,context})=>{
+ await seedJournalV2(page);await openRiskBuilder(page);await createRiskSystem(page,"ru","Original",false);
+ const B=await context.newPage();await openRiskBuilder(B);
+ for(const tab of [page,B])await riskRoot(tab).getByRole("button",{name:/^Original · 1/}).click();
+ await riskRoot(B).getByTestId("risk-system-name").fill("Stale draft kept");
+ await riskRoot(page).getByTestId("risk-system-name").fill("New authoritative version");await riskRoot(page).getByRole("button",{name:ru.risk.save,exact:true}).click();
+ await expect(riskRoot(B).getByRole("button",{name:/^New authoritative version · 2/})).toBeVisible();
+ await riskRoot(B).getByRole("button",{name:ru.risk.save,exact:true}).click();await expect(riskRoot(B).getByRole("status").filter({hasText:ru.risk.conflict})).toBeVisible();await expect(riskRoot(B).getByTestId("risk-system-name")).toHaveValue("Stale draft kept");
+ const bundle=(await riskLocalRow(page)).bundle as RiskBundle;expect(bundle.systems[0].versions).toHaveLength(2);expect(bundle.systems[0].name).toBe("New authoritative version");
+});
+for(const lang of ["ru","en"] as const)for(const width of [360,390,1024,1440])test(`risk builder keyboard and geometry ${lang} ${width}`,async({page})=>{
+ await page.setViewportSize({width,height:1000});await seedJournalV2(page,lang);await openRiskBuilder(page,lang);await createRiskSystem(page,lang,"Personal rules",false);
+ const t=(lang==="ru"?ru:en).risk,root=riskRoot(page);
+ await root.getByRole("button",{name:t.assign,exact:true}).click();
+ await root.getByRole("button",{name:t.addRule,exact:true}).focus();await page.keyboard.press("Enter");await expect(page.getByRole("dialog")).toBeVisible();await page.keyboard.press("Escape");await expect(page.getByRole("dialog")).toBeHidden();await expect(root.getByRole("button",{name:t.addRule,exact:true})).toBeFocused();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ if(process.env.AYRA_RISK_SCREENS){fs.mkdirSync(process.env.AYRA_RISK_SCREENS,{recursive:true});await page.screenshot({path:`${process.env.AYRA_RISK_SCREENS}/${lang}-builder-${width}.png`,fullPage:true});}
+ await page.context().setOffline(true);await root.getByTestId("risk-system-name").fill("Offline saved");await root.getByRole("button",{name:t.create,exact:true}).click();await root.getByTestId("risk-system-name").fill("Offline saved");await root.getByRole("button",{name:t.save,exact:true}).click();await expect(root.getByRole("status").filter({hasText:t.saved})).toBeVisible();await page.context().setOffline(false);await page.reload();
+ await openRiskBuilder(page,lang);await expect(root.getByRole("button",{name:/^Offline saved · 1/})).toBeVisible();
+});
+test("unavailable IndexedDB disables risk writes but not the existing Journal",async({page})=>{
+ await seedJournalV2(page);await page.addInitScript(()=>{Object.defineProperty(indexedDB,"open",{value:()=>{throw new DOMException("denied","SecurityError");}});});await page.goto("/journal?tab=accounts");await page.getByRole("button",{name:ru.risk.configure,exact:true}).first().click();await expect(riskRoot(page).getByRole("alert")).toContainText(ru.risk.readOnly);
+ await page.goto("/journal?tab=trades");await expect(page.getByTestId("trades-table")).toContainText("EURUSD");await page.getByRole("button",{name:"Добавить сделку",exact:true}).first().click();await page.getByTestId("instrument-input").fill("GBPUSD");await page.getByTestId("add-trade-drawer").getByRole("button",{name:"Сохранить сделку",exact:true}).click();await expect(page.getByTestId("add-trade-drawer")).toBeHidden();
+});
+test("templates, duplication, archive, rule deletion confirmation, multiple account assignment and export/import",async({page})=>{
+ await seedJournalV2(page);await openRiskBuilder(page);await createRiskSystem(page,"ru","Library system",false);
+ const t=ru.risk,root=riskRoot(page);
+ await root.getByRole("checkbox",{name:t.template,exact:true}).check();await root.getByRole("button",{name:t.save,exact:true}).click();await expect(root.getByRole("status").filter({hasText:t.saved})).toBeVisible();
+ await root.getByRole("checkbox",{name:/Second EUR/}).check();await root.getByRole("button",{name:t.assign,exact:true}).click();
+ await expect.poll(async()=>((await riskLocalRow(page)).bundle as RiskBundle).assignments.length).toBe(2);
+ const assigned=(await riskLocalRow(page)).bundle as RiskBundle;expect(new Set(assigned.assignments.map(row=>row.accountId))).toEqual(new Set(["usd","eur"]));expect(assigned.systems[0].template).toBe(true);
+ await root.getByRole("button",{name:t.duplicate,exact:true}).click();await root.getByTestId("risk-system-name").fill("Independent copy");await root.getByRole("button",{name:t.save,exact:true}).click();await expect(root.getByRole("status").filter({hasText:t.saved})).toBeVisible();
+ await root.getByRole("button",{name:t.remove,exact:true}).click();await page.getByRole("dialog").getByRole("button",{name:t.cancel,exact:true}).filter({hasText:t.cancel}).click();expect(((await riskLocalRow(page)).bundle as RiskBundle).systems[1].versions[0].rules).toHaveLength(1);
+ await root.getByRole("button",{name:t.remove,exact:true}).click();await page.getByRole("dialog").getByRole("button",{name:t.confirm,exact:true}).click();await root.getByRole("button",{name:t.save,exact:true}).click();await expect(root.getByRole("status").filter({hasText:t.saved})).toBeVisible();
+ await root.getByRole("button",{name:t.archive,exact:true}).click();await page.getByRole("dialog").getByRole("button",{name:t.confirm,exact:true}).click();
+ await expect(root.getByRole("button",{name:/Independent copy · 2 · Шаблон · Архив/})).toBeVisible();
+ const bundle=(await riskLocalRow(page)).bundle as RiskBundle;expect(bundle.systems[0]).toEqual(assigned.systems[0]);expect(bundle.systems[1].versions[0].rules).toHaveLength(1);expect(bundle.systems[1].versions[1].rules).toHaveLength(0);expect(bundle.assignments).toEqual(assigned.assignments);
+ const downloaded=page.waitForEvent("download");await root.getByRole("button",{name:t.export,exact:true}).click();const file=await(await downloaded).path();expect(file).not.toBeNull();const exported=JSON.parse(fs.readFileSync(file!,"utf8"));expect(exported.bundle).toEqual(bundle);
+ await root.getByLabel(t.import).setInputFiles({name:"risk.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(exported))});await page.getByRole("dialog").getByRole("button",{name:t.confirm,exact:true}).click();await expect(root.getByRole("status").filter({hasText:t.saved})).toBeVisible();expect(((await riskLocalRow(page)).bundle as RiskBundle).systems).toEqual(bundle.systems);
+});

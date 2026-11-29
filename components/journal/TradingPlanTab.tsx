@@ -40,6 +40,7 @@ import { PlanSaveQueue, shiftPlanDay, type PlanSaveState } from "@/lib/journal/p
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import styles from "./TradingPlan.module.css";
 import { DailyPlanOverview } from "./DailyPlanOverview";
+import { RiskReview } from "./risk/RiskReview";
 
 export const STANDARD_CHECKLIST_KEYS = [
   "bias_defined",
@@ -615,6 +616,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
           })()}
 
           <DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
+          <RiskReview day={dayPlan.date} />
 
           {/* Card Blocks Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

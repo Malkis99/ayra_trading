@@ -1,4 +1,6 @@
+import { riskRu } from "@/lib/journal/risk/messages";
 export const ru = {
+  risk: riskRu,
   notifications: {
     title: "Уведомления", close: "Закрыть", back: "Назад", settings: "Настройки уведомлений", all: "Все", unread: "Непрочитанные",
     read: "Прочитано", readAll: "Прочитать всё", filterType: "Тип уведомления", allTypes: "Все типы", more: "Показать ещё",
