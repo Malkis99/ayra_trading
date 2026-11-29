@@ -39,6 +39,19 @@ const cloudLiveTrades = async (request: APIRequestContext, email: string) =>
   ((await (await request.get(`${FAKE_SUPABASE}/__test/cloud-rows?email=${q(email)}`)).json()) as { table: string; data: { deletedAt?: string | null } }[]).filter(
     (r) => r.table === "journal_trades" && !r.data.deletedAt
   ).length;
+/**
+ * Cloud on for the new account. The app reads the flag when a page loads: set after sign-in, it can cross the first
+ * read (CI run 46267602452: the flag and the read in the same millisecond, cloud off for the whole session). So the flag
+ * goes on once the account exists, and the page is loaded again — as a person whose cloud was switched on would see it.
+ */
+async function cloudOn(page: Page, request: APIRequestContext, email: string) {
+  await page.waitForURL("**/awakening**", { timeout: 15000 });
+  await request.get(`${FAKE_SUPABASE}/__test/cloud-flag?email=${q(email)}&on=1`);
+  await page.reload();
+  // the awakening page comes back at its first step: onboarding goes on once the nickname field is there again (before
+  // it is, completeOnboarding would take the step as done and wait on a disabled «Continue»)
+  await expect(page.locator('input[placeholder="A-Z a-z 0-9 _ . -"]')).toBeVisible({ timeout: 15000 });
+}
 const accountGame = (page: Page, userId: string) => page.evaluate((id) => JSON.parse(localStorage.getItem(`ayra:${id}:ayra_demo_v1`) || "{}"), userId);
 
 test.describe("Guest journal into the account (variant A)", () => {
@@ -49,7 +62,7 @@ test.describe("Guest journal into the account (variant A)", () => {
     const { ctx, page } = await guestDevice(browser);
     const email = `GMove_${Date.now()}@example.com`;
     await signIn(page, email);
-    await request.get(`${FAKE_SUPABASE}/__test/cloud-flag?email=${q(email)}&on=1`);
+    await cloudOn(page, request, email);
     await completeOnboarding(page, `GMv${Date.now() % 100000}`, { after: "left" });
     await page.waitForURL("**/profile-select**", { timeout: 10000 });
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Перенести журнал гостя?");
@@ -76,7 +89,7 @@ test.describe("Guest journal into the account (variant A)", () => {
     const { ctx, page } = await guestDevice(browser);
     const email = `GCopy_${Date.now()}@example.com`;
     await signIn(page, email);
-    await request.get(`${FAKE_SUPABASE}/__test/cloud-flag?email=${q(email)}&on=1`);
+    await cloudOn(page, request, email);
     await completeOnboarding(page, `GCp${Date.now() % 100000}`, { after: "left" });
     await page.waitForURL("**/profile-select**", { timeout: 10000 });
     await page.click("button:has-text('Решить позже')");
@@ -97,7 +110,7 @@ test.describe("Guest journal into the account (variant A)", () => {
     const { ctx, page } = await guestDevice(browser);
     const email = `GMan_${Date.now()}@example.com`;
     await signIn(page, email);
-    await request.get(`${FAKE_SUPABASE}/__test/cloud-flag?email=${q(email)}&on=1`);
+    await cloudOn(page, request, email);
     await completeOnboarding(page, `GMn${Date.now() % 100000}`, { after: "left" });
     await page.waitForURL("**/profile-select**", { timeout: 10000 });
     await page.click("button:has-text('Решить позже')");

@@ -122,6 +122,10 @@ test.describe("Q4.4 server game day API (fake Supabase)", () => {
     await request.get(`${FAKE_SUPABASE}/__test/economy?email=${encodeURIComponent(email)}&state=cloud_active&sync=1`);
     await page.reload();
     await expect(page.getByTestId("economy-line-mode")).toHaveText("Игровой день ведёт сервер. Начисления наград на сервере ещё не включены.");
+    // a check before the cloud copy is in is refused as «still syncing» (app/quests/page.tsx): wait until the journal is
+    // read (the card is «ready») and its cloud copy is in (with the journal read, no «syncing» line means settled)
+    await expect(page.getByTestId("quest-card-m_lesson")).toHaveAttribute("data-quest", "ready", { timeout: 30_000 });
+    await expect(page.getByTestId("missions-syncing")).toHaveCount(0, { timeout: 30_000 });
     await page.getByTestId("quest-card-m_lesson").getByTestId("quest-verify").click();
     await expect(page.getByTestId("quest-card-m_lesson").getByTestId("quest-verify-failure")).toContainText("Запись подходит, но серверные начисления наград ещё не включены. Награда не начислена.");
     await page.waitForTimeout(800);
