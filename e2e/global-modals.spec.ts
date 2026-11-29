@@ -124,3 +124,68 @@ test.describe("global modals on a phone", () => {
     expect(problems).toEqual([]);
   });
 });
+
+test.describe("global modals without the network", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("page loaded, then offline: every modal opens for the first time, the trade is saved, the draft survives a reopen", async ({ page, context }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seed(page, "ru");
+    await page.goto("/settings/profile");
+    // the modals' code is fetched once the page is idle
+    await expect(page.locator("html")).toHaveAttribute("data-modals-warm", "1", { timeout: 15000 });
+    await context.setOffline(true);
+    const header = page.locator("header");
+    const addDialog = page.getByText(ru.addModal.subtitle).locator("..");
+
+    await header.getByRole("button", { name: ru.topbar.search }).click();
+    await expect(page.getByPlaceholder(ru.search.placeholder)).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await header.getByRole("button", { name: ru.topbar.add }).click();
+    await addDialog.getByRole("button", { name: ru.addModal.actions.note, exact: true }).click();
+    await expect(page.getByTestId("note-modal")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("note-modal")).toBeHidden();
+
+    await header.getByRole("button", { name: ru.topbar.add }).click();
+    await addDialog.getByRole("button", { name: ru.addModal.actions.trade, exact: true }).click();
+    const drawer = page.getByTestId("add-trade-drawer");
+    await expect(drawer).toBeVisible();
+    await page.getByTestId("instrument-input").fill("eurgbp");
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("ayra_trade_draft") ?? "")).toContain("EURGBP");
+    await page.keyboard.press("Escape"); // closes the suggestion list first
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await header.getByRole("button", { name: ru.topbar.add }).click();
+    await addDialog.getByRole("button", { name: ru.addModal.actions.trade, exact: true }).click();
+    await expect(page.getByTestId("instrument-input")).toHaveValue("EURGBP");
+    await page.fill("input[placeholder='150 / -50']", "40");
+    await page.getByTestId("instrument-input").press("Control+Enter");
+    await expect(drawer).toBeHidden();
+    const trades = await page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).trades);
+    expect(trades).toHaveLength(1);
+    expect(trades[0]).toMatchObject({ instrument: "EURGBP", pnlMoney: 40 });
+  });
+
+  test("offline before the code arrived: «Add» does not break the page and opens as soon as the network is back", async ({ page, context }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    // the page never gets idle (and the fallback timer never fires): the code is not fetched in advance
+    await page.addInitScript(() => {
+      window.requestIdleCallback = (() => 0) as typeof window.requestIdleCallback;
+    });
+    await seed(page, "ru");
+    await page.goto("/help");
+    await expect(page.locator("header").getByRole("button", { name: ru.topbar.add })).toBeVisible();
+    await context.setOffline(true);
+    await page.locator("header").getByRole("button", { name: ru.topbar.add }).click();
+    await page.waitForTimeout(1000); // the fetch fails offline; nothing may appear or crash meanwhile
+    await expect(page.getByText(ru.addModal.title)).toHaveCount(0);
+    await expect(page.locator("header").getByRole("button", { name: ru.topbar.add })).toBeVisible();
+    await context.setOffline(false);
+    await expect(page.getByText(ru.addModal.title)).toBeVisible({ timeout: 15000 });
+    expect(errors).toEqual([]);
+  });
+});
