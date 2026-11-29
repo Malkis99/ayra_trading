@@ -9,7 +9,7 @@
 //   leftovers --user <id>     P9  what is left of a deleted account (counts and yes/no only)
 // Writing into the PILOT (each needs --confirm <ref>; all but init-marker also need the pilot marker in the database):
 //   init-marker               marks the empty project as the pilot (public.ayra_pilot_marker)
-//   migrate                   P1  applies supabase/migrations 0001…0023 in order (each once; the list is kept in the marker table)
+//   migrate                   P1  applies supabase/migrations 0001… in order (every file not yet applied: check the list first) (each once; the list is kept in the marker table)
 //   race [--only P2.2]        P2/P3 uploads against a deletion, ordered by locks (no sleeps); --only P2.2 runs that one
 //   auth-after-delete         P4  what Auth answers a deleted account's tokens
 //   amr                       P5  the amr of every sign-in method and of a refresh (observed; the app no longer reads it)
@@ -19,7 +19,9 @@
 //   resume                    P7  a deletion that fails half-way, continued through the route
 //   volume [--files N]        P8  many files, timed
 //   cleanup                   removes every pilot test account that is still there (only ayra-pilot-…@example.com)
-//   rollback [--to NNNN]      applies the .down files from 0023 back to NNNN (default 0001)
+//   rollback --to NNNN        DANGEROUS: applies the .down files from the newest applied migration back to NNNN, NNNN
+//                             included. --to is required (no default); the whole plan is checked before any .down file
+//                             runs. A disposable pilot is safer deleted than rolled back (docs/q4-7-hosted-pilot-plan.md, 6)
 // Not against the database:
 //   serve [--port 3200]       builds and starts THIS repo locally against the pilot (deletion flag on only in that process)
 //
@@ -28,16 +30,20 @@ import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { PilotTargetError, describeEnv, loadPilotEnvFile, resolvePilotTarget } from "./env.mjs";
 import {
   PILOT_EMAIL_RE, SECRETS_DIR, attachNoticeLog, buildServeEnv, forgetSecrets, isDeletedResponse, isRetryResponse, nextEnvFiles,
-  noticeCounts, planCleanup, readRegistry, redact, secureDir, serveEnvProblems, verifyKeysOwnership, writeSecretFile,
+  migrationFiles, noticeCounts, parseRollbackTo, planCleanup, readRegistry, redact, runRollback, secureDir, serveEnvProblems,
+  verifyKeysOwnership, writeSecretFile,
 } from "./lib.mjs";
 
 const BUCKET = "journal-attachments";
+// next to this script, not the working directory: the rollback guard reads it before anything else
+const MIGRATIONS_DIR = fileURLToPath(new URL("../../supabase/migrations/", import.meta.url));
 const EMAIL_PREFIX = "ayra-pilot-";
 const argv = process.argv.slice(2);
 const step = argv[0];
@@ -54,6 +60,11 @@ let env;
 let T;
 try {
   if (!WRITE_STEPS.has(step) && !READ_STEPS.has(step)) throw new PilotTargetError(`unknown step «${step ?? ""}» (see the header of this file)`);
+  // rollback: an explicit --to, checked before the settings are read and before any network or database connection
+  if (step === "rollback") {
+    const r = parseRollbackTo(argv, migrationFiles(MIGRATIONS_DIR));
+    if (!r.ok) throw new PilotTargetError(r.reason);
+  }
   env = loadPilotEnvFile();
   T = resolvePilotTarget(env, argv);
   for (const v of [T.anonKey, T.serviceKey, T.dbUrl, env.AYRA_PILOT_DB_URL]) secrets.add(v);
@@ -1104,27 +1115,21 @@ const steps = {
   },
 
   async rollback() {
-    const to = opt("--to", "0001");
+    // --to was checked by the guard (required, a migration of this repo); the whole plan is checked before any .down runs
+    const { to } = parseRollbackTo(argv, migrationFiles(MIGRATIONS_DIR));
     const db = await connect();
     await requireMarker(db);
-    const applied = (await db.query("SELECT name FROM public.ayra_pilot_migrations ORDER BY name DESC")).rows.map((r) => r.name);
-    for (const f of applied) {
-      if (f.slice(0, 4) < to) break;
-      const down = f.replace(/\.sql$/, ".down.sql");
-      if (!existsSync(path.join("supabase/migrations", down))) {
-        check(`rollback ${f}`, false, { error: "no .down file" });
-        break;
-      }
-      try {
-        await db.query(readFileSync(path.join("supabase/migrations", down), "utf8"));
-        await db.query("DELETE FROM public.ayra_pilot_migrations WHERE name = $1", [f]);
-        check(`rolled back ${f}`, true);
-      } catch (e) {
-        await db.query("ROLLBACK").catch(() => undefined);
-        check(`rolled back ${f}`, false, { error: { code: e.code ?? null, message: String(e.message).slice(0, 200) } });
-        break;
-      }
-    }
+    const r = await runRollback({
+      query: (sql, args) => db.query(sql, args),
+      to,
+      files: migrationFiles(MIGRATIONS_DIR),
+      hasDown: (f) => existsSync(path.join(MIGRATIONS_DIR, f)),
+      readDown: (f) => readFileSync(path.join(MIGRATIONS_DIR, f), "utf8"),
+    });
+    note("rollback plan", { to, plan: r.plan });
+    if (!r.ok && !r.failed) check("the rollback plan is complete (nothing ran)", false, { reason: r.reason });
+    for (const f of r.done) check(`rolled back ${f}`, true);
+    if (r.failed) check(`rolled back ${r.failed.name}`, false, { error: { code: r.failed.code, message: r.failed.message } });
     await db.end();
     finish();
   },
