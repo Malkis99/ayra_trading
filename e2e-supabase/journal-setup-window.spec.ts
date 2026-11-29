@@ -2,6 +2,7 @@ import { test, expect, type Page, type APIRequestContext, type Browser, type Bro
 import { completeOnboarding } from "../e2e/helpers/onboarding";
 import { signIn } from "../e2e/helpers/auth";
 import { pickOption } from "../e2e/helpers/forms";
+import { expectJournalResult, expectJournalUnitSetting, expectStoredJournalUnit } from "../e2e/helpers/journal-units";
 
 const FAKE_SUPABASE = "http://127.0.0.1:54329";
 
@@ -25,12 +26,13 @@ const cloudTrades = async (request: APIRequestContext, email: string) =>
 async function seedJournal(page: Page, userId: string) {
   await page.evaluate((id) => {
     const now = "2026-10-01T00:00:00.000Z";
-    const trade = (tid: string) => ({ id: tid, accountId: "acc_main", instrument: "EURUSD", direction: "long", openedAt: now, pnlMoney: 10, status: "closed", createdAt: now, updatedAt: now, deletedAt: null, schemaVersion: 6 });
+    const trade = (tid: string) => ({ id: tid, accountId: "acc_main", instrument: "EURUSD", direction: "long", openedAt: now, closedAt: now, pnlMoney: 10, rMultiple: 1, status: "closed", result: "win", emotions: [], mistakes: [], source: "manual", verification: "unverified", createdAt: now, updatedAt: now, deletedAt: null, schemaVersion: 6 });
     localStorage.setItem(
       `ayra:${id}:ayra_journal_v1`,
       JSON.stringify({
+        ...JSON.parse(localStorage.getItem(`ayra:${id}:ayra_journal_v1`) || "{}"),
         schemaVersion: 6,
-        accounts: [{ id: "acc_main", name: "Main", type: "personal", currency: "USD", platform: "manual", createdAt: now, updatedAt: now, deletedAt: null }],
+        accounts: [{ id: "acc_main", name: "Main", type: "personal", currency: "USD", startBalance: 1000, platform: "manual", createdAt: now, updatedAt: now, deletedAt: null }],
         trades: [trade("t1"), trade("t2")],
       })
     );
@@ -46,7 +48,7 @@ test.describe("Journal first-run setup window", () => {
   test.use({ reducedMotion: "reduce" });
   test.setTimeout(150_000);
 
-  test("new account, cloud off: once; «?» hints; Save applies unit and session; not again after reload", async ({ browser }) => {
+  test("new account, cloud off: once; «?» hints; Save applies unit and session; not again after reload", async ({ browser, request }) => {
     const { ctx, page } = await device(browser);
     const email = `Setup1_${Date.now()}@example.com`;
     await signIn(page, email);
@@ -58,9 +60,12 @@ test.describe("Journal first-run setup window", () => {
     await expect(page.getByTestId("journal-setup-cloud")).toHaveCount(0); // cloud off: no cloud question
     await expect(page.getByTestId("journal-setup-account")).toHaveCount(0); // no accounts yet: nothing to choose
 
-    await win.getByRole("button", { name: "Подсказка: Показатель результата по умолчанию" }).hover();
-    await expect(win).toContainText("R — результат в рисках сделки");
+    const unitHint = win.getByRole("button", { name: "Подсказка: Показатель результата по умолчанию" });
+    await unitHint.hover();
+    await expect(unitHint).toHaveAttribute("aria-expanded", "true");
+    await expect(win.getByText("R — результат в рисках сделки")).toBeVisible();
     await page.keyboard.press("Escape"); // closes the hint, not the window
+    await expect(unitHint).toHaveAttribute("aria-expanded", "false");
     await expect(win).toBeVisible();
     await shot(page, "setup-full-1440");
 
@@ -68,29 +73,45 @@ test.describe("Journal first-run setup window", () => {
     await pickOption(page, "journal-setup-session-select", "Лондон");
     await page.getByTestId("journal-setup-save").click();
     await expect(win).toBeHidden();
-    await expect(page.getByRole("radiogroup", { name: "Единицы" }).getByRole("radio", { name: "$" })).toHaveAttribute("aria-checked", "true");
+    const userId = await userIdOf(request, email);
+    await expectStoredJournalUnit(page, userId, "money");
+    await seedJournal(page, userId);
+    await expectJournalResult(page, /\+20\s\$/);
 
     await page.reload();
     await page.waitForTimeout(2000);
     await expect(page.getByTestId("journal-setup")).toHaveCount(0);
-    await page.goto("/settings/journal");
+    await expectStoredJournalUnit(page, userId, "money");
+    await expectJournalResult(page, /\+20\s\$/);
+    await expectJournalUnitSetting(page, "$");
     await expect(page.getByTestId("journal-settings-session-select")).toContainText("Лондон");
     await ctx.close();
   });
 
-  test("Skip changes nothing and the window does not come back", async ({ browser }) => {
+  test("Skip changes nothing and the window does not come back", async ({ browser, request }) => {
     const { ctx, page } = await device(browser);
     const email = `Setup2_${Date.now()}@example.com`;
     await signIn(page, email);
     await completeOnboarding(page, `Su2${Date.now() % 100000}`, { after: "left" });
     await page.goto("/journal?tab=trades");
     await expect(page.getByTestId("journal-setup")).toBeVisible({ timeout: 15000 });
+    const userId = await userIdOf(request, email);
+    const before = await page.evaluate(id => JSON.parse(localStorage.getItem(`ayra:${id}:ayra_journal_v1`) || "{}").preferences ?? null, userId);
+    await page.getByTestId("journal-setup-unit").getByRole("radio", { name: "%", exact: true }).click();
+    await pickOption(page, "journal-setup-session-select", "Лондон");
     await page.getByTestId("journal-setup-skip").click();
     await expect(page.getByTestId("journal-setup")).toBeHidden();
-    await expect(page.getByRole("radiogroup", { name: "Единицы" }).getByRole("radio", { name: "R" })).toHaveAttribute("aria-checked", "true");
+    expect(await page.evaluate(id => JSON.parse(localStorage.getItem(`ayra:${id}:ayra_journal_v1`) || "{}").preferences ?? null, userId)).toEqual(before);
+    await expectStoredJournalUnit(page, userId, undefined);
+    await seedJournal(page, userId);
+    await expectJournalResult(page, "+2.00 R");
     await page.reload();
     await page.waitForTimeout(2000);
     await expect(page.getByTestId("journal-setup")).toHaveCount(0);
+    await expectStoredJournalUnit(page, userId, undefined);
+    await expectJournalResult(page, "+2.00 R");
+    await expectJournalUnitSetting(page, "R");
+    expect(await page.evaluate(id => JSON.parse(localStorage.getItem(`ayra:${id}:ayra_journal_v1`) || "{}").preferences ?? null, userId)).toEqual(before);
     await ctx.close();
   });
 
@@ -167,15 +188,21 @@ test.describe("Journal first-run setup window", () => {
     const email = `Setup5_${Date.now()}@example.com`;
     await signIn(A.page, email);
     await completeOnboarding(A.page, `Su5${Date.now() % 100000}`, { after: "left" });
+    const userId = await userIdOf(request, email);
+    // Provide the financial fixture before Setup Save, so its normal automatic first upload carries it.
+    await seedJournal(A.page, userId);
     await request.get(`${FAKE_SUPABASE}/__test/cloud-flag?email=${q(email)}&on=1`);
     await A.page.goto("/journal?tab=trades");
     await expect(A.page.getByTestId("journal-setup")).toBeVisible({ timeout: 15000 });
     await A.page.getByTestId("journal-setup-unit").getByRole("radio", { name: "%" }).click();
     await A.page.getByTestId("journal-setup-save").click();
+    await expect(A.page.getByTestId("initial-sync-done")).toBeVisible({ timeout: 15000 });
+    await A.page.getByTestId("initial-sync-close").click();
     await expect.poll(async () => {
       const rows = (await (await request.get(`${FAKE_SUPABASE}/__test/cloud-rows?email=${q(email)}`)).json()) as { table: string; data: { preferences?: { defaultUnit?: string } } }[];
       return rows.find((r) => r.table === "journal_settings")?.data.preferences?.defaultUnit;
     }, { timeout: 15000 }).toBe("percent");
+    await expectJournalResult(A.page, "+2.00%");
 
     const B = await device(browser, 360, 740);
     await signIn(B.page, email);
@@ -192,7 +219,27 @@ test.describe("Journal first-run setup window", () => {
     await shot(B.page, "setup-cloud-only-360");
     await B.page.getByTestId("journal-setup-save").click();
     await expect(win).toBeHidden();
-    await expect(B.page.getByRole("radiogroup", { name: "Единицы" }).getByRole("radio", { name: "%" })).toHaveAttribute("aria-checked", "true");
+    await expectStoredJournalUnit(B.page, userId, "percent");
+    await expectJournalResult(B.page, "+2.00%");
+    await B.page.reload();
+    await expect(B.page.getByTestId("journal-setup")).toHaveCount(0);
+    await expectStoredJournalUnit(B.page, userId, "percent");
+    await expectJournalResult(B.page, "+2.00%");
+    await expectJournalUnitSetting(B.page, "%");
+    await expectStoredJournalUnit(A.page, userId, "percent");
+    // Explicit R is also persisted (not merely the fallback after Skip), then synced B → A.
+    await B.page.getByTestId("journal-settings-unit").getByRole("radio", { name: "R", exact: true }).click();
+    await expect.poll(async () => {
+      const rows = (await (await request.get(`${FAKE_SUPABASE}/__test/cloud-rows?email=${q(email)}`)).json()) as { table: string; data: { preferences?: { defaultUnit?: string } } }[];
+      return rows.find(row => row.table === "journal_settings")?.data.preferences?.defaultUnit;
+    }, { timeout: 15000 }).toBe("R");
+    await expectJournalUnitSetting(A.page, "R");
+    await expectStoredJournalUnit(A.page, userId, "R");
+    await expectJournalResult(A.page, "+2.00 R");
+    await B.page.reload();
+    await expectJournalUnitSetting(B.page, "R");
+    await expectStoredJournalUnit(B.page, userId, "R");
+    await expectJournalResult(B.page, "+2.00 R");
     await A.ctx.close();
     await B.ctx.close();
   });

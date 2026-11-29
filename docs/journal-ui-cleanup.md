@@ -49,3 +49,30 @@
 - [Trades EN 1024](screens/journal-2-1-2/en-1024-trades.png)
 - [Touch popover EN 360](screens/journal-2-1-2/en-360-mistakes.png)
 - [Plan EN 360](screens/journal-2-1-2/en-360-plan.png)
+
+## Разовый аудит тестов после удаления общего UI
+
+Проверены `e2e/`, `e2e-supabase/` и unit-тесты `components/` / `lib/`: ссылки на JournalKpiStrip/journal-kpis, названия «Единицы»/Units и `$`/`%`/`R`, TodayPanel/Сегодня, column preferences/header/order/reset и copy-план. Изменения ограничены действительно устаревшими ожиданиями.
+
+| Область | Заключение |
+|---|---|
+| Общая статистическая панель | Оставшиеся `journal-kpis` в journal-page, journal-ui-cleanup, journal-t6b проверяют **отсутствие**. Расчётные unit-тесты не относятся к удалённому UI и сохранены |
+| Переключатель единиц | Найдены 4 устаревшие проверки в journal-settings (1) и journal-setup-window (3). Заменены на реальный Settings control + account-scoped saved preferences + Dashboard values; остальные radio selectors относятся к действующим Settings/Setup |
+| Today | Проверки journal-page/ui-cleanup уже требуют единственный Today только на Dashboard. Одноимённые UI/Quests tests не являются Journal Today и не изменены |
+| Колонки | TradesTable unit, professional/ui-cleanup E2E и projection unit используют новый default или явно проверяют legacy preferences. Legacy fixtures в journal-final-polish намеренно сохранены; это действующий контракт обратной совместимости |
+| Копирование плана | journal-daily-plan/ui-cleanup используют актуальный словарь, подтверждение и точные сохранённые поля. Устаревших требований к прежней позиции кнопки не найдено |
+
+### Исправленные Cloud-сценарии
+
+- `journal-settings.spec.ts`: unit/main account/session/timezone и синхронизация двух устройств. Проверяются `defaultUnit=money`, неизменные defaults счёта/сессии, сохранённая сделка NAS100 с net PnL 40 и отображение **+40 USD** на обоих устройствах после reload. Все прежние cloud-sync/manual/guest проверки сохранены.
+- `journal-setup-window.spec.ts`: Save сохраняет money/session и показывает **+20 USD**; Skip после изменения чернового выбора на `%`/London не сохраняет preferences и оставляет **+2.00 R**; percent приходит со второго устройства и показывает **+2.00%** до/после reload. Обе точки Save сохраняют cloud-only семантику и отсутствие повторного Setup.
+- Финансовые значения в этих проверках — исключительно синтетическая fixture: две закрытые сделки по 10 USD / 1R, счёт 1000 USD. Fixture сохраняет уже записанные preferences. Никаких production-записей, изменений формул, настроек Auth/RLS или протоколов cloud sync.
+- Shared test-only helper `e2e/helpers/journal-units.ts` проверяет действующие настройки, сохранённый account-scoped defaultUnit и точный основной Dashboard KPI за всё время (без примеси предупреждения о малой выборке).
+
+Все старые проверки синхронизации и изоляции остаются. Таймауты/retries/skip и конфигурация CI не изменены.
+
+Явное `R` дополнительно проверяется записью через Settings на устройстве B: cloud row получает `defaultUnit=R`, устройство A получает его штатно, оба Dashboard показывают **+2.00 R**, после reload значение сохраняется. Это отдельная проверка сохранения R, а не только fallback после Skip.
+
+В Setup-тесте также усилено ожидание подсказки: `aria-expanded=true` и видимый текст до Escape, затем `aria-expanded=false` при остающемся открытым Setup. Прежний `toContainText` находил и скрытый текст. Нет изменений реализации hints/modal.
+
+Результаты после правок: все **8 затронутых Cloud-сценариев PASS** в адресных прогонах (Settings 3; первые Setup 4; отдельный финальный second-device Setup 1). Unit **72/72 PASS** в 8 файлах, TypeScript PASS. Использован production build с локальным fake-Supabase; повторные адресные проверки использовали тот же build (`SKIP_BUILD=1` только в локальной команде, не в конфигурации CI). Приложение и финансовые формулы не менялись. Полный GitHub CI запускается один раз на новом HEAD; результат запуска фиксируется в отчёте без polling.
