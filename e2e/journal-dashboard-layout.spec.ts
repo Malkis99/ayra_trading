@@ -92,7 +92,7 @@ test("all panels follow search/account filters, units are honest, recent trade o
   await page.getByTestId("dashboard-toolbar").getByRole("radio", { name: "$", exact: true }).click();
   await expect(page.locator('[data-metric="result"] dd').first()).toHaveText("—");
   await page.getByTestId("dashboard-toolbar").getByRole("radio", { name: "%", exact: true }).click();
-  await expect(page.getByTestId("dashboard-finance-context")).toContainText("Выберите одну валюту/счёт");
+  await expect(page.getByTestId("dashboard-finance-context")).toHaveAttribute("aria-label",/Выберите одну валюту\/счёт/);
   await page.getByTestId("dashboard-toolbar").getByRole("radio", { name: "$", exact: true }).click();
   await page.getByTestId("dashboard-toolbar").getByRole("button", { name: /^Счёт/ }).click();
   await page.getByRole("option", { name: "Second EUR", exact: true }).click();

@@ -30,7 +30,8 @@ test("18 closed trades: cash survives seven missing R; units agree across all fi
   await expect(page.getByTestId("dashboard-finance-path")).toBeVisible();
   await toolbar.getByRole("radio",{name:"R",exact:true}).click();
   await expect(result).toHaveText("+9.45 R");
-  await expect(page.getByTestId("dashboard-finance-context")).toContainText("7/18");
+  await expect(page.getByTestId("dashboard-finance-context")).toHaveAttribute("aria-label",/7\/18/);
+  await expect(page.getByTestId("dashboard-finance-context")).toContainText("11/18");
   await expect(page.getByTestId("dashboard-month-result")).toHaveText("+9.45 R*");
   await expect(page.getByTestId("dashboard-recent").locator("strong").filter({hasText:"—"})).toHaveCount(4);
   await expect(page.getByTestId("dashboard-calendar").getByRole("button",{name:/^2026-10-12:/})).toContainText("—");
@@ -71,7 +72,9 @@ test("missing capital is actionable, not zero; a restored base and account selec
   await page.evaluate(()=>{const d=JSON.parse(localStorage.getItem("ayra_journal_v1")!);delete d.accounts[0].startBalance;localStorage.setItem("ayra_journal_v1",JSON.stringify(d));});await page.reload();
   await page.getByTestId("dashboard-toolbar").getByRole("radio",{name:"%",exact:true}).click();
   await expect(page.getByTestId("dashboard-value-result")).toHaveText("—");
-  await expect(page.getByTestId("dashboard-finance-context").getByRole("link")).toHaveAttribute("href","/journal?tab=accounts");
+  await page.locator('[data-metric="result"]').getByRole("button").click();
+  await expect(page.getByRole("dialog").getByRole("link")).toHaveAttribute("href","/journal?tab=accounts");
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("dashboard-finance-path")).toHaveCount(0);
   await expect(page.getByTestId("dashboard-value-profitFactor")).toHaveText("3.88");
   await page.getByTestId("dashboard-toolbar").getByRole("radio",{name:"$",exact:true}).click();await expect(page.getByTestId("dashboard-value-result")).toContainText("738,48");

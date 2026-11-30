@@ -7,8 +7,9 @@
   align-items: start;
 }
 .main { display: grid; gap: var(--dashboard-gap); min-width: 0; }
-.toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.toolbar h2 { font-size: 15px; font-weight: 600; margin-right: auto; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.toolbarUnits { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.toolbarFilters { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; }
 .panel, .curve {
   min-width: 0;
   border: 1px solid rgb(var(--c-line));
@@ -145,7 +146,7 @@
   .day { padding: 4px; min-height: 66px; }
   .day strong { font-size: 10px; }
   .calendarGrid { gap: 3px; }
-  .toolbar h2 { width: calc(100% - 30px); }
+  .toolbarFilters { width: 100%; justify-content: flex-start; }
 }
 
 /* A four-row recent-list viewport is shared by empty and populated states. */
@@ -166,11 +167,8 @@
 .evidenceTrack { flex-shrink: 0; }
 
 /* Dashboard 2.1: stable slots for both complete and unavailable financial data. */
-.averagePair { display: grid; gap: 2px; font-size: 15px; line-height: 18px; }
-.averagePair > span { min-width: 0; overflow-wrap: anywhere; }
-.financeContext { height: 36px; display: flex; flex-direction: column; justify-content: center; gap: 2px; font-size: 11px; line-height: 15px; color: rgb(var(--c-mu)); }
-@media (max-width:767px) { .financeContext { height: 60px; } }
-.financeContext a { color: #a38ad1; }
+.averagePair { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; width: 100%; min-width: 0; line-height: 18px; }
+.averagePair > span { flex: 0 0 auto; min-width: 0; white-space: nowrap; }
 .calendarContext { height: 30px; font-size: 10px; line-height: 15px; color: rgb(var(--c-mu)); }
 .curveContent { min-width: 0; }
 .curveCaption { height: 28px; font-size: 10px; line-height: 14px; color: rgb(var(--c-mu)); }
@@ -181,3 +179,5 @@
 .metric[data-metric=process] .gauge svg { width: 108px; }
 .gauge[data-kind=winrate] svg { width: 72px; }
 .plot { position: relative; } .curveTooltip { position: absolute; top: 0; left: 0; max-width: 100%; padding: 3px 6px; border: 1px solid rgb(var(--c-line)); border-radius: 5px; background: rgb(var(--c-s1)); color: rgb(var(--c-tx)); font-size: 10px; pointer-events: none; }
+
+.averagePair > span:focus-visible { outline: 2px solid #a38ad1; outline-offset: 2px; border-radius: 2px; }
