@@ -3,6 +3,13 @@ import { calculateJournalAnalytics } from "./stats";
 import { dayKeyInZone } from "@/lib/day-key";
 export type DashboardUnit = "R" | "money" | "percent";
 export const tradeInstant = (trade: Trade) => Date.parse(trade.closedAt || trade.openedAt || trade.createdAt);
+/** Unknown result labels are not breakeven. Never silently complete an incomplete distribution. */
+export function dashboardOutcomes(trades: Trade[]) {
+  const rows=trades.filter(trade=>trade.status==="closed" && !trade.deletedAt);
+  const wins=rows.filter(trade=>trade.result==="win").length,losses=rows.filter(trade=>trade.result==="loss").length,breakeven=rows.filter(trade=>trade.result==="breakeven").length;
+  const unknown=rows.length-wins-losses-breakeven;
+  return {total:rows.length,wins,losses,breakeven,unknown,winRate:rows.length && !unknown ? wins/rows.length : null};
+}
 export function dashboardTrades(trades: Trade[], filter: { account: string; period: string; verified: boolean; instrument: string }, now: Date, timezone: string) {
   const today = dayKeyInZone(now, timezone);
   return trades.filter(trade => {
