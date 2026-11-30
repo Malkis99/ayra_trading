@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { EquityPoint } from "@/lib/journal/stats";
+import type { Dictionary } from "@/lib/i18n/types";
 
 interface EquityCurveProps {
   points: EquityPoint[];
   unit: "R" | "money" | "percent";
   currencySymbol?: string;
-  dict: any;
+  dict: Dictionary;
+  compact?: boolean;
 }
 
 export const EquityCurve: React.FC<EquityCurveProps> = ({
@@ -15,15 +17,28 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   unit,
   currencySymbol = "$",
   dict,
+  compact = false,
 }) => {
+  const plotRef = useRef<HTMLDivElement>(null);
+  const [plotWidth, setPlotWidth] = useState(340);
+  const hasPoints = Boolean(points?.length);
+  useEffect(() => {
+    const plot = plotRef.current;
+    if (!compact || !hasPoints || !plot) return;
+    const measure = () => { if (plot.clientWidth > 0) setPlotWidth(plot.clientWidth); };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure); observer.observe(plot);
+    return () => observer.disconnect();
+  }, [compact, hasPoints]);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   if (!points || points.length === 0) {
-    return (
-      <div className="card p-8 text-center border-dashed space-y-2">
-        <p className="text-xs text-mu">{dict.journal.dashboard.equityCurve.emptyState}</p>
-      </div>
-    );
+    return compact ? <div className="space-y-2 relative">
+      <div className="flex justify-between items-center"><h4 className="text-xs font-semibold">{dict.journal.dashboard2.cumulative}</h4><span className="text-[11px] text-mu tabular-nums">— {dict.journal.tradesWord}</span></div>
+      <p className="text-[10px] text-mu">{dict.journal.dashboard2.curveNote}</p>
+      <div data-testid="dashboard-plot" className="flex h-[112px] items-center justify-center text-center"><p className="max-w-[24ch] text-xs text-mu">{dict.journal.dashboard2.unavailable}</p></div>
+    </div> : <div className="rounded-xl border border-line bg-s1 p-4 text-center space-y-2"><p className="text-xs text-mu">{dict.journal.dashboard.equityCurve.emptyState}</p></div>;
   }
 
   // Extract numeric Y values based on unit
@@ -38,8 +53,8 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   const maxY = Math.max(1, ...yValues);
   const yRange = maxY - minY || 1;
 
-  const width = 600;
-  const height = 200;
+  const width = compact ? plotWidth : 600;
+  const height = compact ? 112 : 200;
   const padding = { top: 20, right: 20, bottom: 35, left: 45 };
 
   const chartWidth = width - padding.left - padding.right;
@@ -75,20 +90,21 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   // Accessible text description
   const startVal = yValues[0];
   const endVal = yValues[yValues.length - 1];
-  const accessibleLabel = `Equity curve chart with ${points.length} points. Starting value ${formatValue(
+  const accessibleLabel = compact ? `${dict.journal.dashboard2.cumulative}: ${formatValue(startVal)} → ${formatValue(endVal)}` : `Equity curve chart with ${points.length} points. Starting value ${formatValue(
     startVal
   )}, ending value ${formatValue(endVal)}, peak ${formatValue(maxY)}, trough ${formatValue(minY)}.`;
 
   return (
-    <div className="card p-4 space-y-3 relative">
+    <div className={compact ? "space-y-2 relative" : "rounded-xl border border-line bg-s1 p-4 space-y-3 relative"}>
       <div className="flex justify-between items-center">
-        <h4 className="h4 text-sm font-serif">{dict.journal.dashboard.equityCurve.title}</h4>
+        <h4 className={compact ? "text-xs font-semibold" : "h4 text-sm font-serif"}>{compact ? dict.journal.dashboard2.cumulative : dict.journal.dashboard.equityCurve.title}</h4>
         <span className="text-[11px] text-mu tabular-nums">
-          {points.length} {dict.journal.tradesWord}
+          {compact ? Math.max(0, points.length - 1) : points.length} {dict.journal.tradesWord}
         </span>
       </div>
 
-      <div className="relative w-full overflow-hidden select-none">
+      {compact && <p className="text-[10px] text-mu">{points.length === 2 ? dict.journal.dashboard2.single : dict.journal.dashboard2.curveNote}</p>}
+      <div ref={plotRef} data-testid={compact ? "dashboard-plot" : undefined} className="relative w-full overflow-hidden select-none">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-auto overflow-visible cursor-crosshair"
@@ -99,7 +115,7 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
         >
           <defs>
             <linearGradient id="equityGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.3" />
+              <stop offset="0%" stopColor="#a38ad1" stopOpacity={compact ? "0.05" : "0.3"} />
               <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.0" />
             </linearGradient>
           </defs>
@@ -116,14 +132,14 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
           />
 
           {/* Fill Gradient */}
-          <path d={fillD} fill="url(#equityGradient)" />
+          {!compact && <path d={fillD} fill="url(#equityGradient)" />}
 
           {/* SVG Line */}
           <path
             d={pathD}
             fill="none"
-            stroke="#a855f7"
-            strokeWidth="2.5"
+            stroke={compact ? "#a38ad1" : "#a855f7"}
+            strokeWidth={compact ? "1.25" : "2.5"}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -132,6 +148,10 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
           {svgPoints.map((p, idx) => (
             <g
               key={idx}
+              tabIndex={compact && p.pt.tradeId ? 0 : undefined}
+              aria-label={compact ? `${p.pt.dateStr}: ${formatValue(p.yVal)}` : undefined}
+              onFocus={() => setHoverIndex(idx)}
+              onBlur={() => setHoverIndex(null)}
               onMouseEnter={() => setHoverIndex(idx)}
               onTouchStart={() => setHoverIndex(idx)}
             >

@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { pickOption } from "./helpers/forms";
+import { expectTradeTrackRecords } from "./helpers/tradetrack-records";
 
 // Universal CSV import (format "CSV / XLSX" chosen by hand) of a real TradeTrack export (29 rows, dates without time):
 // no false duplicates, results and R in the journal, analytics calculated.
@@ -108,7 +109,7 @@ test.describe("Import: TradeTrack file through the universal CSV wizard", () => 
     const metrics = page.locator("main");
     await expect(metrics).toContainText("Winrate");
     await expect(metrics).toContainText("46.4%");
-    await expect(metrics).toContainText("R известен: 28 из 28");
+    const imported = await expectTradeTrackRecords(page, true);
     await expect(metrics).not.toContainText("Winrate\n0%");
 
     // same file again: nothing new, every row explains why it is a duplicate
@@ -120,6 +121,7 @@ test.describe("Import: TradeTrack file through the universal CSV wizard", () => 
     await expect(wizard.getByTestId("import-counters").locator('[data-counter="dup"]')).toContainText("29");
     await expect(wizard.getByTestId("import-row-status").first()).toContainText("такая же сделка уже есть в журнале");
     await expect(wizard.getByTestId("import-confirm")).toBeDisabled();
+    expect((await journal(page)).trades.filter((trade: { deletedAt?: string }) => !trade.deletedAt)).toEqual(imported);
   });
 
   test("without the RR column the table shows money instead of '—', day totals in money, money metrics calculated", async ({ page }) => {
@@ -144,7 +146,15 @@ test.describe("Import: TradeTrack file through the universal CSV wizard", () => 
     await expect(table).toContainText(/Итог дня: -491,16\s\$/);
 
     await page.getByRole("tab", { name: "Дешборд", exact: true }).first().click();
-    await expect(page.locator("main")).toContainText("R известен: 0 из 28");
+    const imported = await expectTradeTrackRecords(page, false);
     await expect(page.locator("main")).toContainText("46.4%");
+    await page.getByRole("tab", { name: "Сделки", exact: true }).first().click();
+    const repeated = await openWizardWithFile(page, Buffer.from(noRR));
+    await repeated.getByTestId("import-next").click();
+    await repeated.getByTestId("import-next").click();
+    await expect(repeated.getByTestId("import-counters").locator('[data-counter="new"]')).toContainText("0");
+    await expect(repeated.getByTestId("import-counters").locator('[data-counter="dup"]')).toContainText("29");
+    await expect(repeated.getByTestId("import-confirm")).toBeDisabled();
+    expect((await journal(page)).trades.filter((trade: { deletedAt?: string }) => !trade.deletedAt)).toEqual(imported);
   });
 });

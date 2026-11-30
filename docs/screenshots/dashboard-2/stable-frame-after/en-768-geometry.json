@@ -1,0 +1,138 @@
+{
+  "filled": {
+    "result": {
+      "x": 244,
+      "y": 359,
+      "width": 161.328125,
+      "height": 126
+    },
+    "winrate": {
+      "x": 413.328125,
+      "y": 359,
+      "width": 161.328125,
+      "height": 126
+    },
+    "profitFactor": {
+      "x": 582.65625,
+      "y": 359,
+      "width": 161.328125,
+      "height": 126
+    },
+    "avgWinLoss": {
+      "x": 244,
+      "y": 493,
+      "width": 161.328125,
+      "height": 126
+    },
+    "process": {
+      "x": 413.328125,
+      "y": 493,
+      "width": 161.328125,
+      "height": 126
+    },
+    "dashboard-work-row": {
+      "x": 244,
+      "y": 631,
+      "width": 500,
+      "height": 555.5
+    },
+    "dashboard-recent": {
+      "x": 244,
+      "y": 631,
+      "width": 244,
+      "height": 266
+    },
+    "dashboard-discipline": {
+      "x": 500,
+      "y": 631,
+      "width": 244,
+      "height": 266
+    },
+    "dashboard-curve": {
+      "x": 244,
+      "y": 909,
+      "width": 500,
+      "height": 277.5
+    },
+    "dashboard-calendar": {
+      "x": 244,
+      "y": 1198.5,
+      "width": 500,
+      "height": 682
+    },
+    "today-panel": {
+      "x": 244,
+      "y": 1954.5,
+      "width": 500,
+      "height": 556
+    }
+  },
+  "empty": {
+    "result": {
+      "x": 244,
+      "y": 359,
+      "width": 161.328125,
+      "height": 126
+    },
+    "winrate": {
+      "x": 413.328125,
+      "y": 359,
+      "width": 161.328125,
+      "height": 126
+    },
+    "profitFactor": {
+      "x": 582.65625,
+      "y": 359,
+      "width": 161.328125,
+      "height": 126
+    },
+    "avgWinLoss": {
+      "x": 244,
+      "y": 493,
+      "width": 161.328125,
+      "height": 126
+    },
+    "process": {
+      "x": 413.328125,
+      "y": 493,
+      "width": 161.328125,
+      "height": 126
+    },
+    "dashboard-work-row": {
+      "x": 244,
+      "y": 631,
+      "width": 500,
+      "height": 555.5
+    },
+    "dashboard-recent": {
+      "x": 244,
+      "y": 631,
+      "width": 244,
+      "height": 266
+    },
+    "dashboard-discipline": {
+      "x": 500,
+      "y": 631,
+      "width": 244,
+      "height": 266
+    },
+    "dashboard-curve": {
+      "x": 244,
+      "y": 909,
+      "width": 500,
+      "height": 277.5
+    },
+    "dashboard-calendar": {
+      "x": 244,
+      "y": 1198.5,
+      "width": 500,
+      "height": 682
+    },
+    "today-panel": {
+      "x": 244,
+      "y": 1954.5,
+      "width": 500,
+      "height": 530
+    }
+  }
+}

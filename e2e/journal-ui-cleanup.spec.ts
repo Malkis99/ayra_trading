@@ -28,9 +28,10 @@ test("global strip absent on every tab; Today exists exactly once on Dashboard a
     await expect(page.locator(`#journal-tab-${tab}`)).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("journal-kpis")).toHaveCount(0);
     await expect(page.getByTestId("today-panel")).toHaveCount(tab === "dashboard" ? 1 : 0);
+    await expect(page.getByTestId("dashboard-discipline")).toHaveCount(tab === "dashboard" ? 1 : 0);
   }
   await page.goto("/journal");
-  await page.getByTestId("today-panel").getByRole("button", {name: new RegExp(`${ru.journal.overview.openPlan}|${ru.journal.overview.fillPlan}`)}).click();
+  await page.getByTestId("today-panel").getByRole("region", { name: ru.journal.overview.todayPlan, exact:true }).getByRole("button", {name: ru.journal.overview.openPlan, exact: true}).click();
   await expect(page.getByTestId("trading-plan")).toBeVisible();
 });
 

@@ -1,3 +1,4 @@
+import { dashboardRu } from "@/lib/journal/dashboard-messages";
 import { riskRu } from "@/lib/journal/risk/messages";
 export const ru = {
   risk: riskRu,
@@ -1462,6 +1463,7 @@ export const ru = {
         },
       },
     },
+    dashboard2: dashboardRu,
     analytics: {
       keyMetrics: "Ключевые метрики",
       breakdownTitle: "Разрезы",

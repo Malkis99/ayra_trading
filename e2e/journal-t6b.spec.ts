@@ -65,13 +65,13 @@ test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
 
     // Verify Demo Banner & KPI Cards
     await expect(page.locator("text=Демо-данные (только просмотр)")).toBeVisible();
-    await expect(page.locator("text=Кривая капитала (Equity)")).toBeVisible();
+    await expect(page.locator("text=Накопленный результат")).toBeVisible();
 
     // Dashboard has its own metrics; the shared strip and its switch no longer exist.
     const demo = getDemoTrades(new Date(NOW));
     const recent = demo.filter(trade => Date.parse(NOW) - Date.parse(trade.closedAt!) <= 30 * 86400000);
     const sumR = (trades: typeof demo) => Number(trades.reduce((sum, trade) => sum + trade.rMultiple!, 0).toFixed(2));
-    await expect(page.locator('[data-metric="result"] dd.tabular-nums')).toHaveText(`+${sumR(recent).toFixed(2)} R`);
+    await expect(page.getByTestId("dashboard-value-result")).toHaveText(`+${sumR(recent).toFixed(2)} R`);
     await expect(page.getByTestId("journal-kpis")).toHaveCount(0);
 
     // Always open a populated calendar day and verify its actual result.
@@ -113,7 +113,7 @@ test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
 
     // Verify trade appears in Dashboard recent trades
     await expect(page.locator("text=XAUUSD").first()).toBeVisible();
-    await expect(page.locator('[data-metric="result"] dd.tabular-nums')).toHaveText("+2.50 R");
+    await expect(page.getByTestId("dashboard-value-result")).toHaveText("+2.50 R");
 
     // Units are still configurable in Settings → Journal. The same real test trade must retain its values.
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).trades);
@@ -129,7 +129,7 @@ test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
       await expect(units.getByRole("radio", { name: label, exact: true })).toHaveAttribute("aria-checked", "true");
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).preferences?.defaultUnit)).toBe(value);
       await page.goto("/journal?tab=dashboard");
-      await expect(page.locator('[data-metric="result"] dd.tabular-nums')).toHaveText(expected);
+      await expect(page.getByTestId("dashboard-value-result")).toHaveText(expected);
       expect(tradeValues(await page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).trades))).toEqual(tradeValues(stored));
     }
   });

@@ -27,7 +27,6 @@ const ExportDialog = dynamic(() => import("@/components/journal/ExportDialog").t
 import { Tabs, Segmented, Button, Input, Modal, NumberInput, Select } from "@/components/ui";
 import type { JournalUnit } from "@/components/journal/JournalKpiStrip";
 import { initialUnit } from "@/lib/journal/preferences";
-import { TodayPanel } from "@/components/journal/TodayPanel";
 import { TradesTable } from "@/components/journal/TradesTable";
 import { TradeQuickView } from "@/components/journal/TradeQuickView";
 import { JournalSetupWindow } from "@/components/journal/JournalSetupWindow";
@@ -67,8 +66,6 @@ export default function JournalPage() {
     deleteStrategy,
     saveNoTrade,
     deleteNoTrade,
-    getTradingPlan,
-    saveTradingPlan,
     preferences,
   } = useJournal();
 
@@ -78,7 +75,6 @@ export default function JournalPage() {
   const searchParams = useSearchParams();
   // The URL is the durable tab state, including Back/Forward and legacy analytics links.
   const [activeTab, setActiveTabState] = useState<JournalTab>(() => journalTab(searchParams.get("tab")));
-  const wideWorkspace = activeTab !== "dashboard";
   const setActiveTab = (tab: JournalTab) => {
     setActiveTabState(tab);
     if (typeof window !== "undefined") {
@@ -123,7 +119,6 @@ export default function JournalPage() {
   const [isExportOpen, setExportOpen] = useState(false);
   const [tableTrades, setTableTrades] = useState<Trade[]>([]);
   const tz = gameState.profile?.timezone || "UTC";
-  const todayPlan = getTradingPlan(getLocalDateString(new Date(), gameState.profile?.timezone));
 
   // Opens with the default unit from «Settings → Journal», else the last switch on this device, else R
   useEffect(() => {
@@ -466,7 +461,7 @@ export default function JournalPage() {
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="font-serif text-2xl font-bold text-tx md:text-3xl">{dict.journal.title}</h1>
-          <p className="mt-0.5 text-sm text-mu">{dict.journal.subtitle}</p>
+          <p className={activeTab === "dashboard" ? "mt-0.5 hidden sm:block text-sm text-mu" : "mt-0.5 text-sm text-mu"}>{dict.journal.subtitle}</p>
         </div>
         {!isDemoMode && (
           <div className="flex shrink-0 items-center gap-2">
@@ -505,7 +500,7 @@ export default function JournalPage() {
         </div>
       )}
 
-      <div className={`grid grid-cols-1 gap-4 ${wideWorkspace ? "items-start" : "xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start"}`}>
+      <div className="grid grid-cols-1 gap-4 items-start">
         <div className="min-w-0 space-y-4">
           <Tabs<JournalTab> items={journalTabs} value={activeTab} onChange={setActiveTab} label={dict.journal.title} idPrefix="journal" />
 
@@ -564,6 +559,19 @@ export default function JournalPage() {
             unit={unit}
             onUnitChange={handleUnitChange}
             onGoToTrades={() => setActiveTab("trades")}
+            onOpenTrade={setSelectedTrade}
+            onOpenPropRules={setPropRulesModalAccount}
+            formatTradeValue={formatTradeValue}
+            onOpenPlan={() => {
+              const url = new URL(window.location.href);
+              url.searchParams.set("tab", "plan");
+              url.searchParams.set("date", getLocalDateString(new Date(), tz));
+              window.history.pushState(window.history.state, "", url.toString());
+              setActiveTabState("plan");
+            }}
+            onAddTrade={openAddTrade}
+            onAddNoTrade={() => setNoTradeModalOpen(true)}
+            onAddNote={() => openNoteModal()}
             isDemoMode={isDemoMode}
             onEnableDemoMode={() => setIsDemoMode(true)}
             onExitDemoMode={() => setIsDemoMode(false)}
@@ -753,24 +761,7 @@ export default function JournalPage() {
       </div>
         </div>
 
-        {activeTab === "dashboard" && <div className="xl:sticky xl:top-4">
-          <TodayPanel
-            trades={activeTrades}
-            plan={isDemoMode ? null : todayPlan}
-            onSavePlan={isDemoMode ? undefined : saveTradingPlan}
-            tz={tz}
-            dict={dict}
-            lang={lang}
-            formatTradeValue={formatTradeValue}
-            onAddTrade={openAddTrade}
-            onAddNoTrade={() => setNoTradeModalOpen(true)}
-            onAddNote={() => openNoteModal()}
-            onOpenPlan={() => setActiveTab("plan")}
-            onOpenTrade={setSelectedTrade}
-            readOnly={isDemoMode}
-            compact={false}
-          />
-        </div>}
+
       </div>
 
       {/* CONFIRM DIALOG */}

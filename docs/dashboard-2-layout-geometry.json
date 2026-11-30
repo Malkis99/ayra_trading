@@ -1,0 +1,1315 @@
+{
+  "description": "Synthetic local Chromium fixtures. CSS pixel coordinates; before b857d28, after current restoration. No production data.",
+  "before": {
+    "en-1600": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 215,
+        "width": 1092,
+        "height": 1208.453125,
+        "bottom": 1423.453125
+      },
+      "today-panel": {
+        "x": 1352,
+        "y": 215,
+        "width": 224,
+        "height": 367.5,
+        "bottom": 582.5
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 409,
+        "width": 337.09375,
+        "height": 285,
+        "bottom": 694
+      },
+      "dashboard-discipline": {
+        "x": 591.09375,
+        "y": 409,
+        "width": 337.109375,
+        "height": 240,
+        "bottom": 649
+      },
+      "dashboard-curve": {
+        "x": 938.203125,
+        "y": 409,
+        "width": 397.796875,
+        "height": 341.453125,
+        "bottom": 750.453125
+      },
+      "dashboard-distribution": {
+        "x": 951.203125,
+        "y": 656.453125,
+        "width": 371.796875,
+        "height": 81,
+        "bottom": 737.453125
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 762.453125,
+        "width": 1092,
+        "height": 603,
+        "bottom": 1365.453125
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 409,
+        "width": 1092,
+        "height": 341.453125,
+        "bottom": 750.453125
+      }
+    },
+    "ru-1440": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 215,
+        "width": 932,
+        "height": 1180.515625,
+        "bottom": 1395.515625
+      },
+      "today-panel": {
+        "x": 1192,
+        "y": 215,
+        "width": 224,
+        "height": 367.5,
+        "bottom": 582.5
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 409,
+        "width": 286.78125,
+        "height": 285,
+        "bottom": 694
+      },
+      "dashboard-discipline": {
+        "x": 540.78125,
+        "y": 409,
+        "width": 286.796875,
+        "height": 240,
+        "bottom": 649
+      },
+      "dashboard-curve": {
+        "x": 837.578125,
+        "y": 409,
+        "width": 338.421875,
+        "height": 313.515625,
+        "bottom": 722.515625
+      },
+      "dashboard-distribution": {
+        "x": 850.578125,
+        "y": 628.515625,
+        "width": 312.421875,
+        "height": 81,
+        "bottom": 709.515625
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 734.515625,
+        "width": 932,
+        "height": 603,
+        "bottom": 1337.515625
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 409,
+        "width": 932,
+        "height": 313.515625,
+        "bottom": 722.515625
+      }
+    }
+  },
+  "after": {
+    "en-1024": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 215,
+        "width": 756,
+        "height": 1559.5,
+        "bottom": 1774.5
+      },
+      "dashboard-plot": {
+        "x": 257,
+        "y": 884.5,
+        "width": 730,
+        "height": 112,
+        "bottom": 996.5
+      },
+      "today-panel": {
+        "x": 244,
+        "y": 1790.5,
+        "width": 756,
+        "height": 556,
+        "bottom": 2346.5
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 543,
+        "width": 372,
+        "height": 269,
+        "bottom": 812
+      },
+      "dashboard-discipline": {
+        "x": 628,
+        "y": 543,
+        "width": 372,
+        "height": 256,
+        "bottom": 799
+      },
+      "dashboard-curve": {
+        "x": 244,
+        "y": 824,
+        "width": 756,
+        "height": 277.5,
+        "bottom": 1101.5
+      },
+      "dashboard-distribution": {
+        "x": 257,
+        "y": 1006.5,
+        "width": 730,
+        "height": 82,
+        "bottom": 1088.5
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 1113.5,
+        "width": 756,
+        "height": 603,
+        "bottom": 1716.5
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 543,
+        "width": 756,
+        "height": 558.5,
+        "bottom": 1101.5
+      },
+      "kpis": {
+        "x": 244,
+        "y": 271,
+        "width": 756,
+        "height": 260,
+        "bottom": 531
+      },
+      "cumulative": {
+        "x": 257,
+        "y": 837,
+        "width": 730,
+        "height": 159.5,
+        "bottom": 996.5
+      }
+    },
+    "en-1280": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 215,
+        "width": 1012,
+        "height": 1144.375,
+        "bottom": 1359.375
+      },
+      "dashboard-plot": {
+        "x": 902.375,
+        "y": 469.5,
+        "width": 340.625,
+        "height": 111.875,
+        "bottom": 581.375
+      },
+      "today-panel": {
+        "x": 244,
+        "y": 1375.375,
+        "width": 1012,
+        "height": 556,
+        "bottom": 1931.375
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 409,
+        "width": 310.6875,
+        "height": 269,
+        "bottom": 678
+      },
+      "dashboard-discipline": {
+        "x": 566.6875,
+        "y": 409,
+        "width": 310.6875,
+        "height": 256,
+        "bottom": 665
+      },
+      "dashboard-curve": {
+        "x": 889.375,
+        "y": 409,
+        "width": 366.625,
+        "height": 277.375,
+        "bottom": 686.375
+      },
+      "dashboard-distribution": {
+        "x": 902.375,
+        "y": 591.375,
+        "width": 340.625,
+        "height": 82,
+        "bottom": 673.375
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 698.375,
+        "width": 1012,
+        "height": 603,
+        "bottom": 1301.375
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 409,
+        "width": 1012,
+        "height": 277.375,
+        "bottom": 686.375
+      },
+      "kpis": {
+        "x": 244,
+        "y": 271,
+        "width": 1012,
+        "height": 126,
+        "bottom": 397
+      },
+      "cumulative": {
+        "x": 902.375,
+        "y": 422,
+        "width": 340.625,
+        "height": 159.375,
+        "bottom": 581.375
+      }
+    },
+    "en-1440": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 215,
+        "width": 876,
+        "height": 1144.546875,
+        "bottom": 1359.546875
+      },
+      "dashboard-plot": {
+        "x": 816.84375,
+        "y": 469.5,
+        "width": 290.15625,
+        "height": 112.046875,
+        "bottom": 581.546875
+      },
+      "today-panel": {
+        "x": 1136,
+        "y": 215,
+        "width": 280,
+        "height": 556,
+        "bottom": 771
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 409,
+        "width": 267.921875,
+        "height": 269,
+        "bottom": 678
+      },
+      "dashboard-discipline": {
+        "x": 523.921875,
+        "y": 409,
+        "width": 267.921875,
+        "height": 256,
+        "bottom": 665
+      },
+      "dashboard-curve": {
+        "x": 803.84375,
+        "y": 409,
+        "width": 316.15625,
+        "height": 277.546875,
+        "bottom": 686.546875
+      },
+      "dashboard-distribution": {
+        "x": 816.84375,
+        "y": 591.546875,
+        "width": 290.15625,
+        "height": 82,
+        "bottom": 673.546875
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 698.546875,
+        "width": 876,
+        "height": 603,
+        "bottom": 1301.546875
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 409,
+        "width": 876,
+        "height": 277.546875,
+        "bottom": 686.546875
+      },
+      "kpis": {
+        "x": 244,
+        "y": 271,
+        "width": 876,
+        "height": 126,
+        "bottom": 397
+      },
+      "cumulative": {
+        "x": 816.84375,
+        "y": 422,
+        "width": 290.15625,
+        "height": 159.546875,
+        "bottom": 581.546875
+      }
+    },
+    "en-1600": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 215,
+        "width": 1036,
+        "height": 1144.34375,
+        "bottom": 1359.34375
+      },
+      "dashboard-plot": {
+        "x": 917.46875,
+        "y": 469.5,
+        "width": 349.53125,
+        "height": 111.84375,
+        "bottom": 581.34375
+      },
+      "today-panel": {
+        "x": 1296,
+        "y": 215,
+        "width": 280,
+        "height": 556,
+        "bottom": 771
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 409,
+        "width": 318.234375,
+        "height": 269,
+        "bottom": 678
+      },
+      "dashboard-discipline": {
+        "x": 574.234375,
+        "y": 409,
+        "width": 318.234375,
+        "height": 256,
+        "bottom": 665
+      },
+      "dashboard-curve": {
+        "x": 904.46875,
+        "y": 409,
+        "width": 375.53125,
+        "height": 277.34375,
+        "bottom": 686.34375
+      },
+      "dashboard-distribution": {
+        "x": 917.46875,
+        "y": 591.34375,
+        "width": 349.53125,
+        "height": 82,
+        "bottom": 673.34375
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 698.34375,
+        "width": 1036,
+        "height": 603,
+        "bottom": 1301.34375
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 409,
+        "width": 1036,
+        "height": 277.34375,
+        "bottom": 686.34375
+      },
+      "kpis": {
+        "x": 244,
+        "y": 271,
+        "width": 1036,
+        "height": 126,
+        "bottom": 397
+      },
+      "cumulative": {
+        "x": 917.46875,
+        "y": 422,
+        "width": 349.53125,
+        "height": 159.34375,
+        "bottom": 581.34375
+      }
+    },
+    "en-360": {
+      "dashboard-main": {
+        "x": 16,
+        "y": 193,
+        "width": 328,
+        "height": 2274,
+        "bottom": 2467
+      },
+      "dashboard-plot": {
+        "x": 29,
+        "y": 1395.5,
+        "width": 302,
+        "height": 112,
+        "bottom": 1507.5
+      },
+      "today-panel": {
+        "x": 16,
+        "y": 2483,
+        "width": 328,
+        "height": 556,
+        "bottom": 3039
+      },
+      "dashboard-recent": {
+        "x": 16,
+        "y": 786,
+        "width": 328,
+        "height": 269,
+        "bottom": 1055
+      },
+      "dashboard-discipline": {
+        "x": 16,
+        "y": 1067,
+        "width": 328,
+        "height": 256,
+        "bottom": 1323
+      },
+      "dashboard-curve": {
+        "x": 16,
+        "y": 1335,
+        "width": 328,
+        "height": 277.5,
+        "bottom": 1612.5
+      },
+      "dashboard-distribution": {
+        "x": 29,
+        "y": 1517.5,
+        "width": 302,
+        "height": 82,
+        "bottom": 1599.5
+      },
+      "dashboard-calendar": {
+        "x": 16,
+        "y": 1624.5,
+        "width": 328,
+        "height": 784.5,
+        "bottom": 2409
+      },
+      "dashboard-work-row": {
+        "x": 16,
+        "y": 786,
+        "width": 328,
+        "height": 826.5,
+        "bottom": 1612.5
+      },
+      "kpis": {
+        "x": 16,
+        "y": 380,
+        "width": 328,
+        "height": 394,
+        "bottom": 774
+      },
+      "cumulative": {
+        "x": 29,
+        "y": 1348,
+        "width": 302,
+        "height": 159.5,
+        "bottom": 1507.5
+      }
+    },
+    "en-390": {
+      "dashboard-main": {
+        "x": 16,
+        "y": 193,
+        "width": 358,
+        "height": 2274,
+        "bottom": 2467
+      },
+      "dashboard-plot": {
+        "x": 29,
+        "y": 1395.5,
+        "width": 332,
+        "height": 112,
+        "bottom": 1507.5
+      },
+      "today-panel": {
+        "x": 16,
+        "y": 2483,
+        "width": 358,
+        "height": 556,
+        "bottom": 3039
+      },
+      "dashboard-recent": {
+        "x": 16,
+        "y": 786,
+        "width": 358,
+        "height": 269,
+        "bottom": 1055
+      },
+      "dashboard-discipline": {
+        "x": 16,
+        "y": 1067,
+        "width": 358,
+        "height": 256,
+        "bottom": 1323
+      },
+      "dashboard-curve": {
+        "x": 16,
+        "y": 1335,
+        "width": 358,
+        "height": 277.5,
+        "bottom": 1612.5
+      },
+      "dashboard-distribution": {
+        "x": 29,
+        "y": 1517.5,
+        "width": 332,
+        "height": 82,
+        "bottom": 1599.5
+      },
+      "dashboard-calendar": {
+        "x": 16,
+        "y": 1624.5,
+        "width": 358,
+        "height": 784.5,
+        "bottom": 2409
+      },
+      "dashboard-work-row": {
+        "x": 16,
+        "y": 786,
+        "width": 358,
+        "height": 826.5,
+        "bottom": 1612.5
+      },
+      "kpis": {
+        "x": 16,
+        "y": 380,
+        "width": 358,
+        "height": 394,
+        "bottom": 774
+      },
+      "cumulative": {
+        "x": 29,
+        "y": 1348,
+        "width": 332,
+        "height": 159.5,
+        "bottom": 1507.5
+      }
+    },
+    "en-768": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 255,
+        "width": 500,
+        "height": 1692.5,
+        "bottom": 1947.5
+      },
+      "dashboard-plot": {
+        "x": 257,
+        "y": 972.5,
+        "width": 474,
+        "height": 112,
+        "bottom": 1084.5
+      },
+      "today-panel": {
+        "x": 244,
+        "y": 1963.5,
+        "width": 500,
+        "height": 556,
+        "bottom": 2519.5
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 631,
+        "width": 244,
+        "height": 269,
+        "bottom": 900
+      },
+      "dashboard-discipline": {
+        "x": 500,
+        "y": 631,
+        "width": 244,
+        "height": 256,
+        "bottom": 887
+      },
+      "dashboard-curve": {
+        "x": 244,
+        "y": 912,
+        "width": 500,
+        "height": 277.5,
+        "bottom": 1189.5
+      },
+      "dashboard-distribution": {
+        "x": 257,
+        "y": 1094.5,
+        "width": 474,
+        "height": 82,
+        "bottom": 1176.5
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 1201.5,
+        "width": 500,
+        "height": 688,
+        "bottom": 1889.5
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 631,
+        "width": 500,
+        "height": 558.5,
+        "bottom": 1189.5
+      },
+      "kpis": {
+        "x": 244,
+        "y": 359,
+        "width": 500,
+        "height": 260,
+        "bottom": 619
+      },
+      "cumulative": {
+        "x": 257,
+        "y": 925,
+        "width": 474,
+        "height": 159.5,
+        "bottom": 1084.5
+      }
+    },
+    "ru-1024": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 235,
+        "width": 756,
+        "height": 1559.5,
+        "bottom": 1794.5
+      },
+      "dashboard-plot": {
+        "x": 257,
+        "y": 904.5,
+        "width": 730,
+        "height": 112,
+        "bottom": 1016.5
+      },
+      "today-panel": {
+        "x": 244,
+        "y": 1810.5,
+        "width": 756,
+        "height": 556,
+        "bottom": 2366.5
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 563,
+        "width": 372,
+        "height": 269,
+        "bottom": 832
+      },
+      "dashboard-discipline": {
+        "x": 628,
+        "y": 563,
+        "width": 372,
+        "height": 256,
+        "bottom": 819
+      },
+      "dashboard-curve": {
+        "x": 244,
+        "y": 844,
+        "width": 756,
+        "height": 277.5,
+        "bottom": 1121.5
+      },
+      "dashboard-distribution": {
+        "x": 257,
+        "y": 1026.5,
+        "width": 730,
+        "height": 82,
+        "bottom": 1108.5
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 1133.5,
+        "width": 756,
+        "height": 603,
+        "bottom": 1736.5
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 563,
+        "width": 756,
+        "height": 558.5,
+        "bottom": 1121.5
+      },
+      "kpis": {
+        "x": 244,
+        "y": 291,
+        "width": 756,
+        "height": 260,
+        "bottom": 551
+      },
+      "cumulative": {
+        "x": 257,
+        "y": 857,
+        "width": 730,
+        "height": 159.5,
+        "bottom": 1016.5
+      }
+    },
+    "ru-1280": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 215,
+        "width": 1012,
+        "height": 1144.375,
+        "bottom": 1359.375
+      },
+      "dashboard-plot": {
+        "x": 902.375,
+        "y": 469.5,
+        "width": 340.625,
+        "height": 111.875,
+        "bottom": 581.375
+      },
+      "today-panel": {
+        "x": 244,
+        "y": 1375.375,
+        "width": 1012,
+        "height": 556,
+        "bottom": 1931.375
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 409,
+        "width": 310.6875,
+        "height": 269,
+        "bottom": 678
+      },
+      "dashboard-discipline": {
+        "x": 566.6875,
+        "y": 409,
+        "width": 310.6875,
+        "height": 256,
+        "bottom": 665
+      },
+      "dashboard-curve": {
+        "x": 889.375,
+        "y": 409,
+        "width": 366.625,
+        "height": 277.375,
+        "bottom": 686.375
+      },
+      "dashboard-distribution": {
+        "x": 902.375,
+        "y": 591.375,
+        "width": 340.625,
+        "height": 82,
+        "bottom": 673.375
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 698.375,
+        "width": 1012,
+        "height": 603,
+        "bottom": 1301.375
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 409,
+        "width": 1012,
+        "height": 277.375,
+        "bottom": 686.375
+      },
+      "kpis": {
+        "x": 244,
+        "y": 271,
+        "width": 1012,
+        "height": 126,
+        "bottom": 397
+      },
+      "cumulative": {
+        "x": 902.375,
+        "y": 422,
+        "width": 340.625,
+        "height": 159.375,
+        "bottom": 581.375
+      }
+    },
+    "ru-1440": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 215,
+        "width": 876,
+        "height": 1144.546875,
+        "bottom": 1359.546875
+      },
+      "dashboard-plot": {
+        "x": 816.84375,
+        "y": 469.5,
+        "width": 290.15625,
+        "height": 112.046875,
+        "bottom": 581.546875
+      },
+      "today-panel": {
+        "x": 1136,
+        "y": 215,
+        "width": 280,
+        "height": 574,
+        "bottom": 789
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 409,
+        "width": 267.921875,
+        "height": 269,
+        "bottom": 678
+      },
+      "dashboard-discipline": {
+        "x": 523.921875,
+        "y": 409,
+        "width": 267.921875,
+        "height": 270,
+        "bottom": 679
+      },
+      "dashboard-curve": {
+        "x": 803.84375,
+        "y": 409,
+        "width": 316.15625,
+        "height": 277.546875,
+        "bottom": 686.546875
+      },
+      "dashboard-distribution": {
+        "x": 816.84375,
+        "y": 591.546875,
+        "width": 290.15625,
+        "height": 82,
+        "bottom": 673.546875
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 698.546875,
+        "width": 876,
+        "height": 603,
+        "bottom": 1301.546875
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 409,
+        "width": 876,
+        "height": 277.546875,
+        "bottom": 686.546875
+      },
+      "kpis": {
+        "x": 244,
+        "y": 271,
+        "width": 876,
+        "height": 126,
+        "bottom": 397
+      },
+      "cumulative": {
+        "x": 816.84375,
+        "y": 422,
+        "width": 290.15625,
+        "height": 159.546875,
+        "bottom": 581.546875
+      }
+    },
+    "ru-1600": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 215,
+        "width": 1036,
+        "height": 1144.34375,
+        "bottom": 1359.34375
+      },
+      "dashboard-plot": {
+        "x": 917.46875,
+        "y": 469.5,
+        "width": 349.53125,
+        "height": 111.84375,
+        "bottom": 581.34375
+      },
+      "today-panel": {
+        "x": 1296,
+        "y": 215,
+        "width": 280,
+        "height": 574,
+        "bottom": 789
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 409,
+        "width": 318.234375,
+        "height": 269,
+        "bottom": 678
+      },
+      "dashboard-discipline": {
+        "x": 574.234375,
+        "y": 409,
+        "width": 318.234375,
+        "height": 256,
+        "bottom": 665
+      },
+      "dashboard-curve": {
+        "x": 904.46875,
+        "y": 409,
+        "width": 375.53125,
+        "height": 277.34375,
+        "bottom": 686.34375
+      },
+      "dashboard-distribution": {
+        "x": 917.46875,
+        "y": 591.34375,
+        "width": 349.53125,
+        "height": 82,
+        "bottom": 673.34375
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 698.34375,
+        "width": 1036,
+        "height": 603,
+        "bottom": 1301.34375
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 409,
+        "width": 1036,
+        "height": 277.34375,
+        "bottom": 686.34375
+      },
+      "kpis": {
+        "x": 244,
+        "y": 271,
+        "width": 1036,
+        "height": 126,
+        "bottom": 397
+      },
+      "cumulative": {
+        "x": 917.46875,
+        "y": 422,
+        "width": 349.53125,
+        "height": 159.34375,
+        "bottom": 581.34375
+      }
+    },
+    "ru-360": {
+      "dashboard-main": {
+        "x": 16,
+        "y": 193,
+        "width": 328,
+        "height": 2274,
+        "bottom": 2467
+      },
+      "dashboard-plot": {
+        "x": 29,
+        "y": 1395.5,
+        "width": 302,
+        "height": 112,
+        "bottom": 1507.5
+      },
+      "today-panel": {
+        "x": 16,
+        "y": 2483,
+        "width": 328,
+        "height": 574,
+        "bottom": 3057
+      },
+      "dashboard-recent": {
+        "x": 16,
+        "y": 786,
+        "width": 328,
+        "height": 269,
+        "bottom": 1055
+      },
+      "dashboard-discipline": {
+        "x": 16,
+        "y": 1067,
+        "width": 328,
+        "height": 256,
+        "bottom": 1323
+      },
+      "dashboard-curve": {
+        "x": 16,
+        "y": 1335,
+        "width": 328,
+        "height": 277.5,
+        "bottom": 1612.5
+      },
+      "dashboard-distribution": {
+        "x": 29,
+        "y": 1517.5,
+        "width": 302,
+        "height": 82,
+        "bottom": 1599.5
+      },
+      "dashboard-calendar": {
+        "x": 16,
+        "y": 1624.5,
+        "width": 328,
+        "height": 784.5,
+        "bottom": 2409
+      },
+      "dashboard-work-row": {
+        "x": 16,
+        "y": 786,
+        "width": 328,
+        "height": 826.5,
+        "bottom": 1612.5
+      },
+      "kpis": {
+        "x": 16,
+        "y": 380,
+        "width": 328,
+        "height": 394,
+        "bottom": 774
+      },
+      "cumulative": {
+        "x": 29,
+        "y": 1348,
+        "width": 302,
+        "height": 159.5,
+        "bottom": 1507.5
+      }
+    },
+    "ru-390": {
+      "dashboard-main": {
+        "x": 16,
+        "y": 193,
+        "width": 358,
+        "height": 2274,
+        "bottom": 2467
+      },
+      "dashboard-plot": {
+        "x": 29,
+        "y": 1395.5,
+        "width": 332,
+        "height": 112,
+        "bottom": 1507.5
+      },
+      "today-panel": {
+        "x": 16,
+        "y": 2483,
+        "width": 358,
+        "height": 574,
+        "bottom": 3057
+      },
+      "dashboard-recent": {
+        "x": 16,
+        "y": 786,
+        "width": 358,
+        "height": 269,
+        "bottom": 1055
+      },
+      "dashboard-discipline": {
+        "x": 16,
+        "y": 1067,
+        "width": 358,
+        "height": 256,
+        "bottom": 1323
+      },
+      "dashboard-curve": {
+        "x": 16,
+        "y": 1335,
+        "width": 358,
+        "height": 277.5,
+        "bottom": 1612.5
+      },
+      "dashboard-distribution": {
+        "x": 29,
+        "y": 1517.5,
+        "width": 332,
+        "height": 82,
+        "bottom": 1599.5
+      },
+      "dashboard-calendar": {
+        "x": 16,
+        "y": 1624.5,
+        "width": 358,
+        "height": 784.5,
+        "bottom": 2409
+      },
+      "dashboard-work-row": {
+        "x": 16,
+        "y": 786,
+        "width": 358,
+        "height": 826.5,
+        "bottom": 1612.5
+      },
+      "kpis": {
+        "x": 16,
+        "y": 380,
+        "width": 358,
+        "height": 394,
+        "bottom": 774
+      },
+      "cumulative": {
+        "x": 29,
+        "y": 1348,
+        "width": 332,
+        "height": 159.5,
+        "bottom": 1507.5
+      }
+    },
+    "ru-768": {
+      "dashboard-main": {
+        "x": 244,
+        "y": 335,
+        "width": 500,
+        "height": 1693.5,
+        "bottom": 2028.5
+      },
+      "dashboard-plot": {
+        "x": 257,
+        "y": 1053.5,
+        "width": 474,
+        "height": 112,
+        "bottom": 1165.5
+      },
+      "today-panel": {
+        "x": 244,
+        "y": 2044.5,
+        "width": 500,
+        "height": 556,
+        "bottom": 2600.5
+      },
+      "dashboard-recent": {
+        "x": 244,
+        "y": 711,
+        "width": 244,
+        "height": 269,
+        "bottom": 980
+      },
+      "dashboard-discipline": {
+        "x": 500,
+        "y": 711,
+        "width": 244,
+        "height": 270,
+        "bottom": 981
+      },
+      "dashboard-curve": {
+        "x": 244,
+        "y": 993,
+        "width": 500,
+        "height": 277.5,
+        "bottom": 1270.5
+      },
+      "dashboard-distribution": {
+        "x": 257,
+        "y": 1175.5,
+        "width": 474,
+        "height": 82,
+        "bottom": 1257.5
+      },
+      "dashboard-calendar": {
+        "x": 244,
+        "y": 1282.5,
+        "width": 500,
+        "height": 688,
+        "bottom": 1970.5
+      },
+      "dashboard-work-row": {
+        "x": 244,
+        "y": 711,
+        "width": 500,
+        "height": 559.5,
+        "bottom": 1270.5
+      },
+      "kpis": {
+        "x": 244,
+        "y": 439,
+        "width": 500,
+        "height": 260,
+        "bottom": 699
+      },
+      "cumulative": {
+        "x": 257,
+        "y": 1006,
+        "width": 474,
+        "height": 159.5,
+        "bottom": 1165.5
+      }
+    }
+  },
+  "gaps": {
+    "before": {
+      "en-1600": {
+        "recentToCalendar": 68.453125,
+        "disciplineToCalendar": 113.453125,
+        "rowToCalendar": 12
+      },
+      "ru-1440": {
+        "recentToCalendar": 40.515625,
+        "disciplineToCalendar": 85.515625,
+        "rowToCalendar": 12
+      }
+    },
+    "after": {
+      "en-1024": {
+        "recentToCalendar": 301.5,
+        "disciplineToCalendar": 314.5,
+        "rowToCalendar": 12
+      },
+      "en-1280": {
+        "recentToCalendar": 20.375,
+        "disciplineToCalendar": 33.375,
+        "rowToCalendar": 12
+      },
+      "en-1440": {
+        "recentToCalendar": 20.546875,
+        "disciplineToCalendar": 33.546875,
+        "rowToCalendar": 12
+      },
+      "en-1600": {
+        "recentToCalendar": 20.34375,
+        "disciplineToCalendar": 33.34375,
+        "rowToCalendar": 12
+      },
+      "en-360": {
+        "recentToCalendar": 569.5,
+        "disciplineToCalendar": 301.5,
+        "rowToCalendar": 12
+      },
+      "en-390": {
+        "recentToCalendar": 569.5,
+        "disciplineToCalendar": 301.5,
+        "rowToCalendar": 12
+      },
+      "en-768": {
+        "recentToCalendar": 301.5,
+        "disciplineToCalendar": 314.5,
+        "rowToCalendar": 12
+      },
+      "ru-1024": {
+        "recentToCalendar": 301.5,
+        "disciplineToCalendar": 314.5,
+        "rowToCalendar": 12
+      },
+      "ru-1280": {
+        "recentToCalendar": 20.375,
+        "disciplineToCalendar": 33.375,
+        "rowToCalendar": 12
+      },
+      "ru-1440": {
+        "recentToCalendar": 20.546875,
+        "disciplineToCalendar": 19.546875,
+        "rowToCalendar": 12
+      },
+      "ru-1600": {
+        "recentToCalendar": 20.34375,
+        "disciplineToCalendar": 33.34375,
+        "rowToCalendar": 12
+      },
+      "ru-360": {
+        "recentToCalendar": 569.5,
+        "disciplineToCalendar": 301.5,
+        "rowToCalendar": 12
+      },
+      "ru-390": {
+        "recentToCalendar": 569.5,
+        "disciplineToCalendar": 301.5,
+        "rowToCalendar": 12
+      },
+      "ru-768": {
+        "recentToCalendar": 302.5,
+        "disciplineToCalendar": 301.5,
+        "rowToCalendar": 12
+      }
+    }
+  }
+}
