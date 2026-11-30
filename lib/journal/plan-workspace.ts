@@ -31,6 +31,7 @@ export class PlanSaveQueue<T> {
   private timer: ReturnType<typeof setTimeout> | null = null;
   constructor(private write: (value: T) => void, private currentScope: () => string,
     private scope: string, private onState: (state: PlanSaveState) => void) {}
+  hasPending(): boolean { return this.pending !== null; }
   enqueue(value: T) {
     this.pending = value;
     this.onState("saving");

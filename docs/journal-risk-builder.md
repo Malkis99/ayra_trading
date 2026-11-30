@@ -1,5 +1,9 @@
 # J2.2-B — Risk Management Builder
 
+> Исторический документ #242. Builder отключён в пользовательском Journal по решению владельца.
+> Текущий интерфейс и правила сохранения: [простой Daily Risk Management](journal-risk-simplification.md).
+> Данные SQL 0025/IndexedDB сохранены; этот документ не является инструкцией включить Builder.
+
 ## Аудит и границы
 
 Основа: main `595ff8f64eaab9eadd15ddcc2e8aadc0075aed49` после #241. Один интегрированный Draft PR, без production действий. Q4.7/PERF/Auth/Prop/Process Score не изменяются.

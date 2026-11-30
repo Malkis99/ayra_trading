@@ -40,7 +40,6 @@ import { PlanSaveQueue, shiftPlanDay, type PlanSaveState } from "@/lib/journal/p
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import styles from "./TradingPlan.module.css";
 import { DailyPlanOverview } from "./DailyPlanOverview";
-import { RiskDayPlan } from "./risk/RiskDayPlan";
 
 export const STANDARD_CHECKLIST_KEYS = [
   "bias_defined",
@@ -51,13 +50,12 @@ export const STANDARD_CHECKLIST_KEYS = [
 ] as const;
 
 const subscribeSpace = (notify: () => void) => spaceTabChannel.subscribe(() => notify());
-export function TradingPlanTab({onConfigureRisk}:{onConfigureRisk?:(accountId:string)=>void}={}) {
+export function TradingPlanTab() {
   const scope = useSyncExternalStore(subscribeSpace, () => AppStorage.getActiveSpaceId(), () => "guest");
-  return <TradingPlanEditor key={scope} scope={scope} onConfigureRisk={onConfigureRisk}/>;
+  return <TradingPlanEditor key={scope} scope={scope} />;
 }
 
-function TradingPlanEditor({ scope,onConfigureRisk }: { scope: string;onConfigureRisk?:(accountId:string)=>void }) {
-  const [hasRiskSystem,setHasRiskSystem]=useState(false);
+function TradingPlanEditor({ scope }: { scope: string }) {
   const { dict, lang, showToast } = useApp();
   const { gameState, gameDay, checkAndClosePlanQuests, recordPlanAchievements } = useGame();
   const {
@@ -195,17 +193,20 @@ function TradingPlanEditor({ scope,onConfigureRisk }: { scope: string;onConfigur
     if (!dayChosen.current) setDayStr(shiftPlanDay(getLocalDateString(new Date(), gameState.profile?.timezone), initialDayOffset.current));
   }, [gameState.profile?.timezone]);
   useEffect(() => {
+    // Cloud/another tab can load a plan after mount. Never replace an unconfirmed local draft.
+    if (dayRef.current.date === dayStr && dayQueue.hasPending()) return;
     const existing = getTradingPlan(dayStr);
     const now = new Date().toISOString();
     const plan = existing || { date: dayStr, bias: [], levels: [], events: [], checklist: STANDARD_CHECKLIST_KEYS.map(key => ({ key, done: false })), createdAt: now, updatedAt: now };
     dayRef.current = plan; setDayPlan(plan); setDaySaveState(existing ? "saved" : "idle");
-  }, [dayStr, getTradingPlan]);
+  }, [dayStr, getTradingPlan, plans, dayQueue]);
   useEffect(() => {
+    if (weekRef.current.weekStartDate === mondayStr && weekQueue.hasPending()) return;
     const existing = getWeekPlan(mondayStr);
     const now = new Date().toISOString();
     const plan = existing || { weekStartDate: mondayStr, goals: [""], createdAt: now, updatedAt: now };
     weekRef.current = plan; setWeekPlanState(plan); setWeekSaveState(existing ? "saved" : "idle");
-  }, [mondayStr, getWeekPlan]);
+  }, [mondayStr, getWeekPlan, weekPlans, weekQueue]);
   useEffect(() => {
     mounted.current = true;
     const beforeUnload = (event: BeforeUnloadEvent) => { if (!flushPending()) { event.preventDefault(); event.returnValue = ""; } };
@@ -616,8 +617,7 @@ function TradingPlanEditor({ scope,onConfigureRisk }: { scope: string;onConfigur
             );
           })()}
 
-          {hasRiskSystem?<details className="rounded-lg border border-line p-3"><summary className="cursor-pointer text-xs text-mu">{dict.risk.daily.legacy} · {dict.journal.planWorkspace.overview}</summary><DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict}/></details>:<DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict}/>}
-          <RiskDayPlan date={dayPlan.date} onConfigure={onConfigureRisk} onSystem={setHasRiskSystem}/>
+          <DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
 
           {/* Card Blocks Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -861,9 +861,7 @@ function TradingPlanEditor({ scope,onConfigureRisk }: { scope: string;onConfigur
             </div>
 
             {/* BLOCK 4: LIMITS */}
-            <details id="plan-limits" open={!hasRiskSystem} className="scroll-mt-24 data-[focused=true]:ring-2 data-[focused=true]:ring-vi card p-4 space-y-3 border border-line">
-              <summary className="cursor-pointer text-sm font-semibold">{hasRiskSystem?dict.risk.daily.legacy:dict.journal.tradingPlan.limitsTitle}</summary>
-              {hasRiskSystem&&<p className="text-xs text-mu">{dict.risk.daily.legacyHelp}</p>}
+            <div id="plan-limits" className="scroll-mt-24 data-[focused=true]:ring-2 data-[focused=true]:ring-vi card p-4 space-y-3 border border-line">
               <div className="flex justify-between items-center border-b border-line pb-2">
                 <h4 className="font-bold text-sm text-tx">
                   {dict.journal.tradingPlan.limitsTitle}
@@ -1005,7 +1003,7 @@ function TradingPlanEditor({ scope,onConfigureRisk }: { scope: string;onConfigur
                   />
                 </div>
               </div>
-            </details>
+            </div>
 
             {/* BLOCK 5: CHECKLIST */}
             <div id="plan-checklist" className="scroll-mt-24 data-[focused=true]:ring-2 data-[focused=true]:ring-vi card p-4 space-y-3 border border-line lg:col-span-2">
