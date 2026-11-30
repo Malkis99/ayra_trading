@@ -561,6 +561,9 @@ export default function JournalPage() {
             onGoToTrades={() => setActiveTab("trades")}
             onOpenTrade={setSelectedTrade}
             onOpenPropRules={setPropRulesModalAccount}
+            onAddTrade={openAddTrade}
+            onAddNoTrade={() => setNoTradeModalOpen(true)}
+            onAddNote={() => openNoteModal()}
             isDemoMode={isDemoMode}
             onEnableDemoMode={() => setIsDemoMode(true)}
             onExitDemoMode={() => setIsDemoMode(false)}

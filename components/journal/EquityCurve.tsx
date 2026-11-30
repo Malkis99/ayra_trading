@@ -23,7 +23,8 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
 
   if (!points || points.length === 0) {
     return (
-      <div className="rounded-xl border border-line bg-s1 p-4 text-center space-y-2">
+      <div className={compact ? "space-y-2" : "rounded-xl border border-line bg-s1 p-4 text-center space-y-2"}>
+        {compact && <h4 className="text-xs font-semibold">{dict.journal.dashboard2.cumulative}</h4>}
         <p className="text-xs text-mu">{compact ? dict.journal.dashboard2.unavailable : dict.journal.dashboard.equityCurve.emptyState}</p>
       </div>
     );
@@ -41,8 +42,8 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   const maxY = Math.max(1, ...yValues);
   const yRange = maxY - minY || 1;
 
-  const width = 600;
-  const height = compact ? 260 : 200;
+  const width = compact ? 340 : 600;
+  const height = compact ? 160 : 200;
   const padding = { top: 20, right: 20, bottom: 35, left: 45 };
 
   const chartWidth = width - padding.left - padding.right;
@@ -83,15 +84,15 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   )}, ending value ${formatValue(endVal)}, peak ${formatValue(maxY)}, trough ${formatValue(minY)}.`;
 
   return (
-    <div className="rounded-xl border border-line bg-s1 p-4 space-y-3 relative">
+    <div className={compact ? "space-y-2 relative" : "rounded-xl border border-line bg-s1 p-4 space-y-3 relative"}>
       <div className="flex justify-between items-center">
-        <h4 className="h4 text-sm font-serif">{compact ? dict.journal.dashboard2.cumulative : dict.journal.dashboard.equityCurve.title}</h4>
+        <h4 className={compact ? "text-xs font-semibold" : "h4 text-sm font-serif"}>{compact ? dict.journal.dashboard2.cumulative : dict.journal.dashboard.equityCurve.title}</h4>
         <span className="text-[11px] text-mu tabular-nums">
           {compact ? Math.max(0, points.length - 1) : points.length} {dict.journal.tradesWord}
         </span>
       </div>
 
-      {compact && points.length === 2 && <p className="text-[10px] text-mu">{dict.journal.dashboard2.single}</p>}
+      {compact && <p className="text-[10px] text-mu">{points.length === 2 ? dict.journal.dashboard2.single : dict.journal.dashboard2.curveNote}</p>}
       <div className="relative w-full overflow-hidden select-none">
         <svg
           viewBox={`0 0 ${width} ${height}`}

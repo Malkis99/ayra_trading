@@ -1,22 +1,40 @@
 import { test, expect } from "@playwright/test";
 import { seedJournalV2 } from "./helpers/journal-v2";
 import fs from "node:fs";
+import { ru } from "../lib/i18n/dictionaries/ru";
 test.use({ timezoneId: "UTC", reducedMotion: "reduce" });
-for (const lang of ["ru", "en"]) for (const width of [360, 390, 768, 1280, 1440]) {
+for (const lang of ["ru", "en"]) for (const width of [360, 390, 768, 1280, 1440, 1600]) {
   test(`dashboard layout ${lang} ${width}`, async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
     await seedJournalV2(page, lang); await page.setViewportSize({ width, height: 1000 });
     await page.goto("/journal?tab=dashboard");
     await expect(page.locator('[data-metric="result"]')).toBeVisible();
-    await expect(page.locator("[data-metric]")).toHaveCount(10);
-    await expect(page.getByTestId("today-panel")).toHaveCount(0);
-    const dashboard = await page.getByTestId("dashboard-2").boundingBox(), calendar = await page.getByTestId("dashboard-calendar").boundingBox();
+    await expect(page.locator("[data-metric]")).toHaveCount(5);
+    expect(await page.locator("[data-metric]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-metric")))).toEqual(["result", "winrate", "profitFactor", "avgWinLoss", "process"]);
+    await expect(page.locator('[data-metric="process"]').getByRole("meter")).toHaveAttribute("aria-valuenow", "65");
+    await expect(page.locator('[data-metric="profitFactor"]').getByRole("meter")).toHaveAttribute("aria-valuenow", "3");
+    await expect(page.locator('[data-metric="profitFactor"]').getByRole("meter")).toHaveAttribute("aria-valuetext", /7\.50/);
+    if (width >= 1280) {
+      const cards = await page.locator("[data-metric]").evaluateAll(nodes => nodes.map(node => { const rect = node.getBoundingClientRect(); return { y: rect.y, height: rect.height, width: rect.width }; }));
+      expect(Math.max(...cards.map(card => card.y)) - Math.min(...cards.map(card => card.y))).toBeLessThan(2);
+      expect(Math.max(...cards.map(card => card.height)) - Math.min(...cards.map(card => card.height))).toBeLessThan(2);
+      expect(Math.max(...cards.map(card => card.width)) - Math.min(...cards.map(card => card.width))).toBeLessThan(2);
+    }
+    await expect(page.getByTestId("today-panel")).toBeVisible();
+    const dashboard = await page.getByTestId("dashboard-main").boundingBox(), calendar = await page.getByTestId("dashboard-calendar").boundingBox();
     expect(calendar!.width).toBeGreaterThan(dashboard!.width * .95);
     if (width >= 1280) {
       const recent = await page.getByTestId("dashboard-recent").boundingBox(), discipline = await page.getByTestId("dashboard-discipline").boundingBox(), curve = await page.getByTestId("dashboard-curve").boundingBox();
       expect(recent!.x).toBeLessThan(discipline!.x); expect(discipline!.x).toBeLessThan(curve!.x);
       expect(Math.abs(recent!.y - curve!.y)).toBeLessThan(2);
     }
+    const today = await page.getByTestId("today-panel").boundingBox();
+    if (width >= 1440) expect(today!.x).toBeGreaterThan(dashboard!.x + dashboard!.width);
+    else expect(today!.y).toBeGreaterThan(dashboard!.y + dashboard!.height - 2);
+    const recent = page.getByTestId("dashboard-recent");
+    const lastRow = await recent.locator("button").last().boundingBox();
+    const recentBox = await recent.boundingBox();
+    expect(recentBox!.y + recentBox!.height - lastRow!.y - lastRow!.height).toBeLessThan(20);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (process.env.DASHBOARD_SHOTS) {
       fs.mkdirSync(process.env.DASHBOARD_SHOTS, { recursive: true });
@@ -53,6 +71,24 @@ test("all panels follow search/account filters, units are honest, recent trade o
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).trades)).toEqual(source);
 });
 
+test("compact daily actions and Process Score help remain keyboard accessible without writing trades", async ({ page }) => {
+  await seedJournalV2(page); await page.goto("/journal?tab=dashboard");
+  const before = await page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!));
+  const help = page.locator('[data-metric="process"]').getByRole("button");
+  await help.focus(); await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Process Score", exact: true })).toContainText("исторические оценки не пересчитываются");
+  await page.keyboard.press("Escape"); await expect(help).toBeFocused();
+  const panel = page.getByTestId("today-panel");
+  await panel.getByRole("button", { name: "Сделка", exact: true }).click();
+  await expect(page.getByTestId("add-trade-drawer")).toBeVisible(); await page.keyboard.press("Escape");
+  await panel.getByRole("button", { name: ru.journal.overview.addNoTrade, exact: true }).click();
+  await expect(page.getByTestId("no-trade-modal")).toBeVisible(); await page.keyboard.press("Escape");
+  await panel.getByRole("button", { name: ru.journal.overview.addNote, exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible(); await page.keyboard.press("Escape");
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!));
+  expect(after.trades).toEqual(before.trades); expect(after.accounts).toEqual(before.accounts);
+});
+
 for (const count of [0, 1, 2]) test(`empty/single-trade and ${count} prop summaries retain account data`, async ({ page }) => {
   await seedJournalV2(page); await page.addInitScript(count => {
     if (sessionStorage.getItem("dashboard-fixture")) return; sessionStorage.setItem("dashboard-fixture", "1");
@@ -71,4 +107,29 @@ for (const count of [0, 1, 2]) test(`empty/single-trade and ${count} prop summar
     await expect(page.getByRole("dialog")).toBeVisible(); await page.keyboard.press("Escape");
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).accounts)).toEqual(before);
   }
+});
+
+for (const lang of ["ru", "en"]) for (const width of [390, 1440]) test(`Today workspace with saved plan ${lang} ${width}`, async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+  await seedJournalV2(page, lang); await page.setViewportSize({ width, height: 1000 });
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("today-fixture")) return; sessionStorage.setItem("today-fixture", "1");
+    const data = JSON.parse(localStorage.getItem("ayra_journal_v1")!);
+    data.trades[0].closedAt = "2026-11-29T09:00:00Z";
+    data.plans = [{ date: "2026-11-29", bias: [], levels: [], events: [], limits: { maxDailyLoss: { type: "r", value: 3 } }, checklist: [{ key: "bias_defined", done: true }], createdAt: "2026-11-29T08:00:00Z", updatedAt: "2026-11-29T08:00:00Z" }];
+    localStorage.setItem("ayra_journal_v1", JSON.stringify(data));
+  });
+  await page.goto("/journal");
+  const today = page.getByTestId("today-panel");
+  await expect(today).toContainText("2.00 R"); await expect(today).toContainText("3 R");
+  const actions = await today.locator("button").evaluateAll(nodes => nodes.filter(node => node.parentElement?.className.includes("quickActions")).map(node => node.getBoundingClientRect().y));
+  expect(actions).toHaveLength(3); expect(Math.max(...actions) - Math.min(...actions)).toBeLessThan(2);
+  await expect(today).toContainText("1 / 1"); await expect(today.locator("time")).toHaveAttribute("datetime", "2026-11-29");
+  // Daily workspace intentionally survives analytical search and account filtering.
+  await page.getByTestId("dashboard-toolbar").getByRole("textbox").fill("MISSING");
+  await expect(today).toContainText("2.00 R");
+  await page.getByTestId("dashboard-toolbar").getByRole("textbox").fill("");
+  await today.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (process.env.DASHBOARD_SHOTS) await page.screenshot({ path: `${process.env.DASHBOARD_SHOTS}/${lang}-${width}-today.png` });
 });

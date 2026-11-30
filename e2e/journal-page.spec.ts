@@ -76,9 +76,10 @@ test.describe("Journal page", () => {
 
     await expect(page.getByTestId("journal-kpis")).toHaveCount(0);
 
-    const today = page.getByTestId("dashboard-discipline");
+    const today = page.getByTestId("today-panel");
     await expect(today).toContainText("Сегодня · все счета");
     await expect(today).toContainText("0 / 1");
+    await expect(today.getByText("Лимит риска дня по плану", { exact: true }).locator("..")).toContainText("3 R");
     await today.getByRole("link", { name: "Открыть план дня →" }).click();
     await expect(page.locator("#plan-limits").getByRole("spinbutton", { name: "Макс. убыток за день" })).toHaveValue("3");
     const check = page.locator("#plan-checklist").getByRole("checkbox", { name: "Определил направление рынка" });
@@ -86,7 +87,7 @@ test.describe("Journal page", () => {
     await expect(page.getByTestId("plan-save-status")).toContainText("Сохранено");
     await page.reload();
     await expect(check).toBeChecked();
-    await page.goto("/journal"); await expect(page.getByTestId("dashboard-discipline")).toContainText("1 / 1");
+    await page.goto("/journal"); await expect(page.getByTestId("today-panel")).toContainText("1 / 1");
   });
 
   test("table: grouped by day, filter chips, sorting, real day view, quick view drawer", async ({ page }) => {
@@ -132,7 +133,7 @@ test.describe("Journal page", () => {
     await expect(page.getByRole("dialog", { name: "Profit Factor" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.locator("text=Накопленный P&L")).toBeVisible();
+    await expect(page.locator("text=Накопленный результат")).toBeVisible();
     await expect(page.locator("text=Итог месяца")).toBeVisible();
     await page.getByText("Дополнительный анализ", { exact: true }).click();
     await expect(page.getByTestId("slice-mistake")).toContainText("FOMO");

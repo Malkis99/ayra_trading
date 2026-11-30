@@ -11,7 +11,7 @@ import {
 } from "@/lib/journal/stats";
 import { EquityCurve } from "./EquityCurve";
 import { DashboardCalendar } from "./DashboardCalendar";
-import { DashboardDiscipline, DashboardDistribution, DashboardTradeList } from "./DashboardPanels";
+import { DashboardDiscipline, DashboardDistribution, DashboardTradeList, DashboardToday } from "./DashboardPanels";
 import styles from "./Dashboard.module.css";
 import { dashboardTrades, dashboardResult, completeResult, executionEvidence, tradeInstant } from "@/lib/journal/dashboard";
 import { useJournal } from "@/lib/journal/context";
@@ -24,6 +24,7 @@ import { calculatePropMetrics } from "@/lib/journal/prop";
 import { formatString } from "@/lib/i18n";
 import { Button, FilterChip, Input, Modal } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { DashboardKpiScale } from "./DashboardKpiScale";
 
 interface DashboardTabProps {
   trades: Trade[];
@@ -34,6 +35,9 @@ interface DashboardTabProps {
   onGoToTrades: () => void;
   onOpenTrade: (trade: Trade) => void;
   onOpenPropRules: (account: Account) => void;
+  onAddTrade: () => void;
+  onAddNoTrade: () => void;
+  onAddNote: () => void;
   onAddTradeForDate?: (dateStr: string) => void;
   isDemoMode: boolean;
   onEnableDemoMode: () => void;
@@ -42,7 +46,7 @@ interface DashboardTabProps {
   lang: string;
 }
 
-type MetricKey = "result" | "winrate" | "profitFactor" | "expectancyR" | "avgWinLoss" | "trades" | "drawdown";
+type MetricKey = "result" | "winrate" | "profitFactor" | "avgWinLoss" | "process";
 
 /** Section title used across the analytics tab. */
 function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
@@ -67,6 +71,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onGoToTrades,
   onOpenTrade,
   onOpenPropRules,
+  onAddTrade,
+  onAddNoTrade,
+  onAddNote,
   onUnitChange,
   onAddTradeForDate,
   isDemoMode,
@@ -136,28 +143,21 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const lowData = analytics.hasLowData ? formatString(dict.journal.dashboard.kpi.lowDataTag, { count: analytics.totalTrades }) : null;
   const resultValue = dashboardResult(filteredTrades, accounts, unit);
   const toneOf = (v: number | null | undefined) => (v == null || v === 0 ? "text-tx" : v > 0 ? "text-long" : "text-short");
-  const shots = filteredTrades.filter((t) => t.attachmentIds && t.attachmentIds.length > 0).length;
 
   const metrics: Array<{ key: string; help?: MetricKey; label: string; value: React.ReactNode; tone?: string; sub?: React.ReactNode }> = [
-    { key: "result", help: "result", label: dict.journal.dashboard.kpi.result, value: formatValue(resultValue ?? null), tone: toneOf(resultValue), sub: unit === "percent" ? (completeResult(filteredTrades, accounts, unit) ? t.percentBasis : t.percentUnavailable) : lowData },
-    {
+{ key: "result", help: "result", label: dict.journal.dashboard.kpi.result, value: formatValue(resultValue ?? null), tone: toneOf(resultValue), sub: unit === "percent" ? (completeResult(filteredTrades, accounts, unit) ? t.percentShort : t.basisMissing) : lowData },
+{
       key: "winrate",
       help: "winrate",
       label: dict.journal.dashboard.kpi.winrate,
       value: analytics.totalTrades ? `${(analytics.winRate * 100).toFixed(1)}%` : "—",
-      sub:
-        analytics.totalTrades > 0 ? (
-          <span className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-s2" aria-hidden="true">
-            <span className="bg-long" style={{ width: `${(analytics.winsCount / analytics.totalTrades) * 100}%` }} />
-            <span className="bg-mu/50" style={{ width: `${(analytics.breakevenCount / analytics.totalTrades) * 100}%` }} />
-            <span className="bg-short" style={{ width: `${(analytics.lossesCount / analytics.totalTrades) * 100}%` }} />
-          </span>
-        ) : null,
+      sub: analytics.totalTrades ? formatString(a.tradesCount, { count: analytics.totalTrades }) : null,
     },
-    {
+{
       key: "profitFactor",
       help: "profitFactor",
       label: dict.journal.dashboard.kpi.profitFactor,
+      sub: t.pfContext,
       value:
         (unit === "money" || unit === "percent") && completeResult(filteredTrades, accounts, "money") && analytics.profitFactorMoney !== null
           ? analytics.profitFactorMoney.toFixed(2)
@@ -165,15 +165,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           ? analytics.profitFactorR.toFixed(2)
           : "—",
     },
-    {
-      key: "expectancyR",
-      help: "expectancyR",
-      label: dict.journal.dashboard.kpi.expectancyR,
-      value: analytics.expectancyR !== null ? formatValue(analytics.expectancyR, "R") : "—",
-      tone: toneOf(analytics.expectancyR),
-      sub: formatString(a.rKnown, { known: analytics.knownRCount, total: analytics.totalTrades }),
-    },
-    {
+{
       key: "avgWinLoss",
       help: "avgWinLoss",
       label: dict.journal.dashboard.kpi.avgWinLoss,
@@ -184,45 +176,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <span className="text-short">{analytics.avgLossR !== null ? `${analytics.avgLossR.toFixed(2)}R` : "—"}</span>
         </span>
       ),
-      sub: `${a.payoff}: ${analytics.payoff !== null ? analytics.payoff.toFixed(2) : "—"}`,
+      sub: formatString(t.payoffShort, { value: analytics.payoff !== null ? analytics.payoff.toFixed(2) : "—" }),
     },
-    {
-      key: "trades",
-      help: "trades",
-      label: dict.journal.dashboard.kpi.trades,
-      value: analytics.totalTrades,
-      sub: formatString(a.tradesPerDay, { value: analytics.tradesPerDay.toFixed(1) }),
-    },
-    {
-      key: "drawdown",
-      help: "drawdown",
-      label: dict.journal.dashboard.kpi.drawdown,
-      value:
-        unit === "money" && completeResult(filteredTrades, accounts, "money") && analytics.maxDrawdownMoney !== null
-          ? `-${analytics.maxDrawdownMoney.toFixed(0)} ${currencySymbol}`
-          : unit === "R" && completeResult(filteredTrades, accounts, "R") ? `-${analytics.maxDrawdownR.toFixed(2)} R` : "—",
-      tone: analytics.maxDrawdownR > 0 ? "text-short" : "text-tx",
-      sub: a.peakToTrough,
-    },
-    {
+{
       key: "process",
+      help: "process",
       label: dict.journal.processScoreLabel,
       value: processMetrics.avgScore !== null ? `${processMetrics.avgScore}/100` : "—",
       tone: "text-vi",
-    },
-    {
-      key: "rules",
-      label: `${dict.journal.ruleChecklistTitle}, %`,
-      value: processMetrics.compliancePercent !== null ? `${processMetrics.compliancePercent}%` : "—",
-      sub: t.selfReport,
-    },
-    {
-      key: "screenshots",
-      label: dict.journal.attachments.statsCard,
-      value: !filteredTrades.length ? "—" : filteredTrades.length < 20 ? `${shots} / ${filteredTrades.length}` : `${Math.round((shots / Math.max(1, filteredTrades.length)) * 100)}%`,
-      sub: filteredTrades.length < 20 ? formatString(dict.journal.dashboard.kpi.lowDataTag, { count: filteredTrades.length }) : `${shots} / ${filteredTrades.length}`,
-    },
-  ];
+    }
+];
 
   const sliceLabel = (type: "session" | "strategy" | "mistake", key: string) => {
     if (type === "strategy") {
@@ -270,6 +233,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   return (
     <div className={styles.root} data-testid="dashboard-2" aria-busy={!ready}>
+      <div className={styles.main} data-testid="dashboard-main">
       {isDemoMode && (
         <div className="flex flex-col items-start justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
@@ -287,7 +251,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
       {/* Filters */}
       <div data-testid="dashboard-toolbar">
-        <div className={styles.toolbar}><h2>{dict.journal.dashboard.title}</h2>
+        <div className={styles.toolbar}><h2>{dict.journal.dashboard.title}</h2><details className={styles.scopeInfo}><summary aria-label={t.summaryInfo} title={t.summaryInfo}>ⓘ</summary><p>{t.scope}</p></details>
           <FilterChip
             name={dict.journal.overview.filters.account}
             value={filterAccount === "all" ? null : filterAccount}
@@ -356,17 +320,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                     </button>
                   )}
                 </dt>
-                <dd className={cn("mt-0.5 text-lg font-semibold tabular-nums", m.tone ?? "text-tx")}>{ready ? m.value : "—"}</dd>
-                {ready && m.sub && <dd className="text-xs text-mu">{m.sub}</dd>}
+                <dd className={styles.metricBody}><div data-testid={`dashboard-value-${m.key}`} className={cn(styles.metricValue, "tabular-nums", m.tone ?? "text-tx")}>{ready ? m.value : "—"}</div>
+                <div className={styles.metricScale}><DashboardKpiScale metric={m.key} analytics={analytics} points={equityPoints} unit={unit} score={processMetrics.avgScore} factorAvailable={completeResult(filteredTrades, accounts, unit === "R" ? "R" : "money")} ready={ready} dict={dict}/></div></dd>
+                <dd className={styles.metricContext}>{ready && (m.key === "process" ? formatString(t.processContext, { count: processMetrics.rated }) : m.sub)}</dd>
               </div>
             ))}
           </dl>
         </section>
-      <p className={styles.note}>{t.scope}</p>
+
       <div className={styles.work} data-testid="dashboard-work-row">
         <section className={styles.panel} data-testid="dashboard-recent"><div className="flex items-center justify-between"><h3>{t.recent}</h3><button className={styles.link} onClick={onGoToTrades}>{t.allTrades} →</button></div>{recent.length ? <DashboardTradeList trades={recent} accounts={accounts} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade}/> : <p className={styles.note}>{t.empty}</p>}</section>
-        <DashboardDiscipline evidence={processMetrics} plan={todayPlan} todayTrades={isDemoMode ? [] : todayTrades} accounts={accounts} unit={unit} dict={dict} lang={lang}/>
-        <section className={styles.curve} data-testid="dashboard-curve"><EquityCurve points={equityPoints} unit={unit} currencySymbol={currencySymbol} dict={dict} compact/><p className={styles.note}>{t.curveNote}</p><div className={styles.panel}><DashboardDistribution stats={analytics} dict={dict}/></div></section>
+        <DashboardDiscipline evidence={processMetrics} plan={todayPlan} dict={dict}/>
+        <section className={styles.curve} data-testid="dashboard-curve"><EquityCurve points={equityPoints} unit={unit} currencySymbol={currencySymbol} dict={dict} compact/><DashboardDistribution stats={analytics} dict={dict}/></section>
       </div>
       <DashboardCalendar trades={filteredTrades} accounts={accounts} unit={unit} onUnitChange={onUnitChange} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade} onAdd={onAddTradeForDate}/>
       {hasData && (
@@ -380,14 +345,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </section><ProcessMatrix trades={filteredTrades} dict={dict} /></details>
       )}
 
+      </div>
+      <DashboardToday plan={todayPlan} todayTrades={isDemoMode ? [] : todayTrades} accounts={accounts} unit={unit} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade} onAddTrade={onAddTrade} onAddNoTrade={onAddNoTrade} onAddNote={onAddNote}/>
       <Modal
         isOpen={activeTooltip !== null}
         onClose={() => setActiveTooltip(null)}
-        title={activeTooltip ? dict.journal.dashboard.kpi[activeTooltip] : ""}
+        title={activeTooltip === "process" ? dict.journal.processScoreLabel : activeTooltip ? dict.journal.dashboard.kpi[activeTooltip] : ""}
         closeLabel={a.helpClose}
         size="sm"
       >
-        <p className="text-sm leading-relaxed text-mu">{activeTooltip ? dict.journal.dashboard.kpi.tooltips[activeTooltip] : ""}</p>
+        <p className="text-sm leading-relaxed text-mu">{activeTooltip === "process" ? t.processHelp : activeTooltip ? dict.journal.dashboard.kpi.tooltips[activeTooltip] : ""}</p>{activeTooltip === "result" && unit === "percent" && <p className="mt-2 text-sm text-mu">{t.percentBasis}</p>}
       </Modal>
     </div>
   );

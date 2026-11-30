@@ -14,5 +14,5 @@ export async function expectJournalResult(page: Page, expected: string | RegExp)
   const dashboard = page.getByRole("tabpanel", { name: "Дешборд", exact: true });
   await dashboard.getByRole("button", { name: /^Период:/ }).click();
   await page.getByRole("listbox").getByRole("option", { name: "Всё время", exact: true }).click();
-  await expect(dashboard.locator('[data-metric="result"] dd.tabular-nums')).toHaveText(expected);
+  await expect(dashboard.getByTestId("dashboard-value-result")).toHaveText(expected);
 }
