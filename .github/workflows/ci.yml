@@ -95,9 +95,18 @@ jobs:
       - run: npm ci
       - run: node scripts/test-risk-postgres.mjs
 
-  # Browser tests (slower): mock auth suite and the sign-in suite against a fake Supabase server.
-  # No secrets are needed: both use local stand-ins.
-  e2e:
+  # Independent local stand-ins: each complete suite keeps its own 45-minute budget.
+  # Failure in one suite must not cancel coverage of the other.
+  e2e-suites:
+    name: e2e (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: mock-auth
+            command: npx playwright test
+          - suite: fake-supabase
+            command: npx playwright test -c playwright.supabase.config.ts
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Playwright's own image: Chromium and WebKit (iPhone browsers are WebKit) with their system packages already
@@ -110,14 +119,24 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20, cache: npm }
       - run: npm ci
-      - name: e2e (mock auth)
-        run: npx playwright test
-      - name: e2e (fake Supabase)
-        run: npx playwright test -c playwright.supabase.config.ts
+      - name: Run complete suite
+        run: ${{ matrix.command }}
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.suite }}
           path: test-results/
           retention-days: 7
+
+  # Preserve the existing required status. Failed, cancelled or skipped suites
+  # must never produce a green gate; all matrix runs must succeed.
+  e2e:
+    needs: e2e-suites
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both complete E2E suites
+        env:
+          E2E_RESULT: ${{ needs['e2e-suites'].result }}
+        run: test "$E2E_RESULT" = success
