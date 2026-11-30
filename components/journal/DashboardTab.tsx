@@ -19,7 +19,7 @@ import { useGame } from "@/lib/game-context";
 import { dayKeyInZone } from "@/lib/day-key";
 import type { Dictionary } from "@/lib/i18n/types";
 import { ProcessMatrix } from "./ProcessMatrix";
-import { HelpCircle, Sparkles, AlertCircle, Shield, Search } from "lucide-react";
+import { HelpCircle, Sparkles, Shield, Search, Loader2 } from "lucide-react";
 import { calculatePropMetrics } from "@/lib/journal/prop";
 import { formatString } from "@/lib/i18n";
 import { Button, FilterChip, Input, Modal } from "@/components/ui";
@@ -101,11 +101,10 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
   const timezone = gameState.profile?.timezone || "UTC";
   const [filterAccount, setFilterAccount] = useState<string>("all");
   const [filterPeriod, setFilterPeriod] = useState<string>("30d"); // 'currentMonth' | '7d' | '30d' | '90d' | 'all'
-  const [filterVerification, setFilterVerification] = useState<string>("all"); // 'all' | 'verified'
   const [filterInstrument, setFilterInstrument] = useState<string>("");
   const [activeTooltip, setActiveTooltip] = useState<MetricKey | null>(null);
 
-  const filteredTrades = useMemo(() => dashboardTrades(trades, { account: filterAccount, period: filterPeriod, verified: filterVerification === "verified", instrument: filterInstrument }, new Date(), timezone), [trades, filterAccount, filterPeriod, filterVerification, filterInstrument, timezone]);
+  const filteredTrades = useMemo(() => dashboardTrades(trades, { account: filterAccount, period: filterPeriod, verified: false, instrument: filterInstrument }, new Date(), timezone), [trades, filterAccount, filterPeriod, filterInstrument, timezone]);
   const today = dayKeyInZone(new Date(), timezone);
 
   const todayPlan = isDemoMode ? undefined : plans.find(plan => plan.date === today);
@@ -159,19 +158,18 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
     }
   };
 
-  const hasData = filteredTrades.length > 0;
   const lowData = analytics.hasLowData ? formatString(dict.journal.dashboard.kpi.lowDataTag, { count: analytics.totalTrades }) : null;
   const resultValue = dashboardResult(filteredTrades, accounts, unit);
   const toneOf = (v: number | null | undefined) => (v == null || v === 0 ? "text-tx" : v > 0 ? "text-long" : "text-short");
 
   const metrics: Array<{ key: string; help?: MetricKey; label: string; value: React.ReactNode; tone?: string; sub?: React.ReactNode }> = [
-{ key: "result", help: "result", label: dict.journal.dashboard.kpi.result, value: formatValue(resultValue ?? null), tone: toneOf(resultValue), sub: unit === "percent" ? (completeResult(filteredTrades, accounts, unit) ? t.percentShort : t.basisMissing) : lowData },
+{ key: "result", help: "result", label: dict.journal.dashboard.kpi.result, value: formatValue(resultValue ?? null), tone: toneOf(resultValue), sub: unit === "percent" ? (completeResult(filteredTrades, accounts, unit) ? t.percentShort : t.basisMissing) : unit === "money" && analytics.isMultiCurrency ? t.mixedCurrencies : undefined },
 {
       key: "winrate",
       help: "winrate",
       label: dict.journal.dashboard.kpi.winrate,
       value: analytics.totalTrades ? `${(analytics.winRate * 100).toFixed(1)}%` : "—",
-      sub: analytics.totalTrades ? formatString(a.tradesCount, { count: analytics.totalTrades }) : null,
+      sub: analytics.totalTrades ? formatString(a.tradesCount, { count: analytics.totalTrades }) : t.noClosedTrades,
     },
 {
       key: "profitFactor",
@@ -191,9 +189,9 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
       label: dict.journal.dashboard.kpi.avgWinLoss,
       value: (
         <span className="text-base">
-          <span className="text-long">{analytics.avgWinR !== null ? `+${analytics.avgWinR.toFixed(2)}R` : "—"}</span>
+          <span className={analytics.avgWinR === null ? "text-mu" : "text-long"}>{analytics.avgWinR !== null ? `+${analytics.avgWinR.toFixed(2)}R` : "—"}</span>
           <span className="mx-1 text-mu">/</span>
-          <span className="text-short">{analytics.avgLossR !== null ? `${analytics.avgLossR.toFixed(2)}R` : "—"}</span>
+          <span className={analytics.avgLossR === null ? "text-mu" : "text-short"}>{analytics.avgLossR !== null ? `${analytics.avgLossR.toFixed(2)}R` : "—"}</span>
         </span>
       ),
       sub: formatString(t.payoffShort, { value: analytics.payoff !== null ? analytics.payoff.toFixed(2) : "—" }),
@@ -252,7 +250,7 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
   };
 
   return (
-    <div className={styles.root} data-testid="dashboard-2" aria-busy={!ready}>
+    <div className={styles.root} data-testid="dashboard-2" aria-busy={!ready || !cloudSettled}>
       <div className={styles.main} data-testid="dashboard-main">
       {isDemoMode && (
         <div className="flex flex-col items-start justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 sm:flex-row sm:items-center">
@@ -271,7 +269,7 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
 
       {/* Filters */}
       <div data-testid="dashboard-toolbar">
-        <div className={styles.toolbar}><h2>{dict.journal.dashboard.title}</h2><details className={styles.scopeInfo}><summary aria-label={t.summaryInfo} title={t.summaryInfo}>ⓘ</summary><p>{t.scope}</p></details>
+        <div className={styles.toolbar}><h2 className="flex items-center gap-2">{dict.journal.dashboard.title}{(!ready || !cloudSettled) && <span role="status" aria-label={t.loading}><Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true"/></span>}</h2><details className={styles.scopeInfo}><summary aria-label={t.summaryInfo} title={t.summaryInfo}>ⓘ</summary><p>{t.scope}</p></details>
           <FilterChip
             name={dict.journal.overview.filters.account}
             value={filterAccount === "all" ? null : filterAccount}
@@ -292,13 +290,6 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
               { value: "all", label: dict.journal.dashboard.filters.periodAll },
             ]}
           />
-          <FilterChip
-            name={a.verification}
-            value={filterVerification === "all" ? null : filterVerification}
-            onChange={(v) => setFilterVerification(v ?? "all")}
-            clearLabel={dict.journal.overview.filters.clearFilter}
-            options={[{ value: "verified", label: dict.journal.dashboard.filters.verificationVerified }]}
-          />
           <Input
             aria-label={dict.journal.tradesTab.searchPlaceholder}
             value={filterInstrument}
@@ -309,19 +300,12 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
             containerClassName="min-w-0 w-full sm:w-52"
           />
         </div>
-        {analytics.isMultiCurrency && filterAccount === "all" && unit === "money" && (
-          <p className="flex items-center gap-1.5 text-xs text-amber-200">
-            <AlertCircle size={14} className="flex-none" aria-hidden="true" />
-            <span>{dict.journal.dashboard.multiCurrencyWarning}</span>
-          </p>
-        )}
+
       </div>
 
       {propSummaries.filter(({ account }) => filterAccount === "all" || account.id === filterAccount).map(({ account, prop }) => {
         return <div key={account.id} className={styles.prop} data-testid="dashboard-prop"><Shield size={14} className="text-vi"/><strong>{account.name}</strong><span>{account.propRules?.phaseLabel || dict.journal.accountsTab.typeProp}</span><span>{dict.journal.propRules.metrics.dailyLoss}: {prop?.dailyLoss ? prop.dailyLoss.usedPct.toFixed(1)+"%" : "—"}</span><span>{dict.journal.propRules.metrics.totalDrawdown}: {prop?.totalDrawdown ? prop.totalDrawdown.usedPct.toFixed(1)+"%" : "—"}</span><button onClick={() => onOpenPropRules(account)} className={styles.link}>{dict.journal.propRules.homeBlock.viewDetails} →</button><span className={styles.note}>{t.propScope}</span></div>;
       })}
-      {(!ready || !cloudSettled) && <p role="status" className={styles.note}>{t.loading}</p>}
-      {ready && cloudSettled && filteredTrades.length === 0 && !isDemoMode && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-mu"><span>{t.empty}</span><Button variant="secondary" onClick={onEnableDemoMode}>{dict.journal.dashboard.demoMode.showExampleBtn}</Button></div>}
 
       <section aria-label={dict.journal.dashboard.title}>
           <dl className={styles.kpis}>
@@ -342,19 +326,18 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
                 </dt>
                 <dd className={styles.metricBody}><div data-testid={`dashboard-value-${m.key}`} className={cn(styles.metricValue, "tabular-nums", m.tone ?? "text-tx")}>{ready ? m.value : "—"}</div>
                 <div className={styles.metricScale}><DashboardKpiScale metric={m.key} analytics={analytics} points={equityPoints} unit={unit} score={processMetrics.avgScore} factorAvailable={completeResult(filteredTrades, accounts, unit === "R" ? "R" : "money")} ready={ready} dict={dict}/></div></dd>
-                <dd className={styles.metricContext}>{ready && (m.key === "process" ? formatString(t.processContext, { count: processMetrics.rated }) : m.sub)}</dd>
+                <dd className={styles.metricContext}>{ready && (m.key === "process" ? processMetrics.avgScore === null ? t.noScore : formatString(t.processContext, { count: processMetrics.rated }) : m.sub)}</dd>
               </div>
             ))}
           </dl>
         </section>
 
       <div className={styles.work} data-testid="dashboard-work-row">
-        <section className={styles.panel} data-testid="dashboard-recent"><div className="flex items-center justify-between"><h3>{t.recent}</h3><button className={styles.link} onClick={onGoToTrades}>{t.allTrades} →</button></div>{recent.length ? <DashboardTradeList trades={recent} accounts={accounts} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade}/> : <p className={styles.note}>{t.empty}</p>}</section>
+        <section className={`${styles.panel} ${styles.recent}`} data-testid="dashboard-recent"><div className="flex items-center justify-between"><h3>{t.recent}</h3><button className={styles.link} onClick={onGoToTrades}>{t.allTrades} →</button></div><div className={styles.recentBody}>{recent.length ? <DashboardTradeList trades={recent} accounts={accounts} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade}/> : <div className={styles.emptyRecent}><span className={styles.emptyIcon} aria-hidden="true">≡</span><p>{t.empty}</p><Button variant="secondary" size="sm" onClick={onEnableDemoMode}>{dict.journal.dashboard.demoMode.showExampleBtn}</Button></div>}</div></section>
         <DashboardDiscipline evidence={processMetrics} plan={todayPlan} total={filteredTrades.length} dict={dict}/>
         <section className={styles.curve} data-testid="dashboard-curve"><EquityCurve points={equityPoints} unit={unit} currencySymbol={currencySymbol} dict={dict} compact/><DashboardDistribution stats={analytics} dict={dict}/></section>
       </div>
       <DashboardCalendar trades={filteredTrades} accounts={accounts} unit={unit} onUnitChange={onUnitChange} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade} onAdd={onAddTradeForDate}/>
-      {hasData && (
         <details className={styles.panel}><summary className="cursor-pointer text-sm">{t.additional}</summary><section className="mt-3">
           <SectionTitle>{a.breakdownTitle}</SectionTitle>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
@@ -363,7 +346,6 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
             <SliceCard title={a.byMistake} type="mistake" rows={slices.mistake} />
           </div>
         </section><ProcessMatrix trades={filteredTrades} dict={dict} /></details>
-      )}
 
       </div>
       <TodayPanel trades={isDemoMode ? [] : trades.filter(trade => !trade.deletedAt && Number.isFinite(Date.parse(trade.openedAt)) && Date.parse(trade.openedAt) <= Date.now())} plan={todayPlan ?? null} onSavePlan={saveTodayPlan} tz={timezone} dict={dict} lang={lang} formatTradeValue={formatTradeValue} onAddTrade={onAddTrade} onAddNoTrade={onAddNoTrade} onAddNote={onAddNote} onOpenPlan={onOpenPlan} onOpenTrade={onOpenTrade} readOnly={isDemoMode || !ready || !cloudSettled}/>
@@ -374,6 +356,8 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
         closeLabel={a.helpClose}
         size="sm"
       >
+        {activeTooltip === "result" && unit === "money" && analytics.isMultiCurrency && <p className="mb-2 text-xs text-mu">{dict.journal.dashboard.multiCurrencyWarning}</p>}
+        {activeTooltip === "result" && lowData && <p className="mb-2 text-xs text-mu">{lowData}</p>}
         <p className="text-sm leading-relaxed text-mu">{activeTooltip === "process" ? t.processHelp : activeTooltip ? dict.journal.dashboard.kpi.tooltips[activeTooltip] : ""}</p>{activeTooltip === "result" && unit === "percent" && <p className="mt-2 text-sm text-mu">{t.percentBasis}</p>}
       </Modal>
     </div>

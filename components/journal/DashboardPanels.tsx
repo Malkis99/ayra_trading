@@ -20,18 +20,18 @@ export function DashboardDiscipline({ evidence, plan, total, dict }: { total: nu
   const t = dict.journal.dashboard2;
   return <section className={styles.panel} data-testid="dashboard-discipline">
     <h3>{t.discipline}</h3>
-    <div className={styles.evidenceCount} title={t.processHelp}><strong>{evidence.rated} / {total}</strong><span>{t.rated}</span></div>
-    {total > 0 && <div className={styles.evidenceTrack} role="meter" aria-label={t.rated} aria-valuemin={0} aria-valuemax={total} aria-valuenow={evidence.rated}><span style={{ width: evidence.rated / total * 100 + "%" }}/></div>}
-    <dl className={styles.facts}><div title={t.checksHelp}><dt>{t.assessed}</dt><dd>{evidence.assessed ? evidence.passed + " / " + evidence.assessed : "—"}</dd></div></dl>
+    <div className={styles.evidenceCount} title={t.processHelp}><strong>{total ? `${evidence.rated} / ${total}` : "—"}</strong><span>{t.ratedShort}</span></div>
+    <div className={styles.evidenceTrack} role={total > 0 ? "meter" : undefined} aria-label={total > 0 ? t.rated : undefined} aria-valuemin={total > 0 ? 0 : undefined} aria-valuemax={total || undefined} aria-valuenow={total > 0 ? evidence.rated : undefined}>{total > 0 && <span style={{ width: evidence.rated / total * 100 + "%" }}/>}</div>
+    <dl className={styles.facts}><div title={t.checksHelp}><dt>{t.assessedShort}</dt><dd>{evidence.assessed ? evidence.passed + " / " + evidence.assessed : "—"}</dd></div></dl>
     {evidence.compliancePercent !== null && <div className={styles.evidenceTrack} role="meter" aria-label={t.assessed} aria-valuemin={0} aria-valuemax={100} aria-valuenow={evidence.compliancePercent}><span style={{ width: evidence.compliancePercent + "%" }}/></div>}
-    <p className={styles.note}>{t.selfReport}</p>
+
     <div className={styles.todayHeading}>{t.today}</div>
-    <dl className={styles.facts}><div><dt>{t.checklist}</dt><dd>{plan?.checklist.length ? plan.checklist.filter(item => item.done).length + " / " + plan.checklist.length : "—"}</dd></div><div><dt>{t.review}</dt><dd>{plan?.review?.completedAt ? t.reviewDone : t.reviewPending}</dd></div></dl>
+    <dl className={styles.facts}><div><dt>{t.checklist}</dt><dd>{plan?.checklist.length ? plan.checklist.filter(item => item.done).length + " / " + plan.checklist.length : "—"}</dd></div><div><dt>{t.review}</dt><dd>{plan?.review?.completedAt ? t.reviewDone : plan ? t.reviewPending : "—"}</dd></div></dl>
     <a className={styles.link} href="/journal?tab=plan">{t.quickReview} →</a>
   </section>;
 }
 
 export function DashboardDistribution({ stats, dict }: { stats: JournalAnalytics; dict: Dictionary }) {
   const t = dict.journal.dashboard2;
-  return <div data-testid="dashboard-distribution"><h3>{t.distribution}</h3>{!stats.totalTrades ? <p className={styles.note}>{t.noTrades}</p> : <><div className={styles.distribution} aria-hidden="true"><span className="bg-long" style={{ width: `${stats.winRate * 100}%` }}/><span className="bg-short" style={{ width: `${stats.lossesCount / stats.totalTrades * 100}%` }}/><span className="bg-mu" style={{ width: `${stats.breakevenCount / stats.totalTrades * 100}%` }}/></div><dl className={styles.distributionLegend}>{[[t.wins, stats.winsCount], [t.losses, stats.lossesCount], [t.breakeven, stats.breakevenCount]].map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count} · {(Number(count) / stats.totalTrades * 100).toFixed(1)}%</dd></div>)}</dl></>}</div>;
+  return <div data-testid="dashboard-distribution"><h3>{t.distribution}</h3><div className={styles.distribution} aria-hidden="true">{stats.totalTrades > 0 && <><span className="bg-long" style={{ width: `${stats.winRate * 100}%` }}/><span className="bg-short" style={{ width: `${stats.lossesCount / stats.totalTrades * 100}%` }}/><span className="bg-mu" style={{ width: `${stats.breakevenCount / stats.totalTrades * 100}%` }}/></>}</div><dl className={styles.distributionLegend}>{[[t.wins, stats.winsCount], [t.losses, stats.lossesCount], [t.breakeven, stats.breakevenCount]].map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{stats.totalTrades ? `${count} · ${(Number(count) / stats.totalTrades * 100).toFixed(1)}%` : "—"}</dd></div>)}</dl></div>;
 }

@@ -55,10 +55,6 @@ for (const lang of ["ru", "en"]) for (const width of [360, 390, 768, 1024, 1280,
     const today = await page.getByTestId("today-panel").boundingBox();
     if (width >= 1440) expect(today!.x).toBeGreaterThan(dashboard!.x + dashboard!.width);
     else expect(today!.y).toBeGreaterThan(dashboard!.y + dashboard!.height - 2);
-    const recent = page.getByTestId("dashboard-recent");
-    const lastRow = await recent.locator("button").last().boundingBox();
-    const recentBox = await recent.boundingBox();
-    expect(recentBox!.y + recentBox!.height - lastRow!.y - lastRow!.height).toBeLessThan(20);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (process.env.DASHBOARD_GEOMETRY) {
       const boxes = await page.evaluate(() => {

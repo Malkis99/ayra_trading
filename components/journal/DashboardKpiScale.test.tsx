@@ -39,3 +39,15 @@ it("renders the circular win rate from the existing aggregate, including real ze
   rerender(<DashboardKpiScale {...props} analytics={{ ...analytics, totalTrades: 0 }}/>);
   expect(screen.queryByRole("meter")).toBeNull();
 });
+it("keeps neutral gauge/scale frames without inventing measurements when empty or loading", () => {
+  const props = { analytics: calculateJournalAnalytics([], []), points: [], unit: "R" as const, score: null, factorAvailable: false, ready: true, dict: ru };
+  for (const metric of ["result", "winrate", "profitFactor", "avgWinLoss", "process"]) {
+    const view = render(<DashboardKpiScale {...props} metric={metric}/>);
+    expect(screen.queryByRole("meter")).toBeNull();
+    expect(view.container.querySelector("polyline")).toBeNull();
+    expect(view.container.querySelector('[aria-hidden="true"]')).toBeTruthy();
+    view.rerender(<DashboardKpiScale {...props} metric={metric} ready={false}/>);
+    expect(screen.queryByRole("meter")).toBeNull();
+    view.unmount();
+  }
+});

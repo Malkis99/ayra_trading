@@ -34,12 +34,11 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   if (!points || points.length === 0) {
-    return (
-      <div className={compact ? "space-y-2" : "rounded-xl border border-line bg-s1 p-4 text-center space-y-2"}>
-        {compact && <h4 className="text-xs font-semibold">{dict.journal.dashboard2.cumulative}</h4>}
-        <p className="text-xs text-mu">{compact ? dict.journal.dashboard2.unavailable : dict.journal.dashboard.equityCurve.emptyState}</p>
-      </div>
-    );
+    return compact ? <div className="space-y-2 relative">
+      <div className="flex justify-between items-center"><h4 className="text-xs font-semibold">{dict.journal.dashboard2.cumulative}</h4><span className="text-[11px] text-mu tabular-nums">— {dict.journal.tradesWord}</span></div>
+      <p className="text-[10px] text-mu">{dict.journal.dashboard2.curveNote}</p>
+      <div data-testid="dashboard-plot" className="flex h-[112px] items-center justify-center text-center"><p className="max-w-[24ch] text-xs text-mu">{dict.journal.dashboard2.unavailable}</p></div>
+    </div> : <div className="rounded-xl border border-line bg-s1 p-4 text-center space-y-2"><p className="text-xs text-mu">{dict.journal.dashboard.equityCurve.emptyState}</p></div>;
   }
 
   // Extract numeric Y values based on unit
@@ -133,14 +132,14 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
           />
 
           {/* Fill Gradient */}
-          <path d={fillD} fill="url(#equityGradient)" />
+          {!compact && <path d={fillD} fill="url(#equityGradient)" />}
 
           {/* SVG Line */}
           <path
             d={pathD}
             fill="none"
             stroke={compact ? "#a38ad1" : "#a855f7"}
-            strokeWidth={compact ? "1.5" : "2.5"}
+            strokeWidth={compact ? "1.25" : "2.5"}
             strokeLinecap="round"
             strokeLinejoin="round"
           />

@@ -18,7 +18,7 @@
 }
 .panel h3, .curve h3 { font-size: 12px; font-weight: 600; margin-bottom: 10px; }
 /* The plot has a bounded viewport; increasing column width cannot increase the row height. */
-.work { display: grid; gap: var(--dashboard-gap); grid-template-columns: minmax(0,1fr); align-items: start; }
+.work { display: grid; gap: var(--dashboard-gap); grid-template-columns: minmax(0,1fr); align-items: stretch; }
 .curve { display: grid; gap: 10px; }
 .curve > [data-testid=dashboard-distribution] { border-top: 1px solid rgb(var(--c-line)); padding-top: 8px; }
 .curve :global(svg text) { font-size: 11px; }
@@ -61,7 +61,7 @@
 .metric[data-metric=winrate] .metricValue, .metric[data-metric=process] .metricValue { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .metricContext { font-size: 10px; line-height: 14px; color: rgb(var(--c-mu)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scaleEmpty { font-size: 10px; color: rgb(var(--c-mu)); }
-.spark { width: 100%; height: 24px; color: rgb(var(--c-mu)); }
+.spark { width: 100%; height: 24px; color: #a38ad1; opacity: .8; }
 .kpiTrack, .comparison { height: 6px; border-radius: 8px; background: rgb(var(--c-s2)); overflow: hidden; width: 100%; }
 .kpiTrack > span { display: block; height: 100%; border-radius: inherit; }
 .winFill { background: rgb(var(--c-long)); }
@@ -79,7 +79,7 @@
 .gaugeProcess, .gaugeWin { fill: none; stroke-width: 4; stroke-linecap: round; }
 .gaugeWin { stroke: rgb(var(--c-long)); }
 .gaugeProcess { stroke: #a38ad1; }
-.gauge text { fill: rgb(var(--c-tx)); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gauge text { fill: rgb(var(--c-tx)); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .gauge .gaugeSuffix { font-size: 10px; fill: rgb(var(--c-mu)); }
 .gauge .gaugeAxis { font-size: 9px; fill: rgb(var(--c-mu)); font-weight: 400; }
 .distribution { display: flex; height: 5px; overflow: hidden; border-radius: 8px; background: rgb(var(--c-s2)); margin: 7px 0 8px; }
@@ -108,10 +108,11 @@
 .calendarHead { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .calendarHead h3 { margin: 0; }
 .calendarGrid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 4px; }
-.day { min-width: 0; min-height: 64px; padding: 6px; border: 1px solid rgb(var(--c-line)); border-radius: 8px; text-align: left; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; gap: 4px; }
-.day span:first-child { font-size: 11px; }
-.day strong { font-size: 12px; overflow-wrap: anywhere; }
-.day small { font-size: 9px; color: rgb(var(--c-mu)); }
+.day { min-width: 0; min-height: 64px; padding: 6px; border: 1px solid rgb(var(--c-line)); border-radius: 8px; text-align: left; font-variant-numeric: tabular-nums; display: grid; grid-template-rows: 16px 18px 12px; gap: 2px; }
+.day > span:first-child { font-size: 11px; }
+.day strong { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.noDayTrades { grid-row: 2 / 4; align-self: start; }
+.day small { font-size: 9px; line-height: 12px; color: rgb(var(--c-mu)); }
 .day[data-tone=win] { background: rgba(42,160,121,.09); }
 .day[data-tone=loss] { background: rgba(200,75,94,.08); }
 .weeks { display: grid; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); gap: 8px; border-top: 1px solid rgb(var(--c-line)); margin-top: 10px; padding-top: 8px; font-size: 10px; }
@@ -133,6 +134,7 @@
 }
 @media (min-width:1440px) { .root { grid-template-columns: minmax(0,1fr) 280px; } }
 @media (max-width:767px) {
+  .dayTradeLabel { display: none; }
   .calendarHead > div:first-child { display: grid; grid-template-columns: 40px minmax(0,1fr) 40px; width: 100%; }
   .calendarHead > div:first-child h3 { grid-column: 1/-1; }
   .calendarHead > div:first-child b { text-align: center; }
@@ -147,3 +149,20 @@
   .calendarGrid { gap: 3px; }
   .toolbar h2 { width: calc(100% - 30px); }
 }
+
+/* A four-row recent-list viewport is shared by empty and populated states. */
+.recent { display: flex; flex-direction: column; }
+.recentBody { --recent-row-size: 52px; --recent-visible-rows: 4; height: calc(var(--recent-row-size) * var(--recent-visible-rows)); overflow-y: auto; scrollbar-width: thin; }
+.emptyRecent { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; font-size: 11px; color: rgb(var(--c-mu)); }
+.emptyIcon { font-size: 26px; line-height: 1; opacity: .5; }
+.neutralSpark { height: 24px; width: 100%; display: flex; align-items: center; }
+.neutralSpark::after { content: ""; width: 100%; border-bottom: 1px dashed rgb(var(--c-line)); }
+.neutralScale { opacity: .65; }
+.gauge[data-empty=true] .gaugeTrack { stroke: rgb(var(--c-line)); }
+.gauge[data-empty=true] text { fill: rgb(var(--c-mu)); }
+
+.gauge[data-kind=process] .gaugeMain { font-size: 22px; }
+/* A common footer edge completes the equal-height analytical row. */
+.panel[data-testid=dashboard-discipline] { display: flex; flex-direction: column; }
+.panel[data-testid=dashboard-discipline] > .link { margin-top: auto; }
+.evidenceTrack { flex-shrink: 0; }
