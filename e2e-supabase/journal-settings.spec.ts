@@ -98,10 +98,10 @@ test.describe("Settings → Journal", () => {
     await expect(drawer).toBeHidden();
     const saved = await A.evaluate((id) => JSON.parse(localStorage.getItem(`ayra:${id}:ayra_journal_v1`)!).trades[0], userId);
     expect(saved).toMatchObject({ accountId: "acc_prop", session: "london", instrument: "NAS100", pnlMoney: 40 });
-    await expectJournalResult(A, /\+40\s\$/);
+    await expectJournalResult(A, /\+40,00\s\$/);
     await A.reload();
     await expectStoredJournalUnit(A, userId, "money");
-    await expectJournalResult(A, /\+40\s\$/);
+    await expectJournalResult(A, /\+40,00\s\$/);
     await expectJournalUnitSetting(A, "$");
     await expect.poll(async () => ((await (await request.get(`${FAKE_SUPABASE}/__test/cloud-rows?email=${q(email)}`)).json()) as { table: string; data: Record<string, unknown> }[]).filter(row => row.table === "journal_trades").map(row => row.data), { timeout: 15000 }).toContainEqual(expect.objectContaining({ instrument: "NAS100", pnlMoney: 40, accountId: "acc_prop", session: "london" }));
 
@@ -116,10 +116,10 @@ test.describe("Settings → Journal", () => {
     await expect(B.getByTestId("journal-settings-account-select")).toContainText("Prop");
     await expect(B.getByTestId("journal-settings-session-select")).toContainText("Лондон");
     await expectStoredJournalUnit(B, userId, "money");
-    await expectJournalResult(B, /\+40\s\$/);
+    await expectJournalResult(B, /\+40,00\s\$/);
     await B.reload();
     await expectStoredJournalUnit(B, userId, "money");
-    await expectJournalResult(B, /\+40\s\$/);
+    await expectJournalResult(B, /\+40,00\s\$/);
     await expectJournalUnitSetting(B, "$");
 
     // 360px: a tap opens the hint under the question, inside the screen; a second tap closes it

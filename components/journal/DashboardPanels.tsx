@@ -1,17 +1,21 @@
 "use client";
+import React from "react";
+import { financeTradeValue, financeBasis, formatFinance, type FinanceBasis } from "@/lib/journal/dashboard-finance";
+import type { DashboardUnit } from "@/lib/journal/dashboard";
 import type { Account, Trade, TradingPlan } from "@/lib/journal/types";
 import type { Dictionary } from "@/lib/i18n/types";
 import { executionEvidence, tradeInstant } from "@/lib/journal/dashboard";
 import type { JournalAnalytics } from "@/lib/journal/stats";
 import styles from "./Dashboard.module.css";
 
-export function DashboardTradeList({ trades, accounts, dict, lang, onOpen, timezone = "UTC" }: { trades: Trade[]; accounts: Account[]; dict: Dictionary; lang: string; onOpen: (trade: Trade) => void; timezone?: string }) {
+export function DashboardTradeList({ trades, accounts, dict, lang, onOpen, timezone = "UTC", unit, basis }: { trades: Trade[]; accounts: Account[]; dict: Dictionary; lang: string; onOpen: (trade: Trade) => void; timezone?: string; unit?: DashboardUnit; basis?: FinanceBasis }) {
   return <div className={styles.rows}>{trades.map(trade => {
     const currency = accounts.find(account => account.id === trade.accountId)?.currency;
-    const value = typeof trade.pnlMoney === "number" && Number.isFinite(trade.pnlMoney) && currency ? new Intl.NumberFormat(lang, { style: "currency", currency }).format(trade.pnlMoney) : "—";
+    const selected = unit ? financeTradeValue(trade,unit,basis ?? financeBasis(trades,accounts)) : null;
+    const value = unit ? formatFinance(selected,unit,basis?.currency ?? currency ?? null,lang) : typeof trade.pnlMoney === "number" && Number.isFinite(trade.pnlMoney) && currency ? new Intl.NumberFormat(lang, { style: "currency", currency }).format(trade.pnlMoney) : "—";
     return <button key={trade.id} className={styles.trade} onClick={() => onOpen(trade)}>
       <span><strong>{trade.instrument}</strong><small>{dict.journal.syncConflict[trade.direction === "long" ? "long" : "short"]} · {new Date(tradeInstant(trade)).toLocaleDateString(lang, { timeZone: timezone })}</small></span>
-      <span className="text-right"><strong className={trade.pnlMoney == null ? "text-tx" : trade.pnlMoney < 0 ? "text-short" : "text-long"}>{value}</strong><small>{typeof trade.rMultiple === "number" && Number.isFinite(trade.rMultiple) ? `${trade.rMultiple.toFixed(2)} R` : "—"}</small></span>
+      <span className="text-right"><strong className={(unit ? selected : trade.pnlMoney) == null ? "text-tx" : (unit ? selected! : trade.pnlMoney!) < 0 ? "text-short" : "text-long"}>{value}</strong><small>{unit ? currency || "—" : typeof trade.rMultiple === "number" && Number.isFinite(trade.rMultiple) ? `${trade.rMultiple.toFixed(2)} R` : "—"}</small></span>
     </button>;
   })}</div>;
 }

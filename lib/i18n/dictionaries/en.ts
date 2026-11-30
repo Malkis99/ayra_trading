@@ -1,3 +1,4 @@
+import { financeEn } from "@/lib/journal/dashboard-finance-messages";
 import { dashboardEn } from "@/lib/journal/dashboard-messages";
 import { Dictionary } from "../types";
 import { riskEn } from "@/lib/journal/risk/messages";
@@ -1465,6 +1466,7 @@ export const en: Dictionary = {
         },
       },
     },
+    dashboardFinance: financeEn,
     dashboard2: dashboardEn,
     analytics: {
       keyMetrics: "Key metrics",

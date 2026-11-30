@@ -76,13 +76,13 @@ test.describe("Journal first-run setup window", () => {
     const userId = await userIdOf(request, email);
     await expectStoredJournalUnit(page, userId, "money");
     await seedJournal(page, userId);
-    await expectJournalResult(page, /\+20\s\$/);
+    await expectJournalResult(page, /\+20,00\s\$/);
 
     await page.reload();
     await page.waitForTimeout(2000);
     await expect(page.getByTestId("journal-setup")).toHaveCount(0);
     await expectStoredJournalUnit(page, userId, "money");
-    await expectJournalResult(page, /\+20\s\$/);
+    await expectJournalResult(page, /\+20,00\s\$/);
     await expectJournalUnitSetting(page, "$");
     await expect(page.getByTestId("journal-settings-session-select")).toContainText("Лондон");
     await ctx.close();
