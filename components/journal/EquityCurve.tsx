@@ -2,12 +2,14 @@
 
 import React, { useState } from "react";
 import { EquityPoint } from "@/lib/journal/stats";
+import type { Dictionary } from "@/lib/i18n/types";
 
 interface EquityCurveProps {
   points: EquityPoint[];
   unit: "R" | "money" | "percent";
   currencySymbol?: string;
-  dict: any;
+  dict: Dictionary;
+  compact?: boolean;
 }
 
 export const EquityCurve: React.FC<EquityCurveProps> = ({
@@ -15,13 +17,14 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   unit,
   currencySymbol = "$",
   dict,
+  compact = false,
 }) => {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   if (!points || points.length === 0) {
     return (
-      <div className="card p-8 text-center border-dashed space-y-2">
-        <p className="text-xs text-mu">{dict.journal.dashboard.equityCurve.emptyState}</p>
+      <div className="rounded-xl border border-line bg-s1 p-4 text-center space-y-2">
+        <p className="text-xs text-mu">{compact ? dict.journal.dashboard2.unavailable : dict.journal.dashboard.equityCurve.emptyState}</p>
       </div>
     );
   }
@@ -39,7 +42,7 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   const yRange = maxY - minY || 1;
 
   const width = 600;
-  const height = 200;
+  const height = compact ? 260 : 200;
   const padding = { top: 20, right: 20, bottom: 35, left: 45 };
 
   const chartWidth = width - padding.left - padding.right;
@@ -75,19 +78,20 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   // Accessible text description
   const startVal = yValues[0];
   const endVal = yValues[yValues.length - 1];
-  const accessibleLabel = `Equity curve chart with ${points.length} points. Starting value ${formatValue(
+  const accessibleLabel = compact ? `${dict.journal.dashboard2.cumulative}: ${formatValue(startVal)} → ${formatValue(endVal)}` : `Equity curve chart with ${points.length} points. Starting value ${formatValue(
     startVal
   )}, ending value ${formatValue(endVal)}, peak ${formatValue(maxY)}, trough ${formatValue(minY)}.`;
 
   return (
-    <div className="card p-4 space-y-3 relative">
+    <div className="rounded-xl border border-line bg-s1 p-4 space-y-3 relative">
       <div className="flex justify-between items-center">
-        <h4 className="h4 text-sm font-serif">{dict.journal.dashboard.equityCurve.title}</h4>
+        <h4 className="h4 text-sm font-serif">{compact ? dict.journal.dashboard2.cumulative : dict.journal.dashboard.equityCurve.title}</h4>
         <span className="text-[11px] text-mu tabular-nums">
-          {points.length} {dict.journal.tradesWord}
+          {compact ? Math.max(0, points.length - 1) : points.length} {dict.journal.tradesWord}
         </span>
       </div>
 
+      {compact && points.length === 2 && <p className="text-[10px] text-mu">{dict.journal.dashboard2.single}</p>}
       <div className="relative w-full overflow-hidden select-none">
         <svg
           viewBox={`0 0 ${width} ${height}`}
@@ -99,7 +103,7 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
         >
           <defs>
             <linearGradient id="equityGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.3" />
+              <stop offset="0%" stopColor="#a38ad1" stopOpacity={compact ? "0.05" : "0.3"} />
               <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.0" />
             </linearGradient>
           </defs>
@@ -122,8 +126,8 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
           <path
             d={pathD}
             fill="none"
-            stroke="#a855f7"
-            strokeWidth="2.5"
+            stroke={compact ? "#a38ad1" : "#a855f7"}
+            strokeWidth={compact ? "1.5" : "2.5"}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -132,6 +136,10 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
           {svgPoints.map((p, idx) => (
             <g
               key={idx}
+              tabIndex={compact && p.pt.tradeId ? 0 : undefined}
+              aria-label={compact ? `${p.pt.dateStr}: ${formatValue(p.yVal)}` : undefined}
+              onFocus={() => setHoverIndex(idx)}
+              onBlur={() => setHoverIndex(null)}
               onMouseEnter={() => setHoverIndex(idx)}
               onTouchStart={() => setHoverIndex(idx)}
             >

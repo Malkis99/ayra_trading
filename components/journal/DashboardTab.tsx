@@ -10,12 +10,19 @@ import {
   type ReportSliceType,
 } from "@/lib/journal/stats";
 import { EquityCurve } from "./EquityCurve";
-import { CalendarTab } from "./CalendarTab";
+import { DashboardCalendar } from "./DashboardCalendar";
+import { DashboardDiscipline, DashboardDistribution, DashboardTradeList } from "./DashboardPanels";
+import styles from "./Dashboard.module.css";
+import { dashboardTrades, dashboardResult, completeResult, executionEvidence, tradeInstant } from "@/lib/journal/dashboard";
+import { useJournal } from "@/lib/journal/context";
+import { useGame } from "@/lib/game-context";
+import { dayKeyInZone } from "@/lib/day-key";
+import type { Dictionary } from "@/lib/i18n/types";
 import { ProcessMatrix } from "./ProcessMatrix";
 import { HelpCircle, Sparkles, AlertCircle, Shield, Search } from "lucide-react";
 import { calculatePropMetrics } from "@/lib/journal/prop";
 import { formatString } from "@/lib/i18n";
-import { Button, EmptyState, FilterChip, Input, Modal } from "@/components/ui";
+import { Button, FilterChip, Input, Modal } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 
 interface DashboardTabProps {
@@ -25,11 +32,13 @@ interface DashboardTabProps {
   unit: "R" | "money" | "percent";
   onUnitChange: (unit: "R" | "money" | "percent") => void;
   onGoToTrades: () => void;
+  onOpenTrade: (trade: Trade) => void;
+  onOpenPropRules: (account: Account) => void;
   onAddTradeForDate?: (dateStr: string) => void;
   isDemoMode: boolean;
   onEnableDemoMode: () => void;
   onExitDemoMode: () => void;
-  dict: any;
+  dict: Dictionary;
   lang: string;
 }
 
@@ -56,6 +65,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   strategies = [],
   unit,
   onGoToTrades,
+  onOpenTrade,
+  onOpenPropRules,
+  onUnitChange,
   onAddTradeForDate,
   isDemoMode,
   onEnableDemoMode,
@@ -63,34 +75,21 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   dict,
   lang,
 }) => {
-  const a = dict.journal.analytics;
+  const a = dict.journal.analytics, t = dict.journal.dashboard2;
+  const { plans, ready, cloudSettled } = useJournal();
+  const { gameState } = useGame();
+  const timezone = gameState.profile?.timezone || "UTC";
   const [filterAccount, setFilterAccount] = useState<string>("all");
   const [filterPeriod, setFilterPeriod] = useState<string>("30d"); // 'currentMonth' | '7d' | '30d' | '90d' | 'all'
   const [filterVerification, setFilterVerification] = useState<string>("all"); // 'all' | 'verified'
   const [filterInstrument, setFilterInstrument] = useState<string>("");
   const [activeTooltip, setActiveTooltip] = useState<MetricKey | null>(null);
 
-  const filteredTrades = useMemo(() => {
-    const nowMs = Date.now();
-    const now = new Date();
-    return trades.filter((t) => {
-      if (t.status !== "closed") return false;
-      if (filterAccount !== "all" && t.accountId !== filterAccount) return false;
-      if (filterVerification === "verified" && t.verification !== "verified") return false;
-      if (filterInstrument.trim() && !t.instrument.toUpperCase().includes(filterInstrument.trim().toUpperCase())) return false;
-      const tradeMs = new Date(t.closedAt || t.openedAt || t.createdAt).getTime();
-      const diffDays = (nowMs - tradeMs) / (1000 * 60 * 60 * 24);
-      if (filterPeriod === "7d" && diffDays > 7) return false;
-      if (filterPeriod === "30d" && diffDays > 30) return false;
-      if (filterPeriod === "90d" && diffDays > 90) return false;
-      if (filterPeriod === "currentMonth") {
-        const d = new Date(t.closedAt || t.openedAt || t.createdAt);
-        if (d.getFullYear() !== now.getFullYear() || d.getMonth() !== now.getMonth()) return false;
-      }
-      return true;
-    });
-  }, [trades, filterAccount, filterPeriod, filterVerification, filterInstrument]);
-
+  const filteredTrades = useMemo(() => dashboardTrades(trades, { account: filterAccount, period: filterPeriod, verified: filterVerification === "verified", instrument: filterInstrument }, new Date(), timezone), [trades, filterAccount, filterPeriod, filterVerification, filterInstrument, timezone]);
+  const today = dayKeyInZone(new Date(), timezone);
+  const todayTrades = useMemo(() => dashboardTrades(trades, { account: "all", period: "all", verified: false, instrument: "" }, new Date(), timezone).filter(trade => dayKeyInZone(new Date(tradeInstant(trade)), timezone) === today), [trades, timezone, today]);
+  const todayPlan = isDemoMode ? undefined : plans.find(plan => plan.date === today);
+  const recent = useMemo(() => [...filteredTrades].sort((a,b) => tradeInstant(b)-tradeInstant(a)).slice(0,5),[filteredTrades]);
   const analytics = useMemo(() => calculateJournalAnalytics(filteredTrades, accounts), [filteredTrades, accounts]);
 
   const propAccountsWithRules = useMemo(
@@ -98,18 +97,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     [accounts]
   );
 
-  const processMetrics = useMemo(() => {
-    const rated = filteredTrades.filter(
-      (t) => (typeof t.processScore === "number" && t.processScore >= 0) || (typeof t.executionRating === "number" && t.executionRating > 0)
-    );
-    if (rated.length === 0) return { avgScore: null, compliancePercent: null };
-    const scores = rated.map((t) => (typeof t.processScore === "number" ? t.processScore : (t.executionRating || 3) * 20));
-    const avg = Math.round(scores.reduce((x, y) => x + y, 0) / scores.length);
-    const goodCount = scores.filter((s) => s >= 80).length;
-    return { avgScore: avg, compliancePercent: Math.round((goodCount / scores.length) * 100) };
-  }, [filteredTrades]);
+  const processMetrics = useMemo(() => executionEvidence(filteredTrades), [filteredTrades]);
+  const propSummaries = useMemo(() => propAccountsWithRules.map(account => ({ account, prop: calculatePropMetrics(account, trades) })), [propAccountsWithRules, trades]);
 
-  const equityPoints = useMemo(() => calculateEquityCurve(filteredTrades, accounts), [filteredTrades, accounts]);
+  const equityPoints = useMemo(() => completeResult(filteredTrades, accounts, unit) ? calculateEquityCurve(filteredTrades, accounts, { timeZone: timezone }) : [], [filteredTrades, accounts, unit, timezone]);
 
   const slices = useMemo(() => {
     const make = (type: ReportSliceType) =>
@@ -121,7 +112,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   }, [filteredTrades, accounts]);
 
   const selectedAcc = accounts.find((acc) => acc.id === filterAccount);
-  const currencySymbol = selectedAcc?.currency || "USD";
+  const currencySymbol = selectedAcc?.currency || analytics.currencies[0] || "USD";
 
   const formatValue = (val: number | null, overrideUnit?: "R" | "money" | "percent") => {
     if (val === null || val === undefined) return "—";
@@ -141,19 +132,19 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     }
   };
 
-  const hasData = filteredTrades.length > 0 || isDemoMode;
+  const hasData = filteredTrades.length > 0;
   const lowData = analytics.hasLowData ? formatString(dict.journal.dashboard.kpi.lowDataTag, { count: analytics.totalTrades }) : null;
-  const resultValue = unit === "R" ? analytics.totalR : unit === "percent" ? analytics.totalPnlPercent : analytics.totalMoney;
+  const resultValue = dashboardResult(filteredTrades, accounts, unit);
   const toneOf = (v: number | null | undefined) => (v == null || v === 0 ? "text-tx" : v > 0 ? "text-long" : "text-short");
   const shots = filteredTrades.filter((t) => t.attachmentIds && t.attachmentIds.length > 0).length;
 
   const metrics: Array<{ key: string; help?: MetricKey; label: string; value: React.ReactNode; tone?: string; sub?: React.ReactNode }> = [
-    { key: "result", help: "result", label: dict.journal.dashboard.kpi.result, value: formatValue(resultValue ?? null), tone: toneOf(resultValue), sub: lowData },
+    { key: "result", help: "result", label: dict.journal.dashboard.kpi.result, value: formatValue(resultValue ?? null), tone: toneOf(resultValue), sub: unit === "percent" ? (completeResult(filteredTrades, accounts, unit) ? t.percentBasis : t.percentUnavailable) : lowData },
     {
       key: "winrate",
       help: "winrate",
       label: dict.journal.dashboard.kpi.winrate,
-      value: `${(analytics.winRate * 100).toFixed(1)}%`,
+      value: analytics.totalTrades ? `${(analytics.winRate * 100).toFixed(1)}%` : "—",
       sub:
         analytics.totalTrades > 0 ? (
           <span className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-s2" aria-hidden="true">
@@ -168,9 +159,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       help: "profitFactor",
       label: dict.journal.dashboard.kpi.profitFactor,
       value:
-        unit === "money" && analytics.profitFactorMoney !== null
+        (unit === "money" || unit === "percent") && completeResult(filteredTrades, accounts, "money") && analytics.profitFactorMoney !== null
           ? analytics.profitFactorMoney.toFixed(2)
-          : analytics.profitFactorR !== null
+          : unit === "R" && analytics.knownRCount === analytics.totalTrades && analytics.profitFactorR !== null
           ? analytics.profitFactorR.toFixed(2)
           : "—",
     },
@@ -207,9 +198,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       help: "drawdown",
       label: dict.journal.dashboard.kpi.drawdown,
       value:
-        unit === "money" && analytics.maxDrawdownMoney !== null
+        unit === "money" && completeResult(filteredTrades, accounts, "money") && analytics.maxDrawdownMoney !== null
           ? `-${analytics.maxDrawdownMoney.toFixed(0)} ${currencySymbol}`
-          : `-${analytics.maxDrawdownR.toFixed(2)} R`,
+          : unit === "R" && completeResult(filteredTrades, accounts, "R") ? `-${analytics.maxDrawdownR.toFixed(2)} R` : "—",
       tone: analytics.maxDrawdownR > 0 ? "text-short" : "text-tx",
       sub: a.peakToTrough,
     },
@@ -223,12 +214,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       key: "rules",
       label: `${dict.journal.ruleChecklistTitle}, %`,
       value: processMetrics.compliancePercent !== null ? `${processMetrics.compliancePercent}%` : "—",
-      sub: a.rulesFollowed,
+      sub: t.selfReport,
     },
     {
       key: "screenshots",
       label: dict.journal.attachments.statsCard,
-      value: filteredTrades.length < 20 ? `${shots} / ${filteredTrades.length}` : `${Math.round((shots / Math.max(1, filteredTrades.length)) * 100)}%`,
+      value: !filteredTrades.length ? "—" : filteredTrades.length < 20 ? `${shots} / ${filteredTrades.length}` : `${Math.round((shots / Math.max(1, filteredTrades.length)) * 100)}%`,
       sub: filteredTrades.length < 20 ? formatString(dict.journal.dashboard.kpi.lowDataTag, { count: filteredTrades.length }) : `${shots} / ${filteredTrades.length}`,
     },
   ];
@@ -238,9 +229,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       if (key === "no_strategy") return dict.journal.noStrategySelected;
       return strategies.find((s) => s.id === key)?.name || dict.journal.strategiesTab.defaultName;
     }
-    if (type === "session") return dict.journal.sessions[key] || key;
+    if (type === "session") return dict.journal.sessions[key as keyof typeof dict.journal.sessions] || key;
     if (key === "none") return dict.journal.overview.filters.withoutMistakes;
-    return dict.journal.mistakes[key] || key;
+    return dict.journal.mistakes[key as keyof typeof dict.journal.mistakes] || key;
   };
 
   const SliceCard = ({ title, type, rows }: { title: string; type: "session" | "strategy" | "mistake"; rows: ReportSliceRow[] }) => {
@@ -278,7 +269,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className={styles.root} data-testid="dashboard-2" aria-busy={!ready}>
       {isDemoMode && (
         <div className="flex flex-col items-start justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
@@ -295,8 +286,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       )}
 
       {/* Filters */}
-      <div className="space-y-3 rounded-lg border border-line bg-s1 p-3">
-        <div className="-mx-1 flex flex-wrap gap-2 px-1">
+      <div data-testid="dashboard-toolbar">
+        <div className={styles.toolbar}><h2>{dict.journal.dashboard.title}</h2>
           <FilterChip
             name={dict.journal.overview.filters.account}
             value={filterAccount === "all" ? null : filterAccount}
@@ -331,7 +322,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             placeholder={dict.journal.tradesTab.searchPlaceholder}
             leading={<Search size={16} aria-hidden="true" />}
             className="min-h-[40px]"
-            containerClassName="min-w-[200px] flex-1 sm:max-w-xs"
+            containerClassName="min-w-0 w-full sm:w-52"
           />
         </div>
         {analytics.isMultiCurrency && filterAccount === "all" && unit === "money" && (
@@ -342,111 +333,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         )}
       </div>
 
-      {/* Prop Account Dashboard Block */}
-      {(() => {
-        if (filterAccount !== "all") {
-          const acc = accounts.find((a) => a.id === filterAccount);
-          if (acc && acc.type === "prop" && acc.propRules && acc.propRules.startedAt) {
-            const metrics = calculatePropMetrics(acc, trades);
-            if (!metrics) return null;
+      {propSummaries.filter(({ account }) => filterAccount === "all" || account.id === filterAccount).map(({ account, prop }) => {
+        return <div key={account.id} className={styles.prop} data-testid="dashboard-prop"><Shield size={14} className="text-vi"/><strong>{account.name}</strong><span>{account.propRules?.phaseLabel || dict.journal.accountsTab.typeProp}</span><span>{dict.journal.propRules.metrics.dailyLoss}: {prop?.dailyLoss ? prop.dailyLoss.usedPct.toFixed(1)+"%" : "—"}</span><span>{dict.journal.propRules.metrics.totalDrawdown}: {prop?.totalDrawdown ? prop.totalDrawdown.usedPct.toFixed(1)+"%" : "—"}</span><button onClick={() => onOpenPropRules(account)} className={styles.link}>{dict.journal.propRules.homeBlock.viewDetails} →</button><span className={styles.note}>{t.propScope}</span></div>;
+      })}
+      {(!ready || !cloudSettled) && <p role="status" className={styles.note}>{t.loading}</p>}
+      {ready && cloudSettled && filteredTrades.length === 0 && !isDemoMode && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-mu"><span>{t.empty}</span><Button variant="secondary" onClick={onEnableDemoMode}>{dict.journal.dashboard.demoMode.showExampleBtn}</Button></div>}
 
-            return (
-              <div className="card p-4 bg-s2/60 border border-line space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Shield size={16} className="text-vi" />
-                    <b className="text-xs font-bold text-tx">{acc.name || dict.journal.accountsTab.mainAccountDefaultName}</b>
-                    <span className="chip text-[10px] uppercase">{acc.propRules.phaseLabel || dict.journal.accountsTab.typeProp}</span>
-                  </div>
-                  <button onClick={onGoToTrades} className="text-xs text-vi hover:underline flex items-center gap-1 font-medium">
-                    <span>{dict.journal.propRules.homeBlock.viewDetails}</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                  {metrics.dailyLoss && (
-                    <div className="p-2 bg-s1 rounded-lg border border-line">
-                      <span className="text-mu block text-[10px]">{dict.journal.propRules.metrics.dailyLoss}</span>
-                      <b className="text-tx font-mono">{metrics.dailyLoss.usedPct.toFixed(1)}%</b>
-                    </div>
-                  )}
-                  {metrics.totalDrawdown && (
-                    <div className="p-2 bg-s1 rounded-lg border border-line">
-                      <span className="text-mu block text-[10px]">{dict.journal.propRules.metrics.totalDrawdown}</span>
-                      <b className="text-tx font-mono">{metrics.totalDrawdown.usedPct.toFixed(1)}%</b>
-                    </div>
-                  )}
-                  {metrics.profitTarget && (
-                    <div className="p-2 bg-s1 rounded-lg border border-line">
-                      <span className="text-mu block text-[10px]">{dict.journal.propRules.metrics.profitTarget}</span>
-                      <b className="text-tx font-mono">{metrics.profitTarget.progressPct.toFixed(1)}%</b>
-                    </div>
-                  )}
-                  {metrics.tradingDays && (
-                    <div className="p-2 bg-s1 rounded-lg border border-line">
-                      <span className="text-mu block text-[10px]">{dict.journal.propRules.metrics.tradingDays}</span>
-                      <b className="text-tx font-mono">{metrics.tradingDays.count} / {metrics.tradingDays.minTradingDays || "—"}</b>
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          }
-        } else if (propAccountsWithRules.length > 0) {
-          return (
-            <div className="card p-3.5 bg-s2/40 border border-line space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-mu flex items-center gap-1.5">
-                  <Shield size={14} className="text-vi" />
-                  <span>{dict.journal.propRules.title} ({propAccountsWithRules.length})</span>
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {propAccountsWithRules.map((pAcc) => {
-                  const pMetrics = calculatePropMetrics(pAcc, trades);
-                  return (
-                    <div key={pAcc.id} className="p-2.5 bg-s1 border border-line rounded-lg space-y-1">
-                      <div className="flex justify-between items-center">
-                        <span className="font-bold text-tx text-[11px] truncate max-w-[120px]">
-                          {pAcc.name || dict.journal.accountsTab.mainAccountDefaultName}
-                        </span>
-                        <span className="chip text-[9px]">{pAcc.propRules?.phaseLabel || dict.journal.accountsTab.typeProp}</span>
-                      </div>
-                      <div className="flex justify-between text-[10px] text-mu font-mono">
-                        <span>{dict.journal.propRules.metrics.dailyLoss}: {pMetrics?.dailyLoss ? `${pMetrics.dailyLoss.usedPct.toFixed(0)}%` : "—"}</span>
-                        <span>{dict.journal.propRules.metrics.totalDrawdown}: {pMetrics?.totalDrawdown ? `${pMetrics.totalDrawdown.usedPct.toFixed(0)}%` : "—"}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        }
-        return null;
-      })()}
-
-
-      {filteredTrades.length === 0 && !isDemoMode && (
-        <EmptyState
-          icon={<Sparkles size={18} />}
-          title={dict.journal.tradesTab.emptyTitle}
-          description={dict.journal.tradesTab.emptyDesc}
-          action={
-            <Button onClick={onEnableDemoMode}>
-              <Sparkles size={16} aria-hidden="true" />
-              <span>{dict.journal.dashboard.demoMode.showExampleBtn}</span>
-            </Button>
-          }
-        />
-      )}
-
-      {hasData && (
-        <section>
-          <SectionTitle>{a.keyMetrics}</SectionTitle>
-          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+      <section aria-label={dict.journal.dashboard.title}>
+          <dl className={styles.kpis}>
             {metrics.map((m) => (
-              <div key={m.key} className="rounded-lg border border-line bg-s1 px-3 py-2.5" data-metric={m.key}>
+              <div key={m.key} className={styles.metric} data-metric={m.key}>
                 <dt className="flex items-center justify-between gap-1 text-xs font-medium text-mu">
                   <span className="truncate">{m.label}</span>
                   {m.help && (
@@ -460,32 +356,29 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                     </button>
                   )}
                 </dt>
-                <dd className={cn("mt-0.5 text-lg font-semibold tabular-nums", m.tone ?? "text-tx")}>{m.value}</dd>
-                {m.sub && <dd className="text-xs text-mu">{m.sub}</dd>}
+                <dd className={cn("mt-0.5 text-lg font-semibold tabular-nums", m.tone ?? "text-tx")}>{ready ? m.value : "—"}</dd>
+                {ready && m.sub && <dd className="text-xs text-mu">{m.sub}</dd>}
               </div>
             ))}
           </dl>
         </section>
-      )}
-
-      {hasData && <EquityCurve points={equityPoints} unit={unit} currencySymbol={currencySymbol} dict={dict} />}
-
-      <section>
-        <CalendarTab trades={trades} accounts={accounts} unit={unit} onAddTradeForDate={onAddTradeForDate ?? (() => {})} dict={dict} lang={lang} />
-      </section>
-
+      <p className={styles.note}>{t.scope}</p>
+      <div className={styles.work} data-testid="dashboard-work-row">
+        <section className={styles.panel} data-testid="dashboard-recent"><div className="flex items-center justify-between"><h3>{t.recent}</h3><button className={styles.link} onClick={onGoToTrades}>{t.allTrades} →</button></div>{recent.length ? <DashboardTradeList trades={recent} accounts={accounts} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade}/> : <p className={styles.note}>{t.empty}</p>}</section>
+        <DashboardDiscipline evidence={processMetrics} plan={todayPlan} todayTrades={isDemoMode ? [] : todayTrades} accounts={accounts} unit={unit} dict={dict} lang={lang}/>
+        <section className={styles.curve} data-testid="dashboard-curve"><EquityCurve points={equityPoints} unit={unit} currencySymbol={currencySymbol} dict={dict} compact/><p className={styles.note}>{t.curveNote}</p><div className={styles.panel}><DashboardDistribution stats={analytics} dict={dict}/></div></section>
+      </div>
+      <DashboardCalendar trades={filteredTrades} accounts={accounts} unit={unit} onUnitChange={onUnitChange} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade} onAdd={onAddTradeForDate}/>
       {hasData && (
-        <section>
+        <details className={styles.panel}><summary className="cursor-pointer text-sm">{t.additional}</summary><section className="mt-3">
           <SectionTitle>{a.breakdownTitle}</SectionTitle>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
             <SliceCard title={a.bySession} type="session" rows={slices.session} />
             <SliceCard title={a.byStrategy} type="strategy" rows={slices.strategy} />
             <SliceCard title={a.byMistake} type="mistake" rows={slices.mistake} />
           </div>
-        </section>
+        </section><ProcessMatrix trades={filteredTrades} dict={dict} /></details>
       )}
-
-      {hasData && <ProcessMatrix trades={filteredTrades} dict={dict} />}
 
       <Modal
         isOpen={activeTooltip !== null}

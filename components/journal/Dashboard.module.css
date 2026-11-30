@@ -1,0 +1,75 @@
+.root{display:grid;gap:14px;min-width:0}
+.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.toolbar h2{font-size:16px;font-weight:600;margin-right:auto}
+.panel{min-width:0;border:1px solid rgb(var(--c-line));background:rgb(var(--c-s1));border-radius:14px;padding:14px}
+.panel h3{font-size:13px;font-weight:600;margin-bottom:12px}
+.work{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.kpis{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.metric{min-width:0;border:1px solid rgb(var(--c-line));border-radius:12px;background:rgb(var(--c-s1));padding:10px 12px}
+.metric:first-child{background:linear-gradient(125deg,rgba(80,52,143,.17),transparent);border-color:rgba(163,138,209,.26)}
+.metric dt{min-height:28px}
+.metric dd{overflow-wrap:anywhere}
+.metric dt span{white-space:normal}
+.metric:nth-child(-n+3) dd:first-of-type{font-size:23px}
+.prop{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:9px 12px;border:1px solid rgb(var(--c-line));border-radius:10px;font-size:11px}
+.prop strong{font-size:12px}
+.rows{display:grid;gap:0}
+.trade{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:9px 0;border-bottom:1px solid rgb(var(--c-line));width:100%;text-align:left;min-height:44px}
+.trade:last-child{border-bottom:0}
+.trade small{display:block;font-size:10px;color:rgb(var(--c-mu));margin-top:3px}
+.trade strong{font-size:12px}
+.trade:focus-visible{outline:2px solid #a38ad1;outline-offset:2px;border-radius:4px}
+.facts{display:grid;gap:9px}
+.facts>div{display:flex;justify-content:space-between;gap:12px;font-size:12px}
+.facts dt{color:rgb(var(--c-mu))}
+.facts dd{font-variant-numeric:tabular-nums;text-align:right}
+.rule{height:1px;background:rgb(var(--c-line));margin:14px 0}
+.distribution{display:flex;height:7px;overflow:hidden;border-radius:8px;background:rgb(var(--c-s2));margin:10px 0}
+.calendarHead{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.calendarHead h3{margin:0}
+.calendarGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.day{min-width:0;min-height:70px;padding:7px;border:1px solid rgb(var(--c-line));border-radius:8px;text-align:left;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:5px}
+.day span:first-child{font-size:11px}
+.day strong{font-size:12px;overflow-wrap:anywhere}
+.day small{font-size:9px;color:rgb(var(--c-mu))}
+.day[data-tone=win]{background:rgba(42,160,121,.09)}
+.day[data-tone=loss]{background:rgba(200,75,94,.08)}
+.day:focus-visible{outline:2px solid #a38ad1;outline-offset:1px}
+.weeks{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;border-top:1px solid rgb(var(--c-line));margin-top:12px;padding-top:10px;font-size:11px}
+.weeks strong{display:block;margin-top:4px}
+.note{font-size:10px;line-height:1.5;color:rgb(var(--c-mu))}
+.link{font-size:11px;color:#a38ad1;min-height:36px;display:inline-flex;align-items:center}
+.lower{display:grid;gap:12px}
+.units{display:flex;gap:2px;flex-shrink:0}
+.units button{min-width:36px;min-height:36px;border-radius:7px;font-size:12px}
+.units button[aria-checked=true]{background:#50348f;color:white}
+.units button:disabled{opacity:.45}
+.units button:focus-visible,.toolbar button:focus-visible{outline:2px solid #a38ad1;outline-offset:2px}
+
+@media(min-width:768px){.kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+.work{grid-template-columns:repeat(2,minmax(0,1fr))}
+.curve{grid-column:1/-1}
+.lower{grid-template-columns:repeat(3,minmax(0,1fr))}
+.day{min-height:84px}
+.day strong{font-size:14px}
+}
+
+@media(min-width:1200px){.work{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr);align-items:start}
+.curve{grid-column:auto}
+}
+
+@media(max-width:480px){.panel{padding:12px}
+.day{padding:4px;min-height:66px;gap:4px}
+.day strong{font-size:10px}
+.day small{font-size:8px}
+.calendarGrid{gap:3px}
+.toolbar h2{width:100%}
+}
+
+@media(max-width:767px){.calendarHead>div:first-child{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;width:100%}
+.calendarHead>div:first-child h3{grid-column:1/-1}
+.calendarHead>div:first-child b{text-align:center}
+.day small{font-size:9px}
+.units button{min-height:40px}
+}
+

@@ -67,7 +67,7 @@ async function seed(page: Page) {
 test.describe("Journal page", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("dashboard first, no global KPI strip, Today panel with plan, checklist and daily R limit", async ({ page }) => {
+  test("dashboard first, compact day summary, plan/checklist editing and risk remain in Daily Plan", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await seed(page);
     await page.goto("/journal");
@@ -76,14 +76,17 @@ test.describe("Journal page", () => {
 
     await expect(page.getByTestId("journal-kpis")).toHaveCount(0);
 
-    const today = page.getByTestId("today-panel");
-    await expect(today).toContainText("XAUUSD · Бычий");
-    await expect(today).toContainText("1 из 2 без нарушений");
-    await expect(today.getByTestId("daily-risk")).toContainText("0.0 из 3.0 R");
-    const check = today.getByRole("checkbox", { name: "Определил направление рынка" });
+    const today = page.getByTestId("dashboard-discipline");
+    await expect(today).toContainText("Сегодня · все счета");
+    await expect(today).toContainText("0 / 1");
+    await today.getByRole("link", { name: "Открыть план дня →" }).click();
+    await expect(page.locator("#plan-limits").getByRole("spinbutton", { name: "Макс. убыток за день" })).toHaveValue("3");
+    const check = page.locator("#plan-checklist").getByRole("checkbox", { name: "Определил направление рынка" });
     await check.check();
+    await expect(page.getByTestId("plan-save-status")).toContainText("Сохранено");
     await page.reload();
-    await expect(page.getByTestId("today-panel").getByRole("checkbox", { name: "Определил направление рынка" })).toBeChecked();
+    await expect(check).toBeChecked();
+    await page.goto("/journal"); await expect(page.getByTestId("dashboard-discipline")).toContainText("1 / 1");
   });
 
   test("table: grouped by day, filter chips, sorting, real day view, quick view drawer", async ({ page }) => {
@@ -119,6 +122,8 @@ test.describe("Journal page", () => {
   });
 
   test("analytics: metrics with explanations, equity, calendar, breakdowns and matrix", async ({ page }) => {
+    // All intraday fixture trades must already be closed, not future observations.
+    await page.clock.setFixedTime(new Date(new Date().setUTCHours(18, 0, 0, 0)));
     await page.setViewportSize({ width: 1440, height: 900 });
     await seed(page);
     await page.goto("/journal?tab=analytics");
@@ -127,8 +132,9 @@ test.describe("Journal page", () => {
     await expect(page.getByRole("dialog", { name: "Profit Factor" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.locator("text=Кривая капитала (Equity)")).toBeVisible();
+    await expect(page.locator("text=Накопленный P&L")).toBeVisible();
     await expect(page.locator("text=Итог месяца")).toBeVisible();
+    await page.getByText("Дополнительный анализ", { exact: true }).click();
     await expect(page.getByTestId("slice-mistake")).toContainText("FOMO");
     await expect(page.getByTestId("slice-mistake")).toContainText("Без ошибок");
     await expect(page.getByTestId("process-matrix")).toContainText("Правильно");

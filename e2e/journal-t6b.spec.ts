@@ -65,7 +65,7 @@ test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
 
     // Verify Demo Banner & KPI Cards
     await expect(page.locator("text=Демо-данные (только просмотр)")).toBeVisible();
-    await expect(page.locator("text=Кривая капитала (Equity)")).toBeVisible();
+    await expect(page.locator("text=Накопленный P&L")).toBeVisible();
 
     // Dashboard has its own metrics; the shared strip and its switch no longer exist.
     const demo = getDemoTrades(new Date(NOW));

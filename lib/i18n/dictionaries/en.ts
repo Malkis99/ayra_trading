@@ -1,3 +1,4 @@
+import { dashboardEn } from "@/lib/journal/dashboard-messages";
 import { Dictionary } from "../types";
 import { riskEn } from "@/lib/journal/risk/messages";
 
@@ -1464,6 +1465,7 @@ export const en: Dictionary = {
         },
       },
     },
+    dashboard2: dashboardEn,
     analytics: {
       keyMetrics: "Key metrics",
       breakdownTitle: "Breakdowns",
