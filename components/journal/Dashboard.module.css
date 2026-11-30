@@ -7,8 +7,9 @@
   align-items: start;
 }
 .main { display: grid; gap: var(--dashboard-gap); min-width: 0; }
-.toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.toolbar h2 { font-size: 15px; font-weight: 600; margin-right: auto; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.toolbarUnits { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.toolbarFilters { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; }
 .panel, .curve {
   min-width: 0;
   border: 1px solid rgb(var(--c-line));
@@ -48,12 +49,12 @@
 
 /* Five primary KPI, shared typography with different honest visualisations. */
 .kpis { display: grid; gap: 8px; grid-template-columns: repeat(2,minmax(0,1fr)); }
-.metric { min-width: 0; display: grid; grid-template-rows: 28px 54px 14px; gap: 4px; border: 1px solid rgb(var(--c-line)); border-radius: 12px; background: rgb(var(--c-s1)); padding: 10px 12px; }
+.metric { min-width: 0; display: grid; grid-template-rows: 28px 72px 14px; gap: 4px; border: 1px solid rgb(var(--c-line)); border-radius: 12px; background: rgb(var(--c-s1)); padding: 10px 12px; }
 .metric:first-child, .metric[data-metric=process] { border-color: rgba(163,138,209,.25); }
 .metric dt { font-size: 11px; line-height: 14px; align-items: start; }
 .metric dt span { white-space: normal; }
 .metricBody { display: grid; gap: 5px; align-content: center; min-width: 0; }
-.metricValue { font-size: 22px; line-height: 26px; font-weight: 600; white-space: nowrap; }
+.metricValue { font-size: 19px; line-height: 22px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .metricScale { display: flex; align-items: center; min-width: 0; }
 .metricScale > div { width: 100%; }
 .metric[data-metric=winrate] .metricBody, .metric[data-metric=process] .metricBody { display: flex; align-items: center; justify-content: center; }
@@ -73,8 +74,8 @@
 .factorAxis span:first-child { width: 33.333%; }
 .factorAxis span:nth-child(2) { flex: 1; }
 .comparison { display: flex; }
-.gauge { display: flex; justify-content: center; height: 54px; }
-.gauge svg { height: 54px; width: auto; overflow: visible; }
+.gauge { display: flex; justify-content: center; height: 72px; }
+.gauge svg { height: 72px; width: auto; overflow: hidden; }
 .gaugeTrack { fill: none; stroke: rgb(var(--c-s2)); stroke-width: 4; }
 .gaugeProcess, .gaugeWin { fill: none; stroke-width: 4; stroke-linecap: round; }
 .gaugeWin { stroke: rgb(var(--c-long)); }
@@ -142,12 +143,10 @@
 }
 @media (max-width:480px) {
   .metric { padding: 10px; }
-  .metricValue { font-size: 20px; }
-  .metricValue :global(.text-base) { font-size: 14px; }
   .day { padding: 4px; min-height: 66px; }
   .day strong { font-size: 10px; }
   .calendarGrid { gap: 3px; }
-  .toolbar h2 { width: calc(100% - 30px); }
+  .toolbarFilters { width: 100%; justify-content: flex-start; }
 }
 
 /* A four-row recent-list viewport is shared by empty and populated states. */
@@ -166,3 +165,19 @@
 .panel[data-testid=dashboard-discipline] { display: flex; flex-direction: column; }
 .panel[data-testid=dashboard-discipline] > .link { margin-top: auto; }
 .evidenceTrack { flex-shrink: 0; }
+
+/* Dashboard 2.1: stable slots for both complete and unavailable financial data. */
+.averagePair { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; width: 100%; min-width: 0; line-height: 18px; }
+.averagePair > span { flex: 0 0 auto; min-width: 0; white-space: nowrap; }
+.calendarContext { height: 30px; font-size: 10px; line-height: 15px; color: rgb(var(--c-mu)); }
+.curveContent { min-width: 0; }
+.curveCaption { height: 28px; font-size: 10px; line-height: 14px; color: rgb(var(--c-mu)); }
+.plot { height: 112px; display: flex; align-items: center; justify-content: center; }
+.plot svg { width: 100%; height: 112px; }
+.curveAxis { height: 24px; display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 9px; line-height: 12px; color: rgb(var(--c-mu)); }
+.units button { min-height: 40px; }
+.metric[data-metric=process] .gauge svg { width: 108px; }
+.gauge[data-kind=winrate] svg { width: 72px; }
+.plot { position: relative; } .curveTooltip { position: absolute; top: 0; left: 0; max-width: 100%; padding: 3px 6px; border: 1px solid rgb(var(--c-line)); border-radius: 5px; background: rgb(var(--c-s1)); color: rgb(var(--c-tx)); font-size: 10px; pointer-events: none; }
+
+.averagePair > span:focus-visible { outline: 2px solid #a38ad1; outline-offset: 2px; border-radius: 2px; }

@@ -122,7 +122,7 @@ test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
     const tradeValues = (trades: Trade[]) => trades.map(({ schemaVersion: _schemaVersion, ...trade }) => trade);
     expect(stored).toHaveLength(1);
     expect(stored[0]).toMatchObject({ instrument: "XAUUSD", pnlMoney: 500, rMultiple: 2.5 });
-    for (const [label, value, expected] of [["$", "money", /\+500\s\$/], ["%", "percent", "+5.00%"], ["R", "R", "+2.50 R"]] as const) {
+    for (const [label, value, expected] of [["$", "money", /\+500,00\s\$/], ["%", "percent", "+5.00%"], ["R", "R", "+2.50 R"]] as const) {
       await page.goto("/settings/journal");
       const units = page.getByTestId("journal-settings-unit");
       await units.getByRole("radio", { name: label, exact: true }).click();

@@ -20,7 +20,7 @@ for (const {lang,width,unit} of cases) test(`same dashboard frame empty/filled $
     await page.evaluate(()=>{ document.scrollingElement?.scrollTo(0,0); document.querySelector("main")?.scrollTo(0,0); });
     await expect(page.getByTestId("dashboard-2")).toHaveAttribute("aria-busy","false");
     await page.evaluate(async()=>{await document.fonts.ready;await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));});
-    await expect(page.getByTestId("dashboard-calendar").getByRole("radio",{name:unit === "money" ? "$" : unit === "percent" ? "%" : "R",exact:true})).toHaveAttribute("aria-checked","true");
+    await expect(page.getByTestId("dashboard-toolbar").getByRole("radio",{name:unit === "money" ? "$" : unit === "percent" ? "%" : "R",exact:true})).toHaveAttribute("aria-checked","true");
     const boxes=await page.evaluate(()=>{
       const elements = [...document.querySelectorAll<HTMLElement>("[data-metric], [data-testid='dashboard-work-row'], [data-testid='dashboard-recent'], [data-testid='dashboard-discipline'], [data-testid='dashboard-curve'], [data-testid='dashboard-calendar'], [data-testid='today-panel']")];
       return Object.fromEntries(elements.map(el=>{const r=el.getBoundingClientRect();return[el.dataset.metric || el.dataset.testid!,{x:r.x,y:r.y,width:r.width,height:r.height}];}));
@@ -48,6 +48,6 @@ for (const {lang,width,unit} of cases) test(`same dashboard frame empty/filled $
   await expect(page.getByTestId("dashboard-value-result")).toHaveText("—");
   await expect(page.locator('[data-metric="process"]').getByRole("meter")).toHaveCount(0);
   await expect(page.locator('[data-metric="profitFactor"]').getByRole("meter")).toHaveCount(0);
-  await expect(page.getByTestId("dashboard-plot").locator("polyline")).toHaveCount(0);
+  await expect(page.getByTestId("dashboard-plot").locator("[data-testid=dashboard-finance-path]")).toHaveCount(0);
   await expect(page.getByTestId("dashboard-toolbar").getByRole("textbox")).toBeVisible();
 });

@@ -1,0 +1,830 @@
+{
+  "filledmoney": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "filledR": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "filledpercent": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "emptymoney": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "emptyR": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "emptypercent": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "longmoney": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "longR": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "longpercent": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "thousandsmoney": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "thousandsR": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "thousandspercent": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "no-winmoney": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "no-winR": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "no-winpercent": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "no-lossmoney": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "no-lossR": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  },
+  "no-losspercent": {
+    "cards": [
+      {
+        "x": 16,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 345,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 184,
+        "y": 497,
+        "width": 160,
+        "height": 144
+      },
+      {
+        "x": 16,
+        "y": 649,
+        "width": 160,
+        "height": 144
+      }
+    ],
+    "toolbar": {
+      "x": 16,
+      "y": 193,
+      "width": 328,
+      "height": 140
+    },
+    "kpis": {
+      "x": 16,
+      "y": 345,
+      "width": 328,
+      "height": 448
+    }
+  }
+}
