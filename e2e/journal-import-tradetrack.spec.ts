@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
+import { expectTradeTrackRecords } from "./helpers/tradetrack-records";
 
 // "TradeTrack (CSV)" preset: detected by its header, columns mapped by the preset, a clear hint about PnL;
 // a platform picked by hand that does not fit the file explains why.
@@ -82,7 +83,7 @@ test.describe("Import: TradeTrack (CSV) preset", () => {
 
     await page.getByRole("tab", { name: "Дешборд", exact: true }).first().click();
     await expect(page.locator("main")).toContainText("46.4%");
-    await expect(page.locator("main")).toContainText("R известен: 28 из 28");
+    const imported = await expectTradeTrackRecords(page, true);
 
     await page.getByRole("tab", { name: "Сделки", exact: true }).first().click();
     wizard = await chooseFile(page);
@@ -92,6 +93,7 @@ test.describe("Import: TradeTrack (CSV) preset", () => {
     await expect(wizard.getByTestId("import-counters").locator('[data-counter="new"]')).toContainText("0");
     await expect(wizard.getByTestId("import-counters").locator('[data-counter="dup"]')).toContainText("29");
     await expect(wizard.getByTestId("import-confirm")).toBeDisabled();
+    expect(await liveTrades(page)).toEqual(imported);
   });
 
   test("Match-Trader picked by hand: explains which columns are missing, cannot continue, offers TradeTrack", async ({ page }) => {
