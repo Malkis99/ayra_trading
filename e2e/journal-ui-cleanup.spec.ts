@@ -31,7 +31,7 @@ test("global strip absent on every tab; Today exists exactly once on Dashboard a
     await expect(page.getByTestId("dashboard-discipline")).toHaveCount(tab === "dashboard" ? 1 : 0);
   }
   await page.goto("/journal");
-  await page.getByTestId("today-panel").getByRole("link", {name: ru.journal.dashboard2.plan + " →"}).click();
+  await page.getByTestId("today-panel").getByRole("region", { name: ru.journal.overview.todayPlan, exact:true }).getByRole("button", {name: ru.journal.overview.openPlan, exact: true}).click();
   await expect(page.getByTestId("trading-plan")).toBeVisible();
 });
 

@@ -561,6 +561,14 @@ export default function JournalPage() {
             onGoToTrades={() => setActiveTab("trades")}
             onOpenTrade={setSelectedTrade}
             onOpenPropRules={setPropRulesModalAccount}
+            formatTradeValue={formatTradeValue}
+            onOpenPlan={() => {
+              const url = new URL(window.location.href);
+              url.searchParams.set("tab", "plan");
+              url.searchParams.set("date", getLocalDateString(new Date(), tz));
+              window.history.pushState(window.history.state, "", url.toString());
+              setActiveTabState("plan");
+            }}
             onAddTrade={openAddTrade}
             onAddNoTrade={() => setNoTradeModalOpen(true)}
             onAddNote={() => openNoteModal()}

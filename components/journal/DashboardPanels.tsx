@@ -1,13 +1,9 @@
 "use client";
 import type { Account, Trade, TradingPlan } from "@/lib/journal/types";
 import type { Dictionary } from "@/lib/i18n/types";
-import { dashboardResult, executionEvidence, tradeInstant } from "@/lib/journal/dashboard";
+import { executionEvidence, tradeInstant } from "@/lib/journal/dashboard";
 import type { JournalAnalytics } from "@/lib/journal/stats";
-import type { DashboardUnit } from "@/lib/journal/dashboard";
 import styles from "./Dashboard.module.css";
-import { planLimitText } from "@/lib/journal/plan-workspace";
-import { Plus, CircleSlash, StickyNote } from "lucide-react";
-import { dayKeyInZone } from "@/lib/day-key";
 
 export function DashboardTradeList({ trades, accounts, dict, lang, onOpen, timezone = "UTC" }: { trades: Trade[]; accounts: Account[]; dict: Dictionary; lang: string; onOpen: (trade: Trade) => void; timezone?: string }) {
   return <div className={styles.rows}>{trades.map(trade => {
@@ -20,11 +16,12 @@ export function DashboardTradeList({ trades, accounts, dict, lang, onOpen, timez
   })}</div>;
 }
 
-export function DashboardDiscipline({ evidence, plan, dict }: { evidence: ReturnType<typeof executionEvidence>; plan?: TradingPlan; dict: Dictionary }) {
+export function DashboardDiscipline({ evidence, plan, total, dict }: { total: number; evidence: ReturnType<typeof executionEvidence>; plan?: TradingPlan; dict: Dictionary }) {
   const t = dict.journal.dashboard2;
   return <section className={styles.panel} data-testid="dashboard-discipline">
     <h3>{t.discipline}</h3>
-    <div className={styles.evidenceCount}><strong>{evidence.rated}</strong><span>{t.rated}</span></div>
+    <div className={styles.evidenceCount} title={t.processHelp}><strong>{evidence.rated} / {total}</strong><span>{t.rated}</span></div>
+    {total > 0 && <div className={styles.evidenceTrack} role="meter" aria-label={t.rated} aria-valuemin={0} aria-valuemax={total} aria-valuenow={evidence.rated}><span style={{ width: evidence.rated / total * 100 + "%" }}/></div>}
     <dl className={styles.facts}><div title={t.checksHelp}><dt>{t.assessed}</dt><dd>{evidence.assessed ? evidence.passed + " / " + evidence.assessed : "—"}</dd></div></dl>
     {evidence.compliancePercent !== null && <div className={styles.evidenceTrack} role="meter" aria-label={t.assessed} aria-valuemin={0} aria-valuemax={100} aria-valuenow={evidence.compliancePercent}><span style={{ width: evidence.compliancePercent + "%" }}/></div>}
     <p className={styles.note}>{t.selfReport}</p>
@@ -32,28 +29,6 @@ export function DashboardDiscipline({ evidence, plan, dict }: { evidence: Return
     <dl className={styles.facts}><div><dt>{t.checklist}</dt><dd>{plan?.checklist.length ? plan.checklist.filter(item => item.done).length + " / " + plan.checklist.length : "—"}</dd></div><div><dt>{t.review}</dt><dd>{plan?.review?.completedAt ? t.reviewDone : t.reviewPending}</dd></div></dl>
     <a className={styles.link} href="/journal?tab=plan">{t.quickReview} →</a>
   </section>;
-}
-
-/** Daily workspace, intentionally independent of analytical filters. No inferred risk remainder. */
-export function DashboardToday({ plan, todayTrades, accounts, unit, dict, lang, timezone, onOpen, onAddTrade, onAddNoTrade, onAddNote }: { plan?: TradingPlan; todayTrades: Trade[]; accounts: Account[]; unit: DashboardUnit; dict: Dictionary; lang: string; timezone: string; onOpen: (trade: Trade) => void; onAddTrade: () => void; onAddNoTrade: () => void; onAddNote: () => void }) {
-  const t = dict.journal.dashboard2;
-  const currency = accounts.find(account => account.id === todayTrades[0]?.accountId)?.currency;
-  const result = dashboardResult(todayTrades, accounts, unit);
-  const value = result === null ? "—" : unit === "R" ? result.toFixed(2) + " R" : unit === "percent" ? result.toFixed(2) + "%" : new Intl.NumberFormat(lang, { style: "currency", currency: currency || "USD" }).format(result);
-  const latest = todayTrades.reduce<Trade | undefined>((last, trade) => !last || tradeInstant(trade) > tradeInstant(last) ? trade : last, undefined);
-  return <aside className={styles.today} data-testid="today-panel" aria-label={dict.journal.overview.todayTitle}>
-    <header><h3>{dict.journal.overview.todayTitle}</h3><time dateTime={dayKeyInZone(new Date(), timezone)}>{new Intl.DateTimeFormat(lang, { timeZone: timezone, day: "numeric", month: "long", weekday: "short" }).format(new Date())}</time></header>
-    <p className={styles.note}>{t.today}</p>
-    <div className={styles.todayResult}><span>{t.dailyResult}</span><strong className={result === null || result === 0 ? "text-tx" : result > 0 ? "text-long" : "text-short"}>{value}</strong><small>{t.closed}: {todayTrades.length}</small></div>
-    <div className={styles.todaySection}><h4>{dict.journal.overview.todayPlan}</h4>{plan ? <dl className={styles.facts}>
-      <div><dt>{t.checklist}</dt><dd>{plan.checklist.length ? plan.checklist.filter(item => item.done).length + " / " + plan.checklist.length : "—"}</dd></div>
-      <div><dt>{t.review}</dt><dd>{plan.review?.completedAt ? t.reviewDone : t.reviewPending}</dd></div>
-      <div><dt>{t.planRisk}</dt><dd>{planLimitText(plan.limits?.maxDailyLoss)}</dd></div>
-    </dl> : <p className={styles.note}>{t.noPlan}</p>}</div>
-    <div className={styles.todaySection}><h4>{dict.journal.overview.lastTrade}</h4>{latest ? <DashboardTradeList trades={[latest]} accounts={accounts} dict={dict} lang={lang} timezone={timezone} onOpen={onOpen}/> : <p className={styles.note}>{t.noTrades}</p>}</div>
-    <div className={styles.disciplineFooter}><a className={styles.link} href="/journal?tab=plan">{t.plan} →</a><details className={styles.inlineInfo}><summary aria-label={t.summaryInfo}>ⓘ</summary><p>{t.todayScope}</p></details></div>
-    <div className={styles.quickActions}><button onClick={onAddTrade}><Plus size={13}/>{dict.journal.overview.addTrade}</button><button onClick={onAddNoTrade}><CircleSlash size={13}/>{dict.journal.overview.addNoTrade}</button><button onClick={onAddNote}><StickyNote size={13}/>{dict.journal.overview.addNote}</button></div>
-  </aside>;
 }
 
 export function DashboardDistribution({ stats, dict }: { stats: JournalAnalytics; dict: Dictionary }) {

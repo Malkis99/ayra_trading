@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { EquityPoint } from "@/lib/journal/stats";
 import type { Dictionary } from "@/lib/i18n/types";
 
@@ -19,6 +19,18 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   dict,
   compact = false,
 }) => {
+  const plotRef = useRef<HTMLDivElement>(null);
+  const [plotWidth, setPlotWidth] = useState(340);
+  const hasPoints = Boolean(points?.length);
+  useEffect(() => {
+    const plot = plotRef.current;
+    if (!compact || !hasPoints || !plot) return;
+    const measure = () => { if (plot.clientWidth > 0) setPlotWidth(plot.clientWidth); };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure); observer.observe(plot);
+    return () => observer.disconnect();
+  }, [compact, hasPoints]);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   if (!points || points.length === 0) {
@@ -42,8 +54,8 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
   const maxY = Math.max(1, ...yValues);
   const yRange = maxY - minY || 1;
 
-  const width = compact ? 340 : 600;
-  const height = compact ? 160 : 200;
+  const width = compact ? plotWidth : 600;
+  const height = compact ? 112 : 200;
   const padding = { top: 20, right: 20, bottom: 35, left: 45 };
 
   const chartWidth = width - padding.left - padding.right;
@@ -93,7 +105,7 @@ export const EquityCurve: React.FC<EquityCurveProps> = ({
       </div>
 
       {compact && <p className="text-[10px] text-mu">{points.length === 2 ? dict.journal.dashboard2.single : dict.journal.dashboard2.curveNote}</p>}
-      <div className="relative w-full overflow-hidden select-none">
+      <div ref={plotRef} data-testid={compact ? "dashboard-plot" : undefined} className="relative w-full overflow-hidden select-none">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-auto overflow-visible cursor-crosshair"

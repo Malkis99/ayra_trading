@@ -2,8 +2,9 @@ import { test, expect } from "@playwright/test";
 import { seedJournalV2 } from "./helpers/journal-v2";
 import fs from "node:fs";
 import { ru } from "../lib/i18n/dictionaries/ru";
+import { en } from "../lib/i18n/dictionaries/en";
 test.use({ timezoneId: "UTC", reducedMotion: "reduce" });
-for (const lang of ["ru", "en"]) for (const width of [360, 390, 768, 1280, 1440, 1600]) {
+for (const lang of ["ru", "en"]) for (const width of [360, 390, 768, 1024, 1280, 1440, 1600]) {
   test(`dashboard layout ${lang} ${width}`, async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
     await seedJournalV2(page, lang); await page.setViewportSize({ width, height: 1000 });
@@ -27,6 +28,29 @@ for (const lang of ["ru", "en"]) for (const width of [360, 390, 768, 1280, 1440,
       const recent = await page.getByTestId("dashboard-recent").boundingBox(), discipline = await page.getByTestId("dashboard-discipline").boundingBox(), curve = await page.getByTestId("dashboard-curve").boundingBox();
       expect(recent!.x).toBeLessThan(discipline!.x); expect(discipline!.x).toBeLessThan(curve!.x);
       expect(Math.abs(recent!.y - curve!.y)).toBeLessThan(2);
+      const row = await page.getByTestId("dashboard-work-row").boundingBox();
+      const gap = await page.getByTestId("dashboard-main").evaluate(el => parseFloat(getComputedStyle(el).rowGap));
+      const bottom = (box: typeof recent) => box!.y + box!.height;
+      expect(Math.abs(calendar!.y - bottom(row) - gap)).toBeLessThan(2);
+      // No dead strip comparable to the previous 74–101 px gap below Discipline.
+      for (const box of [recent, discipline, curve]) expect(calendar!.y - bottom(box)).toBeLessThanOrEqual(gap * 3);
+      const plot = await page.getByTestId("dashboard-plot").boundingBox();
+      expect(plot!.height).toBeLessThanOrEqual(120);
+      expect(plot!.x).toBeGreaterThanOrEqual(curve!.x); expect(plot!.x + plot!.width).toBeLessThanOrEqual(curve!.x + curve!.width + 1);
+    }
+    const rowBox = await page.getByTestId("dashboard-work-row").boundingBox();
+    const sectionGap = await page.getByTestId("dashboard-main").evaluate(el => parseFloat(getComputedStyle(el).rowGap));
+    expect(Math.abs(calendar!.y - rowBox!.y - rowBox!.height - sectionGap)).toBeLessThan(2);
+    const kpiGrid = await page.locator("[data-metric]").first().locator("..").boundingBox();
+    expect(Math.abs(rowBox!.y - kpiGrid!.y - kpiGrid!.height - sectionGap)).toBeLessThan(2);
+    const distributionBox = await page.getByTestId("dashboard-distribution").boundingBox();
+    const curveBox = await page.getByTestId("dashboard-curve").boundingBox();
+    expect(distributionBox!.y).toBeGreaterThan(curveBox!.y);
+    expect(distributionBox!.y + distributionBox!.height).toBeLessThanOrEqual(curveBox!.y + curveBox!.height);
+    for (const id of ["dashboard-recent", "dashboard-discipline", "dashboard-curve", "dashboard-calendar"]) {
+      const box = await page.getByTestId(id).boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(dashboard!.x);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(dashboard!.x + dashboard!.width + 1);
     }
     const today = await page.getByTestId("today-panel").boundingBox();
     if (width >= 1440) expect(today!.x).toBeGreaterThan(dashboard!.x + dashboard!.width);
@@ -36,6 +60,17 @@ for (const lang of ["ru", "en"]) for (const width of [360, 390, 768, 1280, 1440,
     const recentBox = await recent.boundingBox();
     expect(recentBox!.y + recentBox!.height - lastRow!.y - lastRow!.height).toBeLessThan(20);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.DASHBOARD_GEOMETRY) {
+      const boxes = await page.evaluate(() => {
+        const ids = ["dashboard-main", "dashboard-plot", "today-panel", "dashboard-recent", "dashboard-discipline", "dashboard-curve", "dashboard-distribution", "dashboard-calendar", "dashboard-work-row"];
+        const boxes = Object.fromEntries(ids.map(id => { const el = document.querySelector('[data-testid="'+id+'"]')!; const r = el.getBoundingClientRect(); return [id, { x:r.x, y:r.y, width:r.width, height:r.height, bottom:r.bottom }]; }));
+        const kpi = document.querySelector("[data-metric]")!.parentElement!.getBoundingClientRect();
+        const cumulative = document.querySelector('[data-testid="dashboard-curve"]')!.firstElementChild!.getBoundingClientRect();
+        return { ...boxes, kpis:{x:kpi.x,y:kpi.y,width:kpi.width,height:kpi.height,bottom:kpi.bottom}, cumulative:{x:cumulative.x,y:cumulative.y,width:cumulative.width,height:cumulative.height,bottom:cumulative.bottom} };
+      });
+      fs.mkdirSync(process.env.DASHBOARD_GEOMETRY, { recursive: true });
+      fs.writeFileSync(`${process.env.DASHBOARD_GEOMETRY}/${lang}-${width}.json`, JSON.stringify(boxes,null,2));
+    }
     if (process.env.DASHBOARD_SHOTS) {
       fs.mkdirSync(process.env.DASHBOARD_SHOTS, { recursive: true });
       await page.screenshot({ path: `${process.env.DASHBOARD_SHOTS}/${lang}-${width}.png` });
@@ -124,7 +159,7 @@ for (const lang of ["ru", "en"]) for (const width of [390, 1440]) test(`Today wo
   await expect(today).toContainText("2.00 R"); await expect(today).toContainText("3 R");
   const actions = await today.locator("button").evaluateAll(nodes => nodes.filter(node => node.parentElement?.className.includes("quickActions")).map(node => node.getBoundingClientRect().y));
   expect(actions).toHaveLength(3); expect(Math.max(...actions) - Math.min(...actions)).toBeLessThan(2);
-  await expect(today).toContainText("1 / 1"); await expect(today.locator("time")).toHaveAttribute("datetime", "2026-11-29");
+  await expect(today.getByRole("checkbox", { name: (lang === "ru" ? ru : en).journal.tradingPlan.checklistItems.bias_defined })).toBeChecked(); await expect(today.locator("time")).toHaveAttribute("datetime", "2026-11-29");
   // Daily workspace intentionally survives analytical search and account filtering.
   await page.getByTestId("dashboard-toolbar").getByRole("textbox").fill("MISSING");
   await expect(today).toContainText("2.00 R");

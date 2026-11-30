@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useSyncExternalStore } from "react";
 import { Account, Strategy, Trade } from "@/lib/journal/types";
 import {
   calculateJournalAnalytics,
@@ -11,7 +11,7 @@ import {
 } from "@/lib/journal/stats";
 import { EquityCurve } from "./EquityCurve";
 import { DashboardCalendar } from "./DashboardCalendar";
-import { DashboardDiscipline, DashboardDistribution, DashboardTradeList, DashboardToday } from "./DashboardPanels";
+import { DashboardDiscipline, DashboardDistribution, DashboardTradeList } from "./DashboardPanels";
 import styles from "./Dashboard.module.css";
 import { dashboardTrades, dashboardResult, completeResult, executionEvidence, tradeInstant } from "@/lib/journal/dashboard";
 import { useJournal } from "@/lib/journal/context";
@@ -24,6 +24,10 @@ import { calculatePropMetrics } from "@/lib/journal/prop";
 import { formatString } from "@/lib/i18n";
 import { Button, FilterChip, Input, Modal } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { TodayPanel } from "./TodayPanel";
+import { AppStorage } from "@/lib/storage";
+import { spaceTabChannel } from "@/lib/auth/space-channel";
+import type { TradingPlan } from "@/lib/journal/types";
 import { DashboardKpiScale } from "./DashboardKpiScale";
 
 interface DashboardTabProps {
@@ -38,6 +42,8 @@ interface DashboardTabProps {
   onAddTrade: () => void;
   onAddNoTrade: () => void;
   onAddNote: () => void;
+  formatTradeValue: (trade: Trade) => string;
+  onOpenPlan: () => void;
   onAddTradeForDate?: (dateStr: string) => void;
   isDemoMode: boolean;
   onEnableDemoMode: () => void;
@@ -63,7 +69,13 @@ function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: 
  * breakdowns by session / strategy / mistake and the Process × Outcome matrix.
  * All numbers come from lib/journal/stats (unchanged).
  */
-export const DashboardTab: React.FC<DashboardTabProps> = ({
+const subscribeSpace = (notify: () => void) => spaceTabChannel.subscribe(() => notify());
+export function DashboardTab(props: DashboardTabProps) {
+  const scope = useSyncExternalStore(subscribeSpace, () => AppStorage.getActiveSpaceId(), () => "guest");
+  return <DashboardWorkspace key={scope} {...props} scope={scope}/>;
+}
+
+const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
   trades,
   accounts,
   strategies = [],
@@ -76,6 +88,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onAddNote,
   onUnitChange,
   onAddTradeForDate,
+  onOpenPlan, formatTradeValue, scope,
   isDemoMode,
   onEnableDemoMode,
   onExitDemoMode,
@@ -83,7 +96,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   lang,
 }) => {
   const a = dict.journal.analytics, t = dict.journal.dashboard2;
-  const { plans, ready, cloudSettled } = useJournal();
+  const { plans, ready, cloudSettled, getTradingPlan, saveTradingPlan, refresh } = useJournal();
   const { gameState } = useGame();
   const timezone = gameState.profile?.timezone || "UTC";
   const [filterAccount, setFilterAccount] = useState<string>("all");
@@ -94,9 +107,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   const filteredTrades = useMemo(() => dashboardTrades(trades, { account: filterAccount, period: filterPeriod, verified: filterVerification === "verified", instrument: filterInstrument }, new Date(), timezone), [trades, filterAccount, filterPeriod, filterVerification, filterInstrument, timezone]);
   const today = dayKeyInZone(new Date(), timezone);
-  const todayTrades = useMemo(() => dashboardTrades(trades, { account: "all", period: "all", verified: false, instrument: "" }, new Date(), timezone).filter(trade => dayKeyInZone(new Date(tradeInstant(trade)), timezone) === today), [trades, timezone, today]);
+
   const todayPlan = isDemoMode ? undefined : plans.find(plan => plan.date === today);
-  const recent = useMemo(() => [...filteredTrades].sort((a,b) => tradeInstant(b)-tradeInstant(a)).slice(0,5),[filteredTrades]);
+  const saveTodayPlan = (next: TradingPlan) => {
+    if (isDemoMode || !ready || !cloudSettled || AppStorage.getActiveSpaceId() !== scope || next.date !== today || today !== dayKeyInZone(new Date(), timezone)) return;
+    const live = getTradingPlan(today);
+    // Do not overwrite a checklist changed in another tab while this view was stale.
+    if (!live || JSON.stringify(live.checklist) !== JSON.stringify(todayPlan?.checklist)) { refresh(); return; }
+    saveTradingPlan({ ...live, checklist: next.checklist, updatedAt: next.updatedAt });
+  };
+  const recent = useMemo(() => [...filteredTrades].sort((a,b) => tradeInstant(b)-tradeInstant(a)).slice(0,4),[filteredTrades]);
   const analytics = useMemo(() => calculateJournalAnalytics(filteredTrades, accounts), [filteredTrades, accounts]);
 
   const propAccountsWithRules = useMemo(
@@ -330,7 +350,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
       <div className={styles.work} data-testid="dashboard-work-row">
         <section className={styles.panel} data-testid="dashboard-recent"><div className="flex items-center justify-between"><h3>{t.recent}</h3><button className={styles.link} onClick={onGoToTrades}>{t.allTrades} →</button></div>{recent.length ? <DashboardTradeList trades={recent} accounts={accounts} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade}/> : <p className={styles.note}>{t.empty}</p>}</section>
-        <DashboardDiscipline evidence={processMetrics} plan={todayPlan} dict={dict}/>
+        <DashboardDiscipline evidence={processMetrics} plan={todayPlan} total={filteredTrades.length} dict={dict}/>
         <section className={styles.curve} data-testid="dashboard-curve"><EquityCurve points={equityPoints} unit={unit} currencySymbol={currencySymbol} dict={dict} compact/><DashboardDistribution stats={analytics} dict={dict}/></section>
       </div>
       <DashboardCalendar trades={filteredTrades} accounts={accounts} unit={unit} onUnitChange={onUnitChange} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade} onAdd={onAddTradeForDate}/>
@@ -346,7 +366,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       )}
 
       </div>
-      <DashboardToday plan={todayPlan} todayTrades={isDemoMode ? [] : todayTrades} accounts={accounts} unit={unit} dict={dict} lang={lang} timezone={timezone} onOpen={onOpenTrade} onAddTrade={onAddTrade} onAddNoTrade={onAddNoTrade} onAddNote={onAddNote}/>
+      <TodayPanel trades={isDemoMode ? [] : trades.filter(trade => !trade.deletedAt && Number.isFinite(Date.parse(trade.openedAt)) && Date.parse(trade.openedAt) <= Date.now())} plan={todayPlan ?? null} onSavePlan={saveTodayPlan} tz={timezone} dict={dict} lang={lang} formatTradeValue={formatTradeValue} onAddTrade={onAddTrade} onAddNoTrade={onAddNoTrade} onAddNote={onAddNote} onOpenPlan={onOpenPlan} onOpenTrade={onOpenTrade} readOnly={isDemoMode || !ready || !cloudSettled}/>
       <Modal
         isOpen={activeTooltip !== null}
         onClose={() => setActiveTooltip(null)}
