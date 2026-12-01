@@ -7,6 +7,7 @@ import { isE2EMockEnabled, getSupabaseEnv } from "@/lib/supabase/config";
 import { mapSupabaseError, type SanitizedErrorInfo } from "./error-sanitizer";
 import { authTabChannel } from "./tab-channel";
 import { AuthGeneration } from "./auth-generation";
+import { SharedProfileRead, type ProfileAnswer } from "./profile-read";
 import { spaceTabChannel } from "./space-channel";
 import { AppStorage, GUEST_SPACE_ID } from "@/lib/storage";
 import { SESSION_MARK_MAX_AGE_S, joinVerifiedReading, mergeSessionEconomy, sessionEconomyOf, tokenClaims, type SessionEconomy } from "@/lib/economy-mode";
@@ -242,10 +243,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   }, []);
 
+  // the sign-in's first moments share one profile read (lib/auth/profile-read.ts)
+  const profileReadRef = useRef(new SharedProfileRead());
   const loadProfile = useCallback(
     // stillCurrent: whether the sign-in this read was started for is still the current one (a late answer after a
-    // sign-out or another sign-in changes nothing)
-    async (userId: string, stillCurrent: () => boolean = () => true) => {
+    // sign-out or another sign-in changes nothing). generation: the sign-in it belongs to; reads of the same account in the
+    // same generation share one request (none given: an explicit refresh or the read after a save, always a new request).
+    async (userId: string, stillCurrent: () => boolean = () => true, generation?: number) => {
       if (mockMode) {
         const { profile: mProfile } = getMockState();
         setProfile(mProfile);
@@ -266,7 +270,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfileStatus((s) => (s === "loaded" ? s : "loading"));
       try {
         // No row is a normal state (new account, nickname not chosen yet), not an error.
-        const { data, error, status } = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
+        const { data, error, status } = await profileReadRef.current.read(userId, generation, async (): Promise<ProfileAnswer> => {
+          const answer = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
+          return { data: answer.data, error: answer.error, status: answer.status ?? null };
+        });
         if (!stillCurrent()) return null;
         if (error) return fail({ status: status ?? null, code: error.code ?? null, message: error.message ?? "" });
         setProfileError(null);
@@ -304,7 +311,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const current = () => generation === undefined || authGenerationRef.current.isCurrent(generation);
       if (!isMounted || !current()) return;
       setUser(u);
-      const loadedProfile = await loadProfile(u.id, current);
+      const loadedProfile = await loadProfile(u.id, current, generation);
 
       if (!isMounted || !current()) return;
 
@@ -455,7 +462,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 const u = toAuthUser(session.user);
                 setSessionEconomy((prev) => mergeSessionEconomy(prev, sessionEconomyOf(session, "cached")));
                 setUser(u);
-                loadProfile(session.user.id, () => authGenerationRef.current.isCurrent(generation));
+                loadProfile(session.user.id, () => authGenerationRef.current.isCurrent(generation), generation);
                 setAuthState("authenticated");
               }
             });
