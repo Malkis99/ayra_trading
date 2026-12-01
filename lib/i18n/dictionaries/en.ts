@@ -4439,6 +4439,7 @@ recover: "Recover local draft",
       otherDevice: "The account that was open on this device has been deleted. Its copy (Journal, game, screenshots) is still kept in this browser.",
       eraseCopy: "Erase the copy",
       keepCopy: "Not now",
+      eraseFailed: "The copy was not fully erased: some data is still in this browser. Try again.",
       backups: "The database backups the cloud service makes are kept for a limited time and then deleted automatically; your account cannot be restored from them. The period is stated in the Privacy Policy.",
       errors: {
         confirm_required: "Type the confirmation word.",

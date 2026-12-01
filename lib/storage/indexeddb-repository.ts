@@ -120,6 +120,11 @@ export class IndexedDBAttachmentRepository implements AttachmentRepository {
     };
     // bytes are read before the transaction opens (it would close while waiting)
     const stored = await toStored(record);
+    // checked again right before the write: the space may have been left, or the account deleted and its copy erased,
+    // while the bytes were read (a late write must not bring the erased screenshots back)
+    if (!AppStorage.isWriteAllowed(boundSpaceId) || (boundSpaceId.startsWith("account:") && AppStorage.isAccountDeleted(boundSpaceId.slice(8)))) {
+      throw new Error(`Write dropped: space "${boundSpaceId}" is no longer writable.`);
+    }
 
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readwrite");

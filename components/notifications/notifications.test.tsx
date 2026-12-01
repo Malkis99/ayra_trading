@@ -7,7 +7,7 @@ import { defaultSettings } from "@/lib/notifications/types";
 import { NotificationRepositoryError } from "@/lib/notifications/repository";
 import { NotificationSettings } from "@/components/settings/NotificationSettings";
 import { NotificationCenter } from "./NotificationCenter";
-import { useNotificationInbox, useUnreadCount } from "@/lib/notifications/use-notifications";
+import { announceNotificationsChanged, useNotificationInbox, useUnreadCount } from "@/lib/notifications/use-notifications";
 
 const mock = vi.hoisted(() => ({ settings: vi.fn(), save: vi.fn(), list: vi.fn(), count: vi.fn(), markRead: vi.fn(), userId: "a", language: "ru" }));
 vi.mock("@/lib/context", () => ({
@@ -118,5 +118,66 @@ describe("notification UI boundaries", () => {
     rerender({ id: "b" });
     await act(async () => { finish(999); });
     expect(result.current).toBe(0);
+  });
+  describe("badge requests on return, failures and reconnect", () => {
+    const back = () => act(async () => { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
+    let now: { mockReturnValue: (n: number) => unknown; mockRestore: () => void };
+    beforeEach(() => { now = vi.spyOn(Date, "now").mockReturnValue(1_000_000); });
+    afterEach(() => now.mockRestore());
+
+    it("returning to the tab asks once; an announced change always asks again", async () => {
+      renderHook(() => useUnreadCount("a"));
+      await waitFor(() => expect(mock.count).toHaveBeenCalledTimes(1));
+      now.mockReturnValue(1_000_000 + 120_000);
+      await back();
+      expect(mock.count).toHaveBeenCalledTimes(2);
+      await act(async () => { announceNotificationsChanged(); });
+      expect(mock.count).toHaveBeenCalledTimes(3);
+    });
+    it("a failed request does not silence the next return, and the next answer shows the new count", async () => {
+      mock.count.mockRejectedValueOnce(new Error("offline"));
+      const { result } = renderHook(() => useUnreadCount("a"));
+      await waitFor(() => expect(mock.count).toHaveBeenCalledTimes(1));
+      mock.count.mockResolvedValue(4);
+      await back(); // at once, without waiting the merge window
+      expect(mock.count).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(result.current).toBe(4));
+    });
+    it("a return while a request is still running waits for it; a quick second return is merged; a later one asks", async () => {
+      let finish!: (n: number) => void;
+      mock.count.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      const { result } = renderHook(() => useUnreadCount("a"));
+      await back();
+      expect(mock.count).toHaveBeenCalledTimes(1);
+      await act(async () => { finish(2); });
+      expect(result.current).toBe(2);
+      now.mockReturnValue(1_000_000 + 500);
+      await back();
+      expect(mock.count).toHaveBeenCalledTimes(1);
+      mock.count.mockResolvedValue(7);
+      now.mockReturnValue(1_000_000 + 2_500);
+      await back();
+      expect(mock.count).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(result.current).toBe(7));
+    });
+    it("the network coming back asks again even right after an answer", async () => {
+      renderHook(() => useUnreadCount("a"));
+      await waitFor(() => expect(mock.count).toHaveBeenCalledTimes(1));
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      expect(mock.count).toHaveBeenCalledTimes(2);
+    });
+    it("after switching accounts a return asks for the new account only, and the old answer never shows", async () => {
+      let finish!: (n: number) => void;
+      mock.count.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      const { result, rerender } = renderHook(({ id }) => useUnreadCount(id), { initialProps: { id: "a" } });
+      mock.count.mockResolvedValue(1);
+      rerender({ id: "b" });
+      await waitFor(() => expect(result.current).toBe(1));
+      now.mockReturnValue(1_000_000 + 10_000);
+      await back();
+      await act(async () => { finish(999); });
+      expect(mock.count.mock.calls.map((c) => c[0])).toEqual(["a", "b", "b"]);
+      expect(result.current).toBe(1);
+    });
   });
 });

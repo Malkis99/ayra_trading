@@ -1,24 +1,12 @@
-import { validateUserId } from "@/lib/storage";
-import { clearedFocus, FocusDataError, migrateFocusV1, parseFocus, patchFocus, type FocusEntry, type FocusPatch } from "@/lib/market/market-focus";
+import { clearedFocus, FocusDataError, parseFocus, patchFocus, type FocusEntry, type FocusPatch } from "@/lib/market/market-focus";
 import type { InstrumentId } from "@/lib/market/instruments";
 import { alertsOf, claimAlert, recordCompletion, type FocusAlert } from "@/lib/market/focus-notifications";
 import type { SessionSettings } from "@/lib/market/sessions";
 import { FOCUS_CATALOG_NOTICE, catalogFromPreference, catalogSnapshot, patchCatalog, type CatalogCommand, type CatalogSnapshot } from "@/lib/market/focus-catalog";
 import { customAlertCurrent, armCustomSelection } from "@/lib/market/custom-session-alerts";
+import { FOCUS_CHANNEL as CHANNEL, FOCUS_DATABASE, FOCUS_EVENT as EVENT, clearFocusSpace, existingFocusDatabase, focusControl, notifyFocus as notify, openFocusDatabase, validateFocusSpace as validateSpace, type FocusNotice } from "./market-focus-db";
 
-export const FOCUS_DATABASE = "ayra_market_focus_v1";
-const EVENT = "ayra-market-focus-change", CHANNEL = "ayra-market-focus-local";
-export type FocusNotice = { spaceId: string; instrumentId: string | null };
-function validateSpace(space: string) {
-  if (space === "guest") return;
-  if (!space.startsWith("account:")) throw new FocusDataError("invalid");
-  validateUserId(space.slice(8));
-}
-function notify(detail: FocusNotice) {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent(EVENT, { detail }));
-  try { const channel = new BroadcastChannel(CHANNEL); channel.postMessage(detail); channel.close(); } catch { /* focus/visibility refresh remains available */ }
-}
+export { FOCUS_DATABASE, type FocusNotice };
 export function subscribeFocus(listener: (notice: FocusNotice) => void) {
   const received = (detail: FocusNotice) => { if (detail && typeof detail.spaceId === "string" && (typeof detail.instrumentId === "string" || detail.instrumentId === null)) listener(detail); };
   const local = (event: Event) => received((event as CustomEvent<FocusNotice>).detail);
@@ -30,31 +18,7 @@ export function subscribeFocus(listener: (notice: FocusNotice) => void) {
 /** Separate local database. No Market cloud events, REST, metadata outbox, or production schema. */
 export class FocusStorage {
   constructor(private name = FOCUS_DATABASE) {}
-  private open(): Promise<IDBDatabase> {
-    return new Promise((resolve, reject) => {
-      let done = false;
-      const request = indexedDB.open(this.name, 2);
-      const fail = () => { done = true; reject(new FocusDataError("storage")); };
-      request.onupgradeneeded = event => {
-        const db = request.result, tx = request.transaction!;
-        if ((event as IDBVersionChangeEvent).oldVersion === 0) {
-          db.createObjectStore("entries", { keyPath: ["spaceId", "instrumentId"] });
-          db.createObjectStore("preferences", { keyPath: "spaceId" });
-        }
-        db.createObjectStore("spaces", { keyPath: "spaceId" });
-        if ((event as IDBVersionChangeEvent).oldVersion === 1) {
-          const cursor = tx.objectStore("entries").openCursor();
-          cursor.onsuccess = () => {
-            const row = cursor.result; if (!row) return;
-            try { const migrated = migrateFocusV1(row.value); if (migrated !== row.value) row.update(migrated); row.continue(); }
-            catch { tx.abort(); }
-          };
-        }
-      };
-      request.onsuccess = () => { request.result.onversionchange = () => request.result.close(); if (done) request.result.close(); else resolve(request.result); };
-      request.onerror = request.onblocked = fail;
-    });
-  }
+  private open(): Promise<IDBDatabase> { return openFocusDatabase(this.name); }
   private async transaction<T>(space: string, storeName: "entries" | "preferences" | "spaces", key: IDBValidKey, write: boolean,
     apply: (raw: unknown, store: IDBObjectStore, preference?: unknown) => T, epoch?: number, withCatalog = false): Promise<T> {
     validateSpace(space);
@@ -78,11 +42,7 @@ export class FocusStorage {
       tx.onabort = tx.onerror = () => { db.close(); reject(failure ?? new FocusDataError("storage")); };
     });
   }
-  private control(raw: unknown, space: string): number {
-    if (raw === undefined) return 0;
-    if (!raw || typeof raw !== "object" || !("spaceId" in raw) || raw.spaceId !== space || !("epoch" in raw) || !Number.isSafeInteger(raw.epoch) || Number(raw.epoch) < 0) throw new FocusDataError("invalid");
-    return Number(raw.epoch);
-  }
+  private control(raw: unknown, space: string): number { return focusControl(raw, space); }
   epoch(space: string) { return this.transaction(space, "spaces", space, false, raw => this.control(raw, space)); }
   read(space: string, id: InstrumentId, epoch?: number) { return this.transaction(space, "entries", [space, id], false, raw => parseFocus(raw, space, id), epoch); }
   private async change(space: string, id: InstrumentId, change: (entry: FocusEntry, preference?: unknown) => { entry: FocusEntry; write: boolean }, epoch?: number, withCatalog = false, current: () => boolean = () => true) {
@@ -179,16 +139,7 @@ export class FocusStorage {
     }, ticket);
   }
   /** A read-only probe never creates an empty database just to export/clear a profile. */
-  private existing(): Promise<IDBDatabase | null> {
-    return new Promise((resolve, reject) => {
-      let absent = false, blocked = false;
-      const request = indexedDB.open(this.name);
-      request.onupgradeneeded = () => { absent = true; request.transaction!.abort(); };
-      request.onerror = () => absent ? resolve(null) : reject(new FocusDataError("storage"));
-      request.onblocked = () => { blocked = true; reject(new FocusDataError("storage")); };
-      request.onsuccess = () => { const db = request.result; db.onversionchange = () => db.close(); if (blocked) db.close(); else if (db.version > 2) { db.close(); reject(new FocusDataError("unsupported")); } else resolve(db); };
-    });
-  }
+  private existing(): Promise<IDBDatabase | null> { return existingFocusDatabase(this.name); }
   async exportSpace(space: string): Promise<FocusSnapshot> {
     validateSpace(space); const db = await this.existing();
     if (!db) return { databaseVersion: 2, entries: [], preferences: null };
@@ -200,23 +151,7 @@ export class FocusStorage {
       tx.onerror = tx.onabort = () => { db.close(); reject(new FocusDataError("storage")); };
     });
   }
-  async clearSpace(space: string) {
-    validateSpace(space); const probe = await this.existing(); if (!probe) return; probe.close();
-    const db = await this.open();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(["entries", "preferences", "spaces"], "readwrite");
-      tx.oncomplete = () => { db.close(); resolve(); };
-      tx.onerror = tx.onabort = () => { db.close(); reject(new FocusDataError("storage")); };
-      try {
-        const control = tx.objectStore("spaces").get(space);
-        control.onsuccess = () => { try { const epoch = this.control(control.result, space) + 1; if (!Number.isSafeInteger(epoch)) throw new FocusDataError("invalid"); tx.objectStore("spaces").put({ spaceId: space, epoch }); } catch { tx.abort(); } };
-        const cursor = tx.objectStore("entries").openCursor();
-        cursor.onsuccess = () => { const row = cursor.result; if (!row) return; try { if (Array.isArray(row.key) && row.key[0] === space) row.delete(); row.continue(); } catch { tx.abort(); } };
-        tx.objectStore("preferences").delete(space);
-      } catch { tx.abort(); }
-    });
-    notify({ spaceId: space, instrumentId: null });
-  }
+  clearSpace(space: string) { return clearFocusSpace(this.name, space); }
 }
 export interface FocusSnapshot { databaseVersion: number; entries: unknown[]; preferences: unknown }
 export const focusStorage = new FocusStorage();
