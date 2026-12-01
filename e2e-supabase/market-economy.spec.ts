@@ -28,6 +28,9 @@ for (const width of [390, 1440]) {
     expect(seed.ok()).toBeTruthy();
     await request.get(mock + "/__test/market-events-fail?on=0");
     const { page } = await marketGuest(browser, width);
+    // Keep an independent card in error so the regression never depends on the live Treasury response.
+    await page.route("**/api/market-economy/monetary?series=yields&range=latest", route =>
+      route.fulfill({ status: 503, json: { status: "error", points: [] } }));
     const locale = width === 390 ? "ru" : "en";
     await page.addInitScript(lang => {
       localStorage.setItem("ayra_guest_dismissed", "1");
@@ -59,12 +62,39 @@ for (const width of [390, 1440]) {
         await page.screenshot({ path: `${process.env.AYRA_ECO_SCREENSHOT_DIR}/economy-${width}.png`, fullPage: true });
       }
       if (width === 390) {
-        await request.get(mock + "/__test/market-events-fail?on=1");
-        await page.reload();
-        await expect(page.getByText("Не удалось обновить данные")).toBeVisible();
-        await request.get(mock + "/__test/market-events-fail?on=0");
-        await page.getByRole("button", { name: "Повторить" }).click();
+        const yieldsError = page.getByTestId("monetary-yields").getByRole("status");
+        await expect(yieldsError).toHaveText("Не удалось обновить данные");
+        // The calendar-derived status owns Retry; monetary card statuses have their own sibling buttons.
+        const refreshError = page.getByTestId("market-economy").getByRole("status").filter({
+          has: page.getByRole("button", { name: "Повторить", exact: true }),
+        });
+        expect((await request.get(mock + "/__test/market-events-fail?on=1")).ok()).toBeTruthy();
+        // Refresh the mounted component: reload would discard the cache whose preservation we need to test.
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(refreshError).toContainText("Не удалось обновить данные");
         await expect(fact).toBeVisible();
+        await expect(gdp.getByText("+2,2%", { exact: true })).toBeVisible();
+        await expect(page.getByTestId("economy-us_nfp").getByText("+165", { exact: true })).toBeVisible();
+        await expect(page.getByTestId("economy-us_jobless_claims").getByText("200", { exact: true })).toBeVisible();
+        await expect(gdp.getByText(/Подтверждено/)).toHaveCount(0);
+
+        expect((await request.get(mock + "/__test/market-events-fail?on=0")).ok()).toBeTruthy();
+        const refreshed = page.waitForResponse(response => {
+          const url = new URL(response.url());
+          return url.origin === mock && url.pathname === "/rest/v1/market_events"
+            && url.searchParams.get("kind") === "eq.release";
+        });
+        await refreshError.getByRole("button", { name: "Повторить", exact: true }).click();
+        const response = await refreshed;
+        expect(response.ok()).toBeTruthy();
+        expect(await response.json()).toEqual(expect.arrayContaining([verified, payrolls, claims]));
+        await expect(refreshError).toHaveCount(0);
+        await expect(gdp.getByText(/Подтверждено/)).toBeVisible();
+        await expect(fact).toBeVisible();
+        await expect(gdp.getByText("+2,2%", { exact: true })).toBeVisible();
+        await expect(page.getByTestId("economy-us_nfp").getByText("+165", { exact: true })).toBeVisible();
+        await expect(page.getByTestId("economy-us_jobless_claims").getByText("200", { exact: true })).toBeVisible();
+        await expect(yieldsError).toHaveText("Не удалось обновить данные");
       }
     } finally {
       await request.get(mock + "/__test/market-events-fail?on=0");
