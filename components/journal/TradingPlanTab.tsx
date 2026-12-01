@@ -1,5 +1,7 @@
 "use client";
 
+import { PlanBackupTools } from "./PlanBackupTools";
+import { planValidation, validPlanDate } from "@/lib/journal/plan-validation";
 import { PlanProgress } from "./PlanProgress";
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useApp } from "@/lib/context";
@@ -17,8 +19,8 @@ import {
   EMOTIONS_CATALOG,
   INSTRUMENT_AUTOCOMPLETE,
 } from "@/lib/journal/types";
-import { getLocalDateString, getMondayLocalDateString } from "@/lib/date-utils";
-import { dayKeyInZone } from "@/lib/day-key";
+import { getLocalDateString } from "@/lib/date-utils";
+import { dayKeyInZone, mondayOfKey } from "@/lib/day-key";
 import { formatString } from "@/lib/i18n";
 import {
   Calendar as CalendarIcon,
@@ -62,7 +64,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   const { gameState, gameDay, checkAndClosePlanQuests, recordPlanAchievements } = useGame();
   const {
     plans,
-    ready, cloudStatus, cloudActive, refresh,
+    ready, cloudFlagKnown, cloudStatus, cloudActive, refresh,
     weekPlans,
     trades,
     strategies,
@@ -119,18 +121,16 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   useEffect(() => {
     const url = new URL(window.location.href);
     const date = url.searchParams.get("date");
-    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date) && new Date(date+'T12:00:00Z').toISOString().slice(0,10) === date) { dayChosen.current = true; setDayStr(date); return; }
+    if (validPlanDate(date)) { dayChosen.current = true; setDayStr(date); return; }
     if (url.searchParams.get("day") !== "tomorrow") return;
     initialDayOffset.current = 1;
     setDayStr(shiftPlanDay(getLocalDateString(new Date(), gameState.profile?.timezone), 1));
     url.searchParams.delete("day");
     window.history.replaceState(window.history.state, "", url.toString());
   }, [gameState.profile?.timezone]);
-  // Selected Week (Date object & Monday YYYY-MM-DD string)
-  const [selectedWeekDate, setSelectedWeekDate] = useState<Date>(new Date());
-  const mondayStr = useMemo(() => {
-    return getMondayLocalDateString(selectedWeekDate, gameState.profile?.timezone);
-  }, [selectedWeekDate, gameState.profile?.timezone]);
+  const weekChosen = useRef(false);
+  const [mondayStr, setMondayStr] = useState(() => mondayOfKey(getLocalDateString(new Date(), gameState.profile?.timezone)));
+  useEffect(() => { if (!weekChosen.current) setMondayStr(mondayOfKey(getLocalDateString(new Date(), gameState.profile?.timezone))); }, [gameState.profile?.timezone]);
 
   // Current Day Plan state
   const [dayPlan, setDayPlan] = useState<TradingPlan>(() => {
@@ -176,8 +176,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   }, [saveTradingPlan, checkAndClosePlanQuests, recordPlanAchievements, trades]);
   const dayRef = useRef(dayPlan);
   const weekRef = useRef(weekPlanState);
-  const writeDay = useRef(savePlanAndCheck); writeDay.current = savePlanAndCheck;
-  const writeWeek = useRef(saveWeekPlan); writeWeek.current = saveWeekPlan;
+  const writeDay = useRef(savePlanAndCheck); writeDay.current = plan => { if (!cloudFlagKnown) throw new Error("Cloud policy unknown; draft retained"); return savePlanAndCheck(plan); };
+  const writeWeek = useRef(saveWeekPlan); writeWeek.current = plan => { if (!cloudFlagKnown) throw new Error("Cloud policy unknown; draft retained"); return saveWeekPlan(plan); };
   const readDay = useRef(getTradingPlan); readDay.current = getTradingPlan;
   const readWeek = useRef(getWeekPlan); readWeek.current = getWeekPlan;
   const dayQueue = useMemo(() => new ReliablePlanQueue<TradingPlan>('day', scope,
@@ -218,8 +218,9 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     mounted.current = true;
     const beforeUnload = (event: BeforeUnloadEvent) => { if (dayQueue.hasPending() || weekQueue.hasPending()) { event.preventDefault(); event.returnValue = ""; } };
     window.addEventListener("beforeunload", beforeUnload);
+    const unbind = spaceTabChannel.subscribe(() => { if (AppStorage.getActiveSpaceId() !== scope) { dayQueue.stop(); weekQueue.stop(); } });
     const unregister = AppStorage.registerFlushHandler(async oldScope => { if (oldScope === scope) await flushPending(); });
-    return () => { mounted.current = false; unregister(); window.removeEventListener("beforeunload", beforeUnload); void flushPending(); };
+    return () => { mounted.current = false; unregister(); if (AppStorage.getActiveSpaceId() !== scope) { dayQueue.stop(); weekQueue.stop(); } window.removeEventListener("beforeunload", beforeUnload); void flushPending().finally(unbind); };
   }, [flushPending, dayQueue, weekQueue, scope]);
   const updateDayPlan = useCallback((updater: (previous: TradingPlan) => TradingPlan) => {
     dayChosen.current = true;
@@ -250,20 +251,16 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   // Week Navigation handlers
   const handlePrevWeek = async () => {
     if (!await flushPending()) return;
-    const prev = new Date(selectedWeekDate);
-    prev.setDate(prev.getDate() - 7);
-    setSelectedWeekDate(prev);
+    weekChosen.current = true; setMondayStr(previous => shiftPlanDay(previous, -7));
   };
 
   const handleNextWeek = async () => {
     if (!await flushPending()) return;
-    const next = new Date(selectedWeekDate);
-    next.setDate(next.getDate() + 7);
-    setSelectedWeekDate(next);
+    weekChosen.current = true; setMondayStr(previous => shiftPlanDay(previous, 7));
   };
 
   const handleThisWeek = async () => {
-    if (await flushPending()) setSelectedWeekDate(new Date());
+    if (await flushPending()) { weekChosen.current = true; setMondayStr(mondayOfKey(getLocalDateString(new Date(), gameState.profile?.timezone))); }
   };
 
   // Copy previous day's plan
@@ -395,7 +392,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     if (!trimmed) return;
     updateDayPlan((prev) => ({
       ...prev,
-      checklist: [...prev.checklist, { text: trimmed.slice(0, 80), done: false }],
+      checklist: [...prev.checklist, { id: crypto.randomUUID(), text: trimmed.slice(0, 80), done: false }],
     }));
     setCustomChecklistInput("");
   };
@@ -544,6 +541,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
         )}
       </div>
 
+      {planValidation(mode === "day" ? dayPlan : weekPlanState).length > 0 && <p role="alert" className="text-xs text-danger">{dict.journal.planWorkspace.invalidLimits}</p>}
+      <PlanBackupTools/>
       {saveStatus === 'conflict' && <div className="space-y-2">
         <p role="alert" className="text-sm text-danger">{dict.journal.planWorkspace.conflict}</p>
         <details><summary>{dict.journal.planWorkspace.compare}</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify({draft: mode === 'day' ? dayPlan : weekPlanState, saved: mode === 'day' ? getTradingPlan(dayStr) : getWeekPlan(mondayStr)}, null, 2)}</pre></details>
@@ -1019,7 +1018,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                     aria-label={dict.journal.tradingPlan.maxTrades}
                     value={dayPlan.limits?.maxTrades != null ? dayPlan.limits.maxTrades : ""}
                     onChange={(e) => {
-                      const val = e.target.value ? parseInt(e.target.value, 10) : undefined;
+                      const val = e.target.value ? Number(e.target.value) : undefined;
                       handleUpdateLimits((prev) => ({
                         ...prev,
                         maxTrades: val,

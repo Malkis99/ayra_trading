@@ -512,6 +512,8 @@ export function exportProfileDataJSON(
         strategies?: any[];
         noTrades?: any[];
         attachments?: any[];
+        plans?: unknown[];
+        weekPlans?: unknown[];
       }
     | Date,
   exportedAtDate: Date = new Date()
@@ -523,6 +525,8 @@ export function exportProfileDataJSON(
         strategies?: any[];
         noTrades?: any[];
         attachments?: any[];
+        plans?: unknown[];
+        weekPlans?: unknown[];
       }
     | undefined;
   let actualDate = exportedAtDate;
@@ -568,6 +572,8 @@ export function exportProfileDataJSON(
       strategies: journalData?.strategies || [],
       noTrades: journalData?.noTrades || [],
       attachments: journalData?.attachments || [],
+      plans: journalData?.plans || [],
+      weekPlans: journalData?.weekPlans || [],
       imagesIncluded: false,
     },
   };

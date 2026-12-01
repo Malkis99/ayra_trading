@@ -38,6 +38,11 @@ describe('plan persistence',()=>{
   const queue=new ReliablePlanQueue('week','guest',key=>repo.getWeekPlan(key),value=>repo.saveWeekPlan(value),()=>{},()=>{});
   queue.enqueue({...week,focus:'one'});const first=queue.flush();queue.enqueue({...week,focus:'two'});expect(await first).toBe(true);expect(await queue.flush()).toBe(true);expect(repo.getWeekPlan(week.weekStartDate)?.focus).toBe('two');
  });
+ it('an ended editor cannot write on A → B → A, and durable recovery remains explicit',async()=>{
+  const repo=new LocalStorageJournalRepository(),state=vi.fn();const queue=new ReliablePlanQueue('day','guest',key=>repo.getTradingPlan(key),value=>repo.saveTradingPlan(value),state,()=>{});
+  queue.enqueue(p);queue.stop();AppStorage.setUserId('00000000-0000-4000-8000-00000000000a');AppStorage.setUserId(null);
+  expect(await queue.flush()).toBe(false);expect(repo.getTradingPlan(p.date)).toBeNull();expect(await planDrafts.list('guest')).toHaveLength(1);expect(state).not.toHaveBeenCalledWith('saved');
+ });
  it('refuses unlocked writes; failed delete never reports success',async()=>{
   Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});const repo=new LocalStorageJournalRepository(),state=vi.fn();
   const queue=new ReliablePlanQueue('day','guest',key=>repo.getTradingPlan(key),value=>repo.saveTradingPlan(value),state,()=>{});queue.enqueue(p);expect(await queue.flush()).toBe(false);expect(repo.getTradingPlan(p.date)).toBeNull();

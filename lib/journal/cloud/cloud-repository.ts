@@ -20,6 +20,7 @@ import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { JOURNAL_CLOUD_FLAG_TTL_MS, SYNC_FLUSH_ON_SIGN_OUT_MS } from "./config";
 import type { JournalCloudRemote } from "./remote";
 import { changedEntries, entryKey, entryVersion, importBatchEntries, snapshotEntries, versionMap, type CloudEntry, type JournalCloudTable } from "./records";
+import { withPlanLock } from "../plan-persistence";
 import { readBase } from "./sync-merge";
 import { outboxKey } from "./outbox";
 import {
@@ -270,6 +271,7 @@ export class CloudJournalRepository implements JournalRepository {
     if (!engine) {
       engine = new JournalSyncEngine(userId, {
         remote: this.remote!,
+        localChange: run => typeof navigator !== "undefined" && navigator.locks ? withPlanLock(`account:${userId}`, run) : Promise.resolve().then(run),
         readJournal: this.readJournal,
         writeJournal: this.writeJournal,
         cloudReady: this.cloudReady,
@@ -595,6 +597,9 @@ export class CloudJournalRepository implements JournalRepository {
   }
   deleteNoTrade(id: string): boolean {
     return this.write(() => this.local.deleteNoTrade(id));
+  }
+  restorePlanRecords(records: { plans: TradingPlan[]; weekPlans: WeekPlan[] }): number {
+    return this.write(() => this.local.restorePlanRecords(records));
   }
   saveTradingPlan(plan: TradingPlan): TradingPlan {
     return this.write(() => this.local.saveTradingPlan(plan));

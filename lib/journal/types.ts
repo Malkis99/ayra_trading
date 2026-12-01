@@ -367,6 +367,7 @@ export interface PlanLimits {
 }
 
 export interface PlanChecklistItem {
+  id?: string; // Stable identity for new rows; legacy dictionary keys remain valid.
   key?: string; // Dictionary key for standard items (e.g., "bias_defined")
   text?: string; // Custom item text
   done: boolean;
@@ -502,6 +503,7 @@ export interface JournalRepository {
 
   getTradingPlan(date: string): TradingPlan | null;
   getTradingPlans(): TradingPlan[];
+  restorePlanRecords?(records: { plans: TradingPlan[]; weekPlans: WeekPlan[] }): number;
   saveTradingPlan(plan: TradingPlan): TradingPlan;
   deleteTradingPlan(date: string): boolean;
 

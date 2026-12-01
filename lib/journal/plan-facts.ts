@@ -35,7 +35,8 @@ export function planDayFactsV1(plan: TradingPlan | null, trades: Trade[], contex
     methodology:PLAN_FACTS_VERSION,coverage:{assessed,total},
   });
   const first = rows.length ? Math.min(...rows.map(t=>Date.parse(t.openedAt))) : null;
-  const savedAt = validInstant(live?.firstSavedAt);
+  const rawSavedAt = validInstant(live?.firstSavedAt);
+  const savedAt = rawSavedAt !== null && rawSavedAt <= Date.parse(context.asOf) ? rawSavedAt : null;
   const cap = live?.limits?.maxTrades, validCap = finite(cap) && Number.isInteger(cap) && cap >= 0;
   const bias = (live?.bias ?? []).filter(item=>named(item.instrument) && ['bullish','bearish','neutral'].includes(item.direction ?? ''));
   const actual = [...new Set(rows.map(t=>instrumentIdentity(t.instrument)).filter(Boolean))];
@@ -43,9 +44,11 @@ export function planDayFactsV1(plan: TradingPlan | null, trades: Trade[], contex
   const checks = executionEvidence(rows);
   const review = live?.review;
   const completed = !!validInstant(review?.completedAt) && Date.parse(review!.completedAt!) <= Date.parse(context.asOf);
+  const answerAt = validInstant(review?.followedPlanConfirmedAt);
+  const explicitAnswer = answerAt !== null && answerAt <= Date.parse(context.asOf);
   const reviewFilled = review ? {
     rating: Number.isInteger(review.rating) && review.rating >= 1 && review.rating <= 5,
-    selfAssessment: !!validInstant(review.followedPlanConfirmedAt), emotions: Array.isArray(review.emotions) && review.emotions.length > 0,
+    selfAssessment: explicitAnswer, emotions: Array.isArray(review.emotions) && review.emotions.length > 0,
     worked:named(review.whatWorked), improve:named(review.whatToImprove), lesson:named(review.lesson),
   } : null;
   return {
@@ -65,7 +68,7 @@ export function planDayFactsV1(plan: TradingPlan | null, trades: Trade[], contex
     processScore:fact(checks.avgScore,checks.rated?'self_reported':'unknown',checks.rated?null:'no_saved_scores',checks.rated,rows.length),
     reviewCompleted:fact(completed,'confirmed',completed?'complete_button_recorded':'not_completed'),
     reviewCompleteness:fact(reviewFilled,'self_reported',review?'fields_only_not_quality':'no_review'),
-    selfAssessment:fact(review?.followedPlanConfirmedAt ? review.followedPlan : null,review?.followedPlanConfirmedAt?'self_reported':'unknown',review?.followedPlanConfirmedAt?null:'no_explicit_self_assessment'),
+    selfAssessment:fact(explicitAnswer ? review!.followedPlan : null,explicitAnswer?'self_reported':'unknown',explicitAnswer?null:'no_explicit_self_assessment'),
     noTaggedViolations:fact(rows.filter(t=>!t.mistakes?.length&&!Object.values(t.ruleChecks??{}).includes('failed')).length,'self_reported','absence_of_tags_is_not_proof'),
   };
 }

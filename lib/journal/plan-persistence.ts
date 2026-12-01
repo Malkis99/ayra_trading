@@ -1,5 +1,8 @@
 import type { TradingPlan, WeekPlan } from './types';
+import { planValidation } from './plan-validation';
 import { AppStorage } from '@/lib/storage';
+import { planDrafts } from '@/lib/storage/plan-drafts';
+export { planDrafts } from '@/lib/storage/plan-drafts';
 
 export type PlanRecord = TradingPlan | WeekPlan;
 export type PlanWriteState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
@@ -37,33 +40,6 @@ export async function withPlanLock<T>(scope: string, run: () => T): Promise<T> {
   });
 }
 
-let database: Promise<IDBDatabase> | undefined;
-function db(): Promise<IDBDatabase> {
-  if (!database) database = new Promise((resolve, reject) => {
-    const request = indexedDB.open('ayra-plan-drafts', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('drafts', { keyPath: 'id' });
-    request.onsuccess = () => { request.result.onversionchange = () => { request.result.close(); database = undefined; }; resolve(request.result); };
-    request.onerror = () => { database = undefined; reject(request.error); };
-    request.onblocked = () => { database = undefined; reject(new Error('Draft storage blocked')); };
-  });
-  return database;
-}
-async function draftsTransaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const database = await db();
-  return new Promise((resolve, reject) => {
-    const tx = database.transaction('drafts', mode), request = run(tx.objectStore('drafts'));
-    tx.oncomplete = () => resolve(request.result);
-    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('Draft write failed'));
-  });
-}
-export const planDrafts = {
-  put: (draft: PlanDraft) => draftsTransaction('readwrite', store => store.put(draft)),
-  remove: (id: string) => draftsTransaction('readwrite', store => store.delete(id)),
-  async list(scope: string): Promise<PlanDraft[]> {
-    return (await draftsTransaction('readonly', store => store.getAll()) as PlanDraft[]).filter(row => row.scope === scope);
-  },
-};
-
 /** Durable drafts are evidence of unsaved intent, never a second source of confirmed Journal records. */
 export class ReliablePlanQueue<T extends PlanRecord> {
   private base: T | null = null;
@@ -72,6 +48,8 @@ export class ReliablePlanQueue<T extends PlanRecord> {
   private durable: Promise<unknown> = Promise.resolve();
   private running: Promise<boolean> | null = null;
   private readonly id = crypto.randomUUID();
+  private stopped = false;
+  stop() { this.stopped = true; clearTimeout(this.timer); }
   private recoveryId: string | null = null;
   constructor(private kind: 'day' | 'week', private scope: string,
     private read: (key: string) => T | null, private save: (value: T) => T,
@@ -102,15 +80,17 @@ export class ReliablePlanQueue<T extends PlanRecord> {
       try {
         await this.durable; // recovery must be durable before attempting the confirmed Journal write
         const saved = await withPlanLock(this.scope, () => {
+          if (this.stopped) throw new Error("Plan editor generation ended");
           const value = mergePlan(draft.base, draft.value, this.read(draft.key));
+          if (planValidation(value).length) throw new Error("Invalid plan values");
           return this.save(value);
         });
         this.base = saved;
         if (this.pending === draft) {
           this.pending = null;
-          await planDrafts.remove(this.id);
+          await planDrafts.remove(this.id, draft);
           if (this.recoveryId) { await planDrafts.remove(this.recoveryId); this.recoveryId = null; }
-          this.saved(saved, draft.value); this.state('saved');
+          this.saved(saved, draft.value); if (!this.pending) this.state('saved');
         } else if (this.pending) {
           this.pending = { ...this.pending, base: saved, value: mergePlan(draft.value, this.pending.value, saved) };
           const next = this.pending;

@@ -31,7 +31,7 @@ import { Shield, TrendingUp, Brain, Target, Smile, BookOpen, Activity, Zap, Down
 export function StatsTab() {
   const { dict, showToast, openAddModal } = useApp();
   const { gameState } = useGame();
-  const { trades: journalTrades } = useJournal();
+  const { trades: journalTrades, getAllRecords } = useJournal();
 
   // Stats tab period switch: "7d" | "30d" | "90d" | "all"
   const [statsPeriod, setStatsPeriod] = useState<"7d" | "30d" | "90d" | "all">("30d");
@@ -44,7 +44,7 @@ export function StatsTab() {
   const handleExportJSON = async () => {
     const scope = captureMarketAccount(() => AppStorage.getUserId());
     try {
-      const profileData = JSON.parse(exportProfileDataJSON(gameState));
+      const profileData = JSON.parse(exportProfileDataJSON(gameState, getAllRecords()));
       const marketFocus = await focusStorage.exportSpace(AppStorage.getActiveSpaceId());
       if (!scope.current()) return;
       const blob = new Blob([JSON.stringify({ ...profileData, marketFocus }, null, 2)], { type: "application/json" });

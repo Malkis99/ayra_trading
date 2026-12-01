@@ -17,6 +17,7 @@ import { IndexedDBAttachmentRepository } from "./attachments/indexeddb-repositor
 import { AppStorage } from "@/lib/storage";
 import { readStorageItemOrThrow } from "@/lib/storage/strict-read";
 import { sanitizePreferences } from "./preferences";
+import { planValidation } from "./plan-validation";
 import { stampReview } from "./backtest";
 import type { JournalPreferences } from "./types";
 
@@ -275,6 +276,16 @@ export class LocalStorageJournalRepository implements JournalRepository {
     if (!this.softDelete(data.accounts, (a) => a.id === id)) return false;
     this.saveData(data);
     return true;
+  }
+
+  /** Already validated and serialized by the Plan restore adapter; no rewards, no implicit overwrite. */
+  restorePlanRecords(records: { plans: TradingPlan[]; weekPlans: WeekPlan[] }): number {
+    if ([...records.plans, ...records.weekPlans].some(record => planValidation(record).length)) throw new Error("Invalid plan backup");
+    const data = this.loadData(true); let added = 0;
+    for (const plan of records.plans) if (!plan.deletedAt && !data.plans.some(old => old.date === plan.date)) { data.plans.push({...plan}); added++; }
+    for (const plan of records.weekPlans) if (!plan.deletedAt && !data.weekPlans.some(old => old.weekStartDate === plan.weekStartDate)) { data.weekPlans.push({...plan}); added++; }
+    if (added) this.saveData(data, true);
+    return added;
   }
 
   getTradingPlans(): TradingPlan[] {

@@ -71,6 +71,7 @@ export default function JournalPage() {
     deleteStrategy,
     saveNoTrade,
     deleteNoTrade,
+    plans, weekPlans,
     preferences, ready, cloudSettled,
   } = useJournal();
 
@@ -206,7 +207,7 @@ export default function JournalPage() {
 
   // Export JSON (guaranteed to export only real journal data, never demo data)
   const handleExportJSON = () => {
-    const jsonStr = exportProfileDataJSON(gameState, { accounts, trades });
+    const jsonStr = exportProfileDataJSON(gameState, { accounts, trades, plans, weekPlans });
     const blob = new Blob([jsonStr], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");

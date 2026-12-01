@@ -25,6 +25,8 @@ export function PlanProgress({from, to, accounts='all', days=30}: {from?:string;
       <p className="my-2 text-xs text-mu">{t.coverage} · {t.localSource} · v{data.methodology}</p>
       {!data.daily.length ? <p className="text-xs text-mu">{t.empty}</p> : <ul className="divide-y divide-line">{data.daily.map(({date,facts})=><li key={date} className="py-2 space-y-1 text-xs">
         <a className="text-vi underline" href={`/journal?tab=plan&date=${date}`}>{date}</a>
+        <p>{dict.journal.planWorkspace.firstSave}: {facts.firstSavedAt.value ?? '—'} · {facts.savedBeforeFirstTrade.value === null ? t.unknown : facts.savedBeforeFirstTrade.value ? dict.journal.planWorkspace.yes : dict.journal.planWorkspace.no}</p>
+        <p>{dict.journal.tradingPlan.biasTitle}: {facts.sections.value?.bias ?? '—'} · {dict.journal.tradingPlan.levelsTitle}: {facts.sections.value?.levels ?? '—'} · {dict.journal.tradingPlan.eventsTitle}: {facts.sections.value?.events ?? '—'}</p>
         <p>{t.trades}: {facts.trades.value} / {facts.maxTrades.value??'—'} · {t.currentLimit} · {t.checklist}: {facts.checklist.value?`${facts.checklist.value.done}/${facts.checklist.value.total}`:'—'}</p>
         <p>{t.assessedRules}: {facts.ruleChecks.value?.passed??0}/{facts.ruleChecks.value?.assessed??0} · {t.biasCoverage}: {facts.biasCoverage.value?`${facts.biasCoverage.value.covered}/${facts.biasCoverage.value.total}`:'—'}</p>
         <p>{t.selfAssessment}: {facts.selfAssessment.value?dict.journal.tradingPlan[facts.selfAssessment.value==='yes'?'followedYes':facts.selfAssessment.value==='partly'?'followedPartly':'followedNo']:t.unknown} · {t.reviewFields}: {facts.reviewCompleteness.value?`${Object.values(facts.reviewCompleteness.value).filter(Boolean).length}/6`:'—'}</p>
