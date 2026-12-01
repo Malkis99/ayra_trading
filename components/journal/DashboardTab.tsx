@@ -1,4 +1,5 @@
 "use client";
+import { withPlanLock } from "@/lib/journal/plan-persistence";
 
 import React, { useState, useMemo, useSyncExternalStore } from "react";
 import { Account, Strategy, Trade } from "@/lib/journal/types";
@@ -110,12 +111,14 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
   const today = dayKeyInZone(new Date(), timezone);
 
   const todayPlan = isDemoMode ? undefined : plans.find(plan => plan.date === today);
-  const saveTodayPlan = (next: TradingPlan) => {
+  const saveTodayPlan = async (next: TradingPlan) => {
     if (isDemoMode || !ready || !cloudSettled || AppStorage.getActiveSpaceId() !== scope || next.date !== today || today !== dayKeyInZone(new Date(), timezone)) return;
+    try { await withPlanLock(scope, () => {
     const live = getTradingPlan(today);
     // Do not overwrite a checklist changed in another tab while this view was stale.
     if (!live || JSON.stringify(live.checklist) !== JSON.stringify(todayPlan?.checklist)) { refresh(); return; }
     saveTradingPlan({ ...live, checklist: next.checklist, updatedAt: next.updatedAt });
+    }); } catch { refresh(); }
   };
   const recent = useMemo(() => [...filteredTrades].sort((a,b) => tradeInstant(b)-tradeInstant(a)).slice(0,4),[filteredTrades]);
   const analytics = useMemo(() => calculateJournalAnalytics(filteredTrades, accounts), [filteredTrades, accounts]);

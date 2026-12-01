@@ -295,7 +295,7 @@ export class LocalStorageJournalRepository implements JournalRepository {
   deleteTradingPlan(date: string): boolean {
     const data = this.loadData();
     if (!this.softDelete(data.plans, (p) => p.date === date)) return false;
-    this.saveData(data);
+    this.saveData(data, true);
     return true;
   }
 
@@ -317,7 +317,7 @@ export class LocalStorageJournalRepository implements JournalRepository {
   deleteWeekPlan(weekStartDate: string): boolean {
     const data = this.loadData();
     if (!this.softDelete(data.weekPlans, (p) => p.weekStartDate === weekStartDate)) return false;
-    this.saveData(data);
+    this.saveData(data, true);
     return true;
   }
 
