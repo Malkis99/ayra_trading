@@ -409,6 +409,56 @@ test.describe("Q4.7-Б1 deleting one's own account (fake Supabase)", () => {
     await otherCtx.close();
   });
 
+  test("deleting on this device while its browser database refuses the erase: no «fully done», the server is not asked again, the notice finishes it", async ({ page, request }) => {
+    const a = await account(page, request, "DelHereFail");
+    await seedCopy(page, `account:${a.userId}`, `ayra:${a.userId}:ayra_attachments_v1`);
+    const deleteCalls: string[] = [];
+    // the deletion itself (a POST); the dialog only reads the state with GET
+    page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/account/delete" && r.method() === "POST") deleteCalls.push(r.method()); });
+    await openDelete(page);
+    // from now on the screenshots' database of this page fails every write (a full disk, a broken database)
+    await page.evaluate(() => {
+      const original = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (this: IDBDatabase, names: string | string[], mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+        if (mode === "readwrite" && ([] as string[]).concat(names).includes("attachments")) throw new DOMException("disk full", "QuotaExceededError");
+        return original.call(this, names, mode, options);
+      };
+    });
+    await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
+    await page.getByTestId("delete-account-submit").click();
+    await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+    // the server part is done once; the device part is said to be unfinished, and its copy is still here and offered
+    await expect(page.getByTestId("toast")).toContainText("Копию на этом устройстве стереть полностью не удалось");
+    expect((await deletion(request, a.email)).exists).toBe(false);
+    expect(deleteCalls).toEqual(["POST"]);
+    expect((await copyLeft(page, a.userId)).screenshots).toBe(1);
+    await expect(page.getByTestId("deleted-account-notice")).toBeVisible({ timeout: 20_000 });
+    // the database works again after a reload: the notice finishes the erase
+    await page.reload();
+    await page.getByTestId("deleted-account-erase").click();
+    await expect(page.getByTestId("deleted-account-notice")).toHaveCount(0);
+    expect(await copyLeft(page, a.userId)).toEqual(erased);
+    expect(deleteCalls).toEqual(["POST"]);
+  });
+
+  test("only the browser databases still keep the copy (an older erase removed the keys first): it is still offered and erased", async ({ page, request, browser }) => {
+    const { a, otherCtx, other } = await deletedElsewhere(page, request, browser, "DelIdbOnly");
+    await other.evaluate((u) => Object.keys(localStorage).filter((k) => k.startsWith(`ayra:${u}:`)).forEach((k) => localStorage.removeItem(k)), a.userId);
+    expect(await copyLeft(other, a.userId)).toEqual({ keys: 0, screenshots: 1, drafts: 1, focus: 1 });
+    await other.reload();
+    await expect(other.getByTestId("deleted-account-notice")).toBeVisible({ timeout: 20_000 });
+    await other.getByTestId("deleted-account-erase").click();
+    await expect(other.getByTestId("deleted-account-notice")).toHaveCount(0);
+    expect(await copyLeft(other, a.userId)).toEqual(erased);
+    expect(await copyLeft(other, null)).toMatchObject(guestKept);
+    // nothing left: not offered again
+    await other.reload({ waitUntil: "load" });
+    await other.waitForTimeout(1500);
+    await expect(other.getByTestId("deleted-account-notice")).toHaveCount(0);
+    await otherCtx.close();
+  });
+
   test("a second tab of the deleting device never writes the deleted account again", async ({ page, request, context }) => {
     const a = await account(page, request, "DelTabs");
     const tab2 = await context.newPage();

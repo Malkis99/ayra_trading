@@ -87,5 +87,122 @@ export async function deleteAccountDeviceData(userId: string): Promise<{ removed
     if (k && k.startsWith(prefix)) keys.push(k);
   }
   for (const k of keys) localStorage.removeItem(k);
+  rememberErased(userId);
   return { removedKeys: keys.length };
+}
+
+/**
+ * The server already deleted the account; erases this device's copy. True only when the copy is fully gone. Never asks the
+ * server again. When even the «deleted» mark could not be stored (storage full), the keys are cleared to make room, the
+ * mark is stored again and the erase repeated, so whatever is left stays offered by the notice instead of being forgotten.
+ */
+export async function eraseAfterServerDeletion(userId: string): Promise<boolean> {
+  try {
+    await deleteAccountDeviceData(userId);
+    return true;
+  } catch {
+    if (AppStorage.isAccountDeleted(userId)) return false;
+  }
+  AppStorage.clear(userId);
+  AppStorage.markAccountDeleted(userId);
+  try {
+    await deleteAccountDeviceData(userId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const ERASED_KEY = "ayra_deleted_erased";
+function erasedAccounts(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(ERASED_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+/** Only an account marked deleted is remembered (a later deletion of an account erased before is looked for afresh). */
+function rememberErased(userId: string) {
+  if (typeof window === "undefined" || !AppStorage.isAccountDeleted(userId)) return;
+  try {
+    const list = erasedAccounts();
+    if (!list.includes(userId)) localStorage.setItem(ERASED_KEY, JSON.stringify([...list, userId].slice(-20)));
+  } catch {
+    // not remembered: the databases are looked at again next time, which is only slower
+  }
+}
+
+/** Whether one store of one database holds a matching record; an absent database or store holds none and is not created. */
+function holds(dbName: string, store: string, match: (key: IDBValidKey, value: unknown) => boolean): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    let absent = false;
+    const request = indexedDB.open(dbName);
+    request.onupgradeneeded = () => {
+      absent = true;
+      request.transaction?.abort();
+    };
+    request.onerror = () => (absent ? resolve(false) : reject(request.error ?? new Error("Storage unavailable")));
+    request.onblocked = () => reject(new Error("Storage blocked"));
+    request.onsuccess = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(store)) {
+        db.close();
+        resolve(false);
+        return;
+      }
+      let found = false;
+      try {
+        const cursor = db.transaction(store, "readonly").objectStore(store).openCursor();
+        cursor.onsuccess = () => {
+          const row = cursor.result;
+          if (!row) { db.close(); resolve(found); return; }
+          if (match(row.key, row.value)) { found = true; db.close(); resolve(true); return; }
+          row.continue();
+        };
+        cursor.onerror = () => { db.close(); reject(cursor.error ?? new Error("Storage read failed")); };
+      } catch (error) {
+        db.close();
+        reject(error);
+      }
+    };
+  });
+}
+
+/** Whether this device's browser databases still keep anything of the account: screenshots, Plan drafts or Market Focus. */
+async function databasesHold(userId: string): Promise<boolean> {
+  const spaceId = `account:${userId}`;
+  const parts = await Promise.all([
+    holds(AppStorage.getAttachmentDbName(userId), "attachments", () => true),
+    holds("ayra-plan-drafts", "drafts", (_key, value) => (value as { scope?: unknown } | undefined)?.scope === spaceId),
+    holds(FOCUS_DATABASE, "entries", (key) => Array.isArray(key) && key[0] === spaceId),
+    holds(FOCUS_DATABASE, "preferences", (key) => key === spaceId),
+  ]);
+  return parts.some(Boolean);
+}
+
+/**
+ * Accounts deleted on the server whose copy is still on this device: by their keys, or — when the keys are already gone
+ * (an older erase removed them first, or a partial one) — by what the browser databases still keep for exactly those
+ * accounts. Only the accounts this device marked deleted are looked at, and only their own databases. A database that
+ * cannot be read counts as still holding the copy (the erase stays offered rather than falsely confirmed).
+ */
+export async function deletedAccountsWithDeviceCopy(): Promise<string[]> {
+  if (typeof window === "undefined") return [];
+  const withKeys = AppStorage.deletedAccountsWithLocalData();
+  const erased = erasedAccounts();
+  const out = [...withKeys];
+  for (const id of AppStorage.deletedAccounts()) {
+    if (withKeys.includes(id) || erased.includes(id)) continue;
+    try {
+      validateUserId(id);
+    } catch {
+      continue;
+    }
+    if (typeof indexedDB === "undefined") continue;
+    const left = await databasesHold(id).catch(() => true);
+    if (left) out.push(id);
+    else rememberErased(id);
+  }
+  return out;
 }

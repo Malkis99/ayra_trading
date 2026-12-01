@@ -5,7 +5,7 @@ import { useApp } from "@/lib/context";
 import { useAuth } from "@/lib/auth/auth-context";
 import { DELETED_ACCOUNTS_EVENT, AppStorage } from "@/lib/storage";
 // the light erase (no Market Focus logic, no Temporal): it is part of every page, never fetched at the moment of erasing
-import { deleteAccountDeviceData } from "@/lib/storage/account-erase";
+import { deleteAccountDeviceData, deletedAccountsWithDeviceCopy } from "@/lib/storage/account-erase";
 
 /**
  * Q4.7-Б1 — on a device of an account that was deleted elsewhere: its copy is still kept here (the journal, the game,
@@ -23,12 +23,22 @@ export function DeletedAccountNotice() {
   useEffect(() => {
     // on every change of who is signed in, and whenever an account is marked deleted — here or in another tab; the mark
     // can come after the sign-out it causes has already been shown (supabase-js may sign out first on a failed refresh)
-    const read = () => setIds(AppStorage.deletedAccountsWithLocalData().filter((id) => AppStorage.getActiveSpaceId() !== `account:${id}`));
+    // a copy counts while its keys or its browser databases keep anything (an older or partial erase may have removed the
+    // keys first); only the latest reading is applied
+    let latest = 0;
+    const visible = (id: string) => AppStorage.getActiveSpaceId() !== `account:${id}`;
+    const read = () => {
+      const mine = ++latest;
+      void deletedAccountsWithDeviceCopy()
+        .catch(() => AppStorage.deletedAccountsWithLocalData())
+        .then((found) => { if (mine === latest) setIds(found.filter(visible)); });
+    };
     read();
     const onStorage = (e: StorageEvent) => { if (e.key === "ayra_deleted_accounts") read(); };
     window.addEventListener(DELETED_ACCOUNTS_EVENT, read);
     window.addEventListener("storage", onStorage);
     return () => {
+      latest = -1;
       window.removeEventListener(DELETED_ACCOUNTS_EVENT, read);
       window.removeEventListener("storage", onStorage);
     };

@@ -4,8 +4,8 @@ import { AppStorage } from "./index";
 import { IndexedDBAttachmentRepository } from "./indexeddb-repository";
 import { planDrafts } from "./plan-drafts";
 import { focusStorage, FOCUS_DATABASE } from "./market-focus";
-import { openFocusDatabase } from "./market-focus-db";
-import { clearSpaceDatabases, deleteAccountDeviceData } from "./account-erase";
+import { clearFocusSpace, openFocusDatabase } from "./market-focus-db";
+import { clearAttachmentStore, clearSpaceDatabases, deleteAccountDeviceData, deletedAccountsWithDeviceCopy, eraseAfterServerDeletion } from "./account-erase";
 import { deleteGuestData } from "./profile-transfer";
 import type { PlanDraft } from "@/lib/journal/plan-persistence";
 
@@ -161,5 +161,87 @@ describe("erasing an account's copy from this device", () => {
     expect(await left(null)).toEqual(none);
     expect(await left(A)).toEqual(full);
     expect(await left(B)).toEqual(full);
+  });
+
+  describe("a deleted account's copy that only the browser databases still keep (keys already gone)", () => {
+    const removeKeys = (user: string) => Object.keys(localStorage).filter((k) => k.startsWith(`ayra:${user}:`)).forEach((k) => localStorage.removeItem(k));
+    const opened = () => {
+      const names: string[] = [];
+      const open = indexedDB.open.bind(indexedDB);
+      vi.spyOn(indexedDB, "open").mockImplementation((name: string, version?: number) => { names.push(name); return open(name, version); });
+      return names;
+    };
+    /** Leaves only one part of A's copy, as an older or interrupted erase could (it removed the keys first). */
+    async function onlyLeft(part: "screenshots" | "drafts" | "focus") {
+      if (part !== "screenshots") await clearAttachmentStore(AppStorage.getAttachmentDbName(A));
+      if (part !== "drafts") await planDrafts.clear(`account:${A}`);
+      if (part !== "focus") await clearFocusSpace(FOCUS_DATABASE, `account:${A}`);
+      removeKeys(A);
+    }
+
+    it.each(["screenshots", "drafts", "focus"] as const)("only %s left: still offered; the erase removes it, then it is not looked for again", async (part) => {
+      AppStorage.markAccountDeleted(A);
+      await onlyLeft(part);
+      expect(AppStorage.deletedAccountsWithLocalData()).toEqual([]);
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+      await deleteAccountDeviceData(A);
+      expect(await left(A)).toEqual(none);
+      const names = opened();
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+      expect(names).toEqual([]);
+    });
+
+    it("only the marked account's own databases are looked at; the guest and B, unmarked, are never offered", async () => {
+      AppStorage.markAccountDeleted(A);
+      removeKeys(A);
+      const names = opened();
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+      expect(names).not.toContain(AppStorage.getAttachmentDbName(B));
+      expect(names).not.toContain(AppStorage.getAttachmentDbName(null));
+      vi.restoreAllMocks();
+      await deleteAccountDeviceData(A);
+      expect(await left(B)).toEqual(full);
+      expect(await left(null)).toEqual(full);
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+    });
+
+    it("a marked account with nothing left anywhere is not offered, and creates no database", async () => {
+      const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+      AppStorage.markAccountDeleted(C);
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+      expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(AppStorage.getAttachmentDbName(C));
+      const names = opened();
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+      expect(names).toEqual([]);
+    });
+
+    it("a database that cannot be read keeps the erase offered (never a silent «nothing left»)", async () => {
+      AppStorage.markAccountDeleted(A);
+      await onlyLeft("focus");
+      const open = indexedDB.open.bind(indexedDB);
+      vi.spyOn(indexedDB, "open").mockImplementation((name: string, version?: number) => {
+        if (name !== "ayra-plan-drafts") return open(name, version);
+        const request = { error: new DOMException("broken", "UnknownError") } as unknown as IDBOpenDBRequest;
+        setTimeout(() => request.onerror?.(new Event("error")), 0);
+        return request;
+      });
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+    });
+  });
+
+  describe("erasing right after the server deleted the account", () => {
+    it("a failed erase is reported as unfinished; the copy and its mark stay, so the notice offers finishing it", async () => {
+      AppStorage.markAccountDeleted(A);
+      const broken = failStore("attachments");
+      expect(await eraseAfterServerDeletion(A)).toBe(false);
+      broken.mockRestore();
+      expect((await left(A)).keys).toBe(2);
+      expect(AppStorage.isAccountDeleted(A)).toBe(true);
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+      expect(await eraseAfterServerDeletion(A)).toBe(true);
+      expect(await left(A)).toEqual(none);
+      expect(await left(B)).toEqual(full);
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+    });
   });
 });
