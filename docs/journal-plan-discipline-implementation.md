@@ -6,10 +6,13 @@
 
 ## Контракт
 
+- Каждая новая запись Daily/Weekly получает optional UUID `planRevision`. Cloud version включает этот ID: одинаковые часы двух устройств не означают одинаковую операцию. Legacy без поля сохраняет прежний формат версии; миграции нет.
 - Подтверждённые планы остаются в Journal v6 и существующих cloud day/week rows. Нового хранилища подтверждённых планов нет.
 - `plan-persistence.ts`: общий Web Lock на пространство владельца; внутри только синхронный local read → трёхсторонний merge → подтверждённый write. Cloud network вне lock. Различные поля объединяются; одно поле/структурный список/удаление vs edit — конфликт, обе копии доступны. Массивы не сливаются по индексам.
-- IndexedDB `ayra-plan-drafts`, version 1, store `drafts`: `{id,scope,kind,key,base,value}`. Это несохранённое намерение, не второй Journal. Draft сохраняется транзакцией до попытки Journal write. Очередь сериализована, ошибки не очищают intent. Recovery — явное действие владельца на той же дате; чужое пространство не читает его список. Очистка локального профиля охватывает drafts.
+- Адаптер browser DB находится в `lib/storage/plan-drafts.ts` и соблюдает storage boundary проекта. IndexedDB `ayra-plan-drafts`, version 1, store `drafts`: `{id,scope,kind,key,base,value}`. Это несохранённое намерение, не второй Journal. Draft сохраняется транзакцией до попытки Journal write. Очередь сериализована, ошибки не очищают intent. Recovery — явное действие владельца на той же дате; чужое пространство не читает его список. Очистка локального профиля охватывает drafts.
+- Событие изменения Journal в другой вкладке перечитывает только актуальное пространство; event payload не применяется как данные. Dirty editor не заменяется входящим обновлением.
 - Scope switch flush зарегистрирован в существующем AppStorage lifecycle. Завершившийся editor generation не может применить поздний write, даже при A→B→A. Закрытие страницы не может гарантировать выполнение незавершённой асинхронной транзакции; до её commit нет гарантии recovery. При уничтожении/полном запрете storage гарантий нет.
+- Today checkbox отражает pending ручное намерение до async acknowledgement; повторный ввод заблокирован, отказ возвращает сохранённую отметку и выводит ошибку. Это не раннее подтверждение облака.
 - Saved locally подтверждает Journal readback; cloud pending/synced/conflict берутся из существующего engine. Облачный статус относится ко всему Journal аккаунта, а не является отдельной квитанцией конкретного поля.
 - Браузер без Web Locks не получает небезопасный unlocked fallback: draft остаётся восстанавливаемым, confirmed save отказывается. Современный Chromium — основной проверяемый путь. Старый клиент, не использующий lock, не может быть принудительно синхронизирован новым frontend-кодом: старые вкладки следует обновить перед совместной работой. Старые JSON-записи при этом совместимы.
 
@@ -72,4 +75,40 @@ Production migrations нет. Journal schema остаётся6; новые optio
 
 ## Проверки
 
-Результаты, CI URL/HEAD и реальные скриншоты дополняются после целевого Chromium/cloud прогона. Красные результаты не скрываются; полный CI запускается один раз на финальном HEAD, затем проверяется факт запуска без polling согласно AGENTS.md.
+- TypeScript — PASS; ESLint — PASS с существующими предупреждениями в незатронутых компонентах.
+- Полный локальный unit-прогон: 214 файлов, **2037 PASS / 1 прежний SKIP**. После него добавлены два теста: async Today failure/revert и разные operation revisions при одинаковом clock stamp. Эти и затронутые consumers дополнительно проверены целевыми прогонами (Today/facts/finance/identity: 36 PASS; persistence/cloud/legacy: 84 PASS). Не выдавать эту сумму за новый полный прогон финального HEAD.
+- Финальный mock-auth Chromium: **43/43 PASS** на свежей production-mode test build, включая storage-event refresh, gate-controlled конкурентный конфликт, Today, backup/restore и финансовые регрессии #246.
+- Fake-Supabase: **12/12 PASS** на свежей сборке: Today, offline, два устройства, plan conflict, achievements, пять logout/session-race сценариев. Только локальные синтетические записи.
+- Production-mode test builds — PASS. Не выполнялись ручной production deployment, production SQL и реальные пользовательские записи.
+- Полный GitHub CI (включая PostgreSQL jobs) запускается на финальном HEAD при открытии Draft PR. До завершения run статус PENDING, не объявлять GREEN. Факт запуска проверяется один раз, без polling согласно AGENTS.md. Отдельный локальный PostgreSQL не запускался: SQL/серверные правила не менялись.
+
+### Исследованные красные результаты
+
+1. Первый новый backup E2E сравнивал raw legacy JSON с нормализованной schema6 записью. Исправлен baseline через существующую migration function; сравнение всех trading/plan fields, unknown metadata и наград сохранено. Последующий сценарий PASS.
+2. Полный unit-прогон первоначально обнаружил прямой доступ к browser DB вне storage boundary и английские слова в RU. DB adapter вынесен в lib/storage; переводы исправлены. Проверки не ослаблены; последующий полный unit-прогон PASS.
+3. Первые два Today cloud E2E обнаружили фактическую async-checkbox регрессию. Исправлено приложение, добавлена unit-регрессия pending/failure/revert. Повторный cloud-прогон 12/12 PASS. Timeouts/retries/assertions старых тестов не менялись.
+
+### Скриншоты реального Chromium
+
+Синтетические данные; RU/EN, 390 и1440. Дополнительно проверяются360/768/1024 без horizontal overflow.
+
+| Экран | RU desktop | EN desktop | RU mobile | EN mobile |
+|---|---|---|---|---|
+| Plan | [1440](screenshots/journal-plan-identity/ru-1440-plan.png) | [1440](screenshots/journal-plan-identity/en-1440-plan.png) | [390](screenshots/journal-plan-identity/ru-390-plan.png) | [390](screenshots/journal-plan-identity/en-390-plan.png) |
+| Dashboard, Plan facts | [1440](screenshots/journal-plan-identity/ru-1440-dashboard.png) | [1440](screenshots/journal-plan-identity/en-1440-dashboard.png) | [390](screenshots/journal-plan-identity/ru-390-dashboard.png) | [390](screenshots/journal-plan-identity/en-390-dashboard.png) |
+
+## Перед merge
+
+Реализована безопасная клиентская часть; экономические условия не объявляются исправленными или изменёнными. Для D-05/D-07/D-08 изменения eligibility, новых producers, durable reward ledger и новой формулы Discipline нужна отдельная утверждённая спецификация. Legacy награды остаются прежними. Исторические risk/plan версии не существуют задним числом: это корректное unknown, не повод генерировать данные.
+
+Не проверены production policies/данные/межустройственная синхронизация реальных аккаунтов. Старые активные вкладки нужно обновить; Web Locks не контролируют старый frontend. Pending draft до commit транзакции и полная недоступность browser storage не имеют гарантии восстановления. UI удаления целого плана и автоматическое замещение конфликтов restore намеренно не добавлены.
+
+Перед owner merge: полный CI должен завершиться успешно; посмотреть screenshots и список ограничений. SQL-применений не требуется. Изменение экономики, SQL или rollout-флагов этим PR не разрешается.
+
+## Основные файлы
+
+- Persistence: `lib/journal/plan-persistence.ts`, `lib/storage/plan-drafts.ts`, `repository.ts`, `context.tsx`, cloud `records.ts` / `sync-engine.ts` / `cloud-repository.ts`.
+- Facts/identity: `lib/journal/plan-facts.ts`, `identity-evidence.ts`, adapters в `plan-workspace.ts`, `overview.ts`, `lib/stats.ts`.
+- UI: `TradingPlanTab`, `DailyPlanOverview` (потребляет общий adapter), `PlanProgress`, `PlanBackupTools`, `DashboardTab`, `TodayPanel`, AddTrade, Profile Overview/Stats/Achievements, RU/EN dictionaries.
+- Backup/compatibility: `plan-backup.ts`, `plan-validation.ts`, `types.ts`, `profile-transfer.ts`, обычный profile export из Journal/Stats.
+- Регрессии: новые unit и `e2e/journal-plan-integrity.spec.ts`, `e2e-supabase/journal-plan-integrity.spec.ts`, async Today unit. Полный точный список — Files changed Draft PR.

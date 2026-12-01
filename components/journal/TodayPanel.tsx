@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useEffect, useRef, useState } from "react";
 import { NotebookPen, Plus, Ban } from "lucide-react";
 import type { Trade, TradingPlan } from "@/lib/journal/types";
 import { chosenBias } from "@/lib/journal/types";
 import { summarizeToday } from "@/lib/journal/overview";
 import { dayKeyInZone } from "@/lib/day-key";
+import { AppStorage } from "@/lib/storage";
 import { planLimitText } from "@/lib/journal/plan-workspace";
 import { formatString } from "@/lib/i18n";
 import type { Dictionary } from "@/lib/i18n/types";
@@ -13,7 +14,7 @@ import { Checkbox } from "@/components/ui";
 import styles from "./Dashboard.module.css";
 
 type Props = {
-  trades: Trade[]; plan: TradingPlan | null; onSavePlan?: (plan: TradingPlan) => void;
+  trades: Trade[]; plan: TradingPlan | null; onSavePlan?: (plan: TradingPlan) => void | boolean | Promise<void | boolean>;
   tz: string; dict: Dictionary; lang: string; formatTradeValue: (trade: Trade) => string;
   onAddTrade: () => void; onAddNoTrade: () => void; onAddNote: () => void;
   onOpenPlan: () => void; onOpenTrade: (trade: Trade) => void; readOnly?: boolean;
@@ -25,9 +26,25 @@ export function TodayPanel({ trades, plan, onSavePlan, tz, dict, lang, formatTra
   const t = dict.journal.overview, d = dict.journal.dashboard2;
   const summary = useMemo(() => summarizeToday(trades, plan, tz), [trades, plan, tz]);
   const now = new Date();
+  const owner = AppStorage.getActiveSpaceId();
+  type Pending = { owner: string; date: string; index: number; done: boolean };
+  const [pending, setPending] = useState<Pending | null>(null), [errorOwner, setErrorOwner] = useState<string | null>(null);
+  const operation = useRef<Pending | null>(null);
+  useEffect(() => () => { operation.current = null; }, [owner, plan?.date]);
+  const busy = pending?.owner === owner && pending.date === plan?.date;
   const toggleChecklist = (index: number, done: boolean) => {
-    if (!plan || !onSavePlan || readOnly || plan.date !== dayKeyInZone(new Date(), tz)) return;
-    onSavePlan({ ...plan, checklist: plan.checklist.map((item, i) => i === index ? { ...item, done } : item), updatedAt: new Date().toISOString() });
+    if (!plan || !onSavePlan || readOnly || busy || plan.date !== dayKeyInZone(new Date(), tz)) return;
+    const next = { ...plan, checklist: plan.checklist.map((item, i) => i === index ? { ...item, done } : item), updatedAt: new Date().toISOString() };
+    const current: Pending = {owner,date:plan.date,index,done}; operation.current = current; setErrorOwner(null);
+    try {
+      const result = onSavePlan(next);
+      if (result && typeof result === 'object' && 'then' in result) {
+        setPending(current);
+        void result.then(saved => { if (operation.current === current && AppStorage.getActiveSpaceId() === owner) { setPending(null); if (saved === false) setErrorOwner(owner); } }, () => {
+          if (operation.current === current && AppStorage.getActiveSpaceId() === owner) { setPending(null); setErrorOwner(owner); }
+        });
+      } else if (result === false) setErrorOwner(owner);
+    } catch { setErrorOwner(owner); }
   };
   return <aside className={styles.today} data-testid="today-panel" aria-label={t.todayTitle}>
     <header><h2>{t.todayTitle}</h2><time dateTime={dayKeyInZone(now, tz)}>{new Intl.DateTimeFormat(lang, { timeZone: tz, weekday: "long", day: "numeric", month: "long" }).format(now)}</time></header>
@@ -38,8 +55,10 @@ export function TodayPanel({ trades, plan, onSavePlan, tz, dict, lang, formatTra
     </section>
     <section className={styles.todaySection} aria-label={t.todayChecklist}>
       <h3>{t.todayChecklist}</h3>
-      {plan?.checklist.length ? <div className={styles.todayChecklist}>{plan.checklist.map((item, index) => <Checkbox key={index} label={item.key ? dict.journal.tradingPlan.checklistItems[item.key as keyof typeof dict.journal.tradingPlan.checklistItems] ?? item.key : item.text ?? ""} checked={item.done} disabled={readOnly || !onSavePlan} onChange={done => toggleChecklist(index, done)}/>)}</div> : <><p>{d.emptyChecklist}</p><button className={styles.link} onClick={onOpenPlan}>{t.openPlan}</button></>}
+      {plan?.checklist.length ? <div className={styles.todayChecklist}>{plan.checklist.map((item, index) => <Checkbox key={index} label={item.key ? dict.journal.tradingPlan.checklistItems[item.key as keyof typeof dict.journal.tradingPlan.checklistItems] ?? item.key : item.text ?? ""} checked={busy && pending.index === index ? pending.done : item.done} disabled={readOnly || !onSavePlan || busy} onChange={done => toggleChecklist(index, done)}/>)}</div> : <><p>{d.emptyChecklist}</p><button className={styles.link} onClick={onOpenPlan}>{t.openPlan}</button></>}
     </section>
+    {busy && <p role="status" className="text-xs text-mu">{dict.journal.planWorkspace.saving}</p>}
+    {errorOwner === owner && <p role="alert" className="text-xs text-danger">{dict.journal.planWorkspace.error}</p>}
     <section className={styles.todaySection} aria-label={t.discipline}>
       <h3>{t.discipline}</h3><p>{summary.trades.length ? formatString(t.disciplineValue, { clean: summary.cleanCount, total: summary.trades.length }) : t.noTradesToday}</p>
     </section>

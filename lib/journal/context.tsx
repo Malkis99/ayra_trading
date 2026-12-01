@@ -25,7 +25,7 @@ import type { ScreenshotsCloudStatus } from "./cloud/cloud-repository";
 import type { InitialSyncPlan, InitialSyncResult } from "./cloud/sync-engine";
 import { journalRepository } from "./cloud";
 import { defaultAttachmentRepository } from "./attachments/indexeddb-repository";
-import { AppStorage } from "@/lib/storage";
+import { AppStorage, buildKey } from "@/lib/storage";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { useOptionalGame } from "@/lib/game-context";
 import { useOptionalApp } from "@/lib/context";
@@ -346,6 +346,15 @@ export function JournalProvider({
       }
     });
     return () => unsubscribe();
+  }, [refresh]);
+
+  // Read our current owner from the repository; never apply another tab's event payload as data.
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key === buildKey(AppStorage.resolveSpace(), "ayra_journal_v1")) refresh();
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
   }, [refresh]);
 
   // Records that arrive from the cloud (accounts with cloud sync only) refresh the screen

@@ -22,7 +22,7 @@ export function mergePlan<T extends PlanRecord>(base: T | null, mine: T, current
       const out: Record<string, unknown> = {};
       for (const key of new Set([...Object.keys(b), ...Object.keys(m), ...Object.keys(c)])) {
         if (['__proto__', 'constructor', 'prototype'].includes(key)) throw new PlanConflict();
-        out[key] = ['updatedAt', 'deletedAt', 'firstSavedAt'].includes(key) ? c[key] : merge(b[key], m[key], c[key]);
+        out[key] = ['updatedAt', 'deletedAt', 'firstSavedAt', 'planRevision'].includes(key) ? c[key] : merge(b[key], m[key], c[key]);
       }
       return out;
     }

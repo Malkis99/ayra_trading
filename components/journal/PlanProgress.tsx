@@ -31,7 +31,7 @@ export function PlanProgress({from, to, accounts='all', days=30}: {from?:string;
         <p>{t.assessedRules}: {facts.ruleChecks.value?.passed??0}/{facts.ruleChecks.value?.assessed??0} · {t.biasCoverage}: {facts.biasCoverage.value?`${facts.biasCoverage.value.covered}/${facts.biasCoverage.value.total}`:'—'}</p>
         <p>{t.selfAssessment}: {facts.selfAssessment.value?dict.journal.tradingPlan[facts.selfAssessment.value==='yes'?'followedYes':facts.selfAssessment.value==='partly'?'followedPartly':'followedNo']:t.unknown} · {t.reviewFields}: {facts.reviewCompleteness.value?`${Object.values(facts.reviewCompleteness.value).filter(Boolean).length}/6`:'—'}</p>
         <p className="text-mu">{t.riskUnknown}</p>
-        <details><summary className="cursor-pointer text-mu">{t.provenance}</summary><p className="break-all text-mu">{facts.trades.sourceIds.join(', ')||'—'} · {facts.trades.evidence}</p><p className="break-all text-mu">{Object.entries(facts.trades.sourceVersions).map(([id,v])=>`${id}: ${v}`).join('; ')}</p></details>
+        <details><summary className="cursor-pointer text-mu">{t.provenance}</summary><p className="break-all text-mu">{facts.trades.sourceIds.join(', ')||'—'}</p><p className="break-all text-mu">{Object.entries(facts.trades.sourceVersions).map(([id,v])=>`${id}: ${v}`).join('; ')}</p></details>
       </li>)}</ul>}
     </details>
   </section>;

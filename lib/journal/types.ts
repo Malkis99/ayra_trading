@@ -386,6 +386,8 @@ export interface DayReview {
 }
 
 export interface TradingPlan extends SyncMeta {
+  /** Unique operation revision; independent devices may have identical clock stamps. */
+  planRevision?: string;
   date: string; // YYYY-MM-DD
   bias: PlanBiasItem[]; // Max 8
   levels: PlanLevelItem[]; // Max 12
@@ -410,6 +412,7 @@ export interface TradingPlan extends SyncMeta {
 }
 
 export interface WeekPlan extends SyncMeta {
+  planRevision?: string;
   weekStartDate: string; // YYYY-MM-DD (Monday)
   goals: string[]; // Max 3, each max 120 chars
   focus?: string; // Strategy ID or custom text

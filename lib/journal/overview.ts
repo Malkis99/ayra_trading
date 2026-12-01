@@ -1,3 +1,4 @@
+import { executionEvidence } from "./dashboard";
 import { Account, Trade, TradingPlan } from "./types";
 import { calculateJournalAnalytics, getLocalDateString } from "./stats";
 
@@ -70,7 +71,7 @@ export interface JournalKpis {
 
 export function calculateKpis(periodTrades: Trade[], allTrades: Trade[], accounts: Account[], tz: string): JournalKpis {
   const a = calculateJournalAnalytics(periodTrades, accounts, { timeZone: tz });
-  const scores = periodTrades.map((t) => t.processScore).filter((s): s is number => typeof s === "number");
+  const evidence = executionEvidence(periodTrades);
   return {
     tradesCount: a.totalTrades,
     totalR: a.totalR,
@@ -79,7 +80,7 @@ export function calculateKpis(periodTrades: Trade[], allTrades: Trade[], account
     totalPnlPercent: a.totalPnlPercent,
     winRate: a.totalTrades > 0 ? a.winRate : null,
     avgR: a.expectancyR,
-    processScore: scores.length ? Math.round(scores.reduce((s, x) => s + x, 0) / scores.length) : null,
+    processScore: evidence.avgScore,
     cleanDays: cleanDaysStreak(allTrades, tz),
   };
 }

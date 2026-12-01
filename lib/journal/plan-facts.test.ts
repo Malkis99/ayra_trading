@@ -37,6 +37,10 @@ describe('unified plan evidence',()=>{
  it.each(['2026-03-08T06:30:00Z','2026-03-08T07:30:00Z','2026-11-01T05:30:00Z','2026-11-01T06:30:00Z'])('handles DST instant %s by day key',at=>{
   const date=at.slice(0,10);expect(planDayFactsV1(null,[{...trade,openedAt:at}],{...context,from:date,to:date,asOf:at}).trades.value).toBe(1);
  });
+ it('malformed legacy arrays never become successful preparation and do not crash read-only projections',()=>{
+  const broken={...plan,bias:null,levels:null,events:null,checklist:null} as unknown as TradingPlan;
+  const f=planDayFactsV1(broken,[trade],context);expect(f.sections.value).toBeNull();expect(f.sections.evidence).toBe('unknown');expect(f.checklist.value).toBeNull();
+ });
  it('aggregates only recorded days, keeps weekly goals unverified and never mutates history',()=>{
   const before=JSON.stringify([plan,trade]);const period=planPeriodFacts([plan],[trade],context);expect(period).toMatchObject({plannedDays:1,recordedDays:1,unknownHistoricalDays:1});
   expect(weekPlanFacts({weekStartDate:'2026-11-30',goals:['goal'],createdAt:plan.createdAt,updatedAt:plan.updatedAt},[plan],[trade],context).goalAchievement).toBe('unknown');expect(JSON.stringify([plan,trade])).toBe(before);

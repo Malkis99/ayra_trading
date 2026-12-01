@@ -17,9 +17,17 @@ test('two tabs merge different fields and retain unknown metadata; same field st
  await page.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder).fill('New A');await save(page);
  await b.locator('#plan-checklist').getByRole('checkbox').first().check();await save(b);
  expect((await records(page)).plans[0]).toMatchObject({note:'New A',checklist:[{done:true}],futureMetadata:{keep:true}});
- await page.reload();await b.reload();await page.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder).fill('Second A');await save(page);
- await b.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder).fill('Second B');await expect(b.getByTestId('plan-save-status')).toHaveText(ru.journal.planWorkspace.conflict);
- expect((await records(page)).plans[0].note).toBe('Second A');await b.getByRole('button',{name:ru.journal.planWorkspace.loadSaved,exact:true}).click();await expect(b.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder)).toHaveValue('Second A');
+ await page.reload();await b.reload();
+ // Hold the actual application lock until both writes are queued: deterministic concurrent conflict, not a sleep.
+ await page.evaluate(async()=>{await new Promise<void>(ready=>{void navigator.locks.request('ayra:journal-plan:guest',()=>new Promise<void>(release=>{(window as Window & {j23Unlock?:()=>void}).j23Unlock=release;ready()}))})});
+ await b.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder).fill('Second B');await page.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder).fill('Second A');
+ await expect.poll(async()=>page.evaluate(async()=>(await navigator.locks.query()).pending?.filter(lock=>lock.name==='ayra:journal-plan:guest').length??0)).toBe(2);
+ await page.evaluate(()=>(window as Window & {j23Unlock?:()=>void}).j23Unlock?.());
+ await expect.poll(async()=>[await page.getByTestId('plan-save-status').innerText(),await b.getByTestId('plan-save-status').innerText()].sort()).toEqual([ru.journal.planWorkspace.saved,ru.journal.planWorkspace.conflict].sort());
+ const winner=(await records(page)).plans[0].note;expect(['Second A','Second B']).toContain(winner);
+ const conflicted=await page.getByTestId('plan-save-status').innerText()===ru.journal.planWorkspace.conflict?page:b;
+ await conflicted.getByRole('button',{name:ru.journal.planWorkspace.loadSaved,exact:true}).click();await expect(conflicted.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder)).toHaveValue(winner);
+
 });
 test('failed local storage write recovers the durable draft after reload',async({page})=>{
  await seed(page);await page.goto('/journal?tab=plan');await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==='ayra_journal_v1')throw new DOMException('Denied','QuotaExceededError');original.call(this,k,v)}});
@@ -38,5 +46,5 @@ for(const lang of ['ru','en']as const)for(const width of [360,390,768,1024,1440]
  await seed(page,lang);await page.setViewportSize({width,height:1000});await page.goto('/journal?tab=plan');const d=lang==='ru'?ru:en;
  await expect(page.getByTestId('plan-progress')).toContainText(d.journal.planIdentity.definition);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  const weekly=page.getByRole('radio',{name:d.journal.tradingPlan.weekTab,exact:true});await weekly.focus();await page.keyboard.press('Space');await expect(weekly).toHaveAttribute('aria-checked','true');await expect(page.getByTestId('plan-progress')).toBeVisible();
- if(process.env.AYRA_J23_SCREENS&&(width===390||width===1440)){await page.getByRole('radio',{name:d.journal.tradingPlan.dayTab,exact:true}).click();fs.mkdirSync(process.env.AYRA_J23_SCREENS,{recursive:true});await page.screenshot({path:path.join(process.env.AYRA_J23_SCREENS,`${lang}-${width}-plan.png`),fullPage:true});await page.goto('/journal?tab=dashboard');await expect(page.getByTestId('plan-progress')).toBeVisible();await page.screenshot({path:path.join(process.env.AYRA_J23_SCREENS,`${lang}-${width}-dashboard.png`),fullPage:true});}
+ if(process.env.AYRA_J23_SCREENS&&(width===390||width===1440)){await page.getByRole('radio',{name:d.journal.tradingPlan.dayTab,exact:true}).click();fs.mkdirSync(process.env.AYRA_J23_SCREENS,{recursive:true});await page.screenshot({path:path.join(process.env.AYRA_J23_SCREENS,`${lang}-${width}-plan.png`),fullPage:true});await page.goto('/journal?tab=dashboard');await expect(page.getByTestId('plan-progress')).toBeVisible();await page.getByTestId('plan-progress').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(process.env.AYRA_J23_SCREENS,`${lang}-${width}-dashboard.png`),fullPage:true});}
 });

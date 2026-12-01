@@ -101,7 +101,8 @@ export const entryKey = (e: { table: string; id: string }) => `${e.table}:${e.id
 /** Changes whenever a record is saved, deleted or restored (every local write stamps updatedAt). */
 export function entryVersion(e: CloudEntry): string {
   const r = e.record;
-  return `${String(r.updatedAt ?? "")}|${String(r.deletedAt ?? r.undoneAt ?? "")}`;
+  const planRevision = (e.table === "journal_day_plans" || e.table === "journal_week_plans") && typeof r.planRevision === "string" ? `|${r.planRevision}` : "";
+  return `${String(r.updatedAt ?? "")}|${String(r.deletedAt ?? r.undoneAt ?? "")}${planRevision}`;
 }
 
 /** Entries that differ from the versions captured before a write. */

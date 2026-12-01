@@ -1611,6 +1611,8 @@ export const en: Dictionary = {
   "reviewUnanswered": "Plan-following answer has not been explicitly selected"
 },
     planWorkspace: {
+cloudFailed:"Cloud save is unconfirmed: an error or blocked record. Local data is retained separately.",
+invalidRecord:"The saved plan structure is damaged or unsupported. The record has not been changed. Download a backup before recovery.",
 invalidLimits:"Check limits: finite non-negative values only; trade count must be an integer.",
 compare:"Compare draft and saved plan",
 exportDraft:"Export draft",

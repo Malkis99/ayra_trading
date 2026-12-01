@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {mergePlan,PlanConflict,ReliablePlanQueue,planDrafts} from './plan-persistence';
+import {entryVersion} from './cloud/records';
 import {AppStorage} from '@/lib/storage';
 import {LocalStorageJournalRepository} from './repository';
 import type {TradingPlan,WeekPlan} from './types';
@@ -42,6 +43,10 @@ describe('plan persistence',()=>{
   const repo=new LocalStorageJournalRepository(),state=vi.fn();const queue=new ReliablePlanQueue('day','guest',key=>repo.getTradingPlan(key),value=>repo.saveTradingPlan(value),state,()=>{});
   queue.enqueue(p);queue.stop();AppStorage.setUserId('00000000-0000-4000-8000-00000000000a');AppStorage.setUserId(null);
   expect(await queue.flush()).toBe(false);expect(repo.getTradingPlan(p.date)).toBeNull();expect(await planDrafts.list('guest')).toHaveLength(1);expect(state).not.toHaveBeenCalledWith('saved');
+ });
+ it('same clock on independent devices cannot identify two different plan writes as the same version',()=>{
+  const a={table:'journal_day_plans' as const,id:p.date,record:{...p,planRevision:crypto.randomUUID()}},b={...a,record:{...p,planRevision:crypto.randomUUID()}};
+  expect(entryVersion(a)).not.toBe(entryVersion(b));expect(entryVersion({...a,record:p as unknown as Record<string,unknown>})).toBe(p.updatedAt+'|');
  });
  it('refuses unlocked writes; failed delete never reports success',async()=>{
   Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});const repo=new LocalStorageJournalRepository(),state=vi.fn();

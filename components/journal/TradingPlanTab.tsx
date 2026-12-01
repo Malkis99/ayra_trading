@@ -463,6 +463,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     }));
   };
 
+  const broken = planValidation(mode === 'day' ? dayPlan : weekPlanState).some(code => ['structure','bias','levels','events','checklist','review','goals'].includes(code));
+  if (broken) return <section className={styles.plan} data-testid="trading-plan"><p role="alert" className="text-sm text-danger">{dict.journal.planWorkspace.invalidRecord}</p><PlanBackupTools/></section>;
   return (
     <div className={styles.plan} data-testid="trading-plan">
       <ConfirmDialog isOpen={copyConfirm} title={dict.journal.planWorkspace.copyTitle} description={dict.journal.planWorkspace.copyDescription} confirmLabel={dict.journal.planWorkspace.copyAction} cancelLabel={dict.confirmDialog.cancel} onCancel={() => setCopyConfirm(false)} onConfirm={() => { setCopyConfirm(false); handleCopyPreviousPlan(); }} />
@@ -543,6 +545,10 @@ function TradingPlanEditor({ scope }: { scope: string }) {
 
       {planValidation(mode === "day" ? dayPlan : weekPlanState).length > 0 && <p role="alert" className="text-xs text-danger">{dict.journal.planWorkspace.invalidLimits}</p>}
       <PlanBackupTools/>
+      {saveStatus === 'error' && <Button size="sm" onClick={() => {
+        const draft = mode === 'day' ? dayQueue.draft() : weekQueue.draft(); if (!draft) return;
+        const url = URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:'application/json'})); const a = document.createElement('a'); a.href=url; a.download='ayra-plan-draft.json'; a.click(); URL.revokeObjectURL(url);
+      }}>{dict.journal.planWorkspace.exportDraft}</Button>}
       {saveStatus === 'conflict' && <div className="space-y-2">
         <p role="alert" className="text-sm text-danger">{dict.journal.planWorkspace.conflict}</p>
         <details><summary>{dict.journal.planWorkspace.compare}</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify({draft: mode === 'day' ? dayPlan : weekPlanState, saved: mode === 'day' ? getTradingPlan(dayStr) : getWeekPlan(mondayStr)}, null, 2)}</pre></details>
@@ -551,7 +557,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
         }}>{dict.journal.planWorkspace.exportDraft}</Button>
         <Button size="sm" onClick={() => { (mode === 'day' ? dayQueue : weekQueue).retainAndReload(); refresh(); void planDrafts.list(scope).then(setRecoverable).catch(() => undefined); }}>{dict.journal.planWorkspace.loadSaved}</Button>
       </div>}
-      {cloudActive && <p role="status" className="text-xs text-mu">{dict.journal.planWorkspace[cloudStatus.conflicts ? 'cloudConflict' : cloudStatus.state === 'synced' && !cloudStatus.pending && !cloudStatus.blocked ? 'cloudSynced' : 'cloudPending']}</p>}
+      {cloudActive && <p role="status" className="text-xs text-mu">{dict.journal.planWorkspace[cloudStatus.conflicts ? 'cloudConflict' : cloudStatus.state === 'error' || cloudStatus.blocked > 0 ? 'cloudFailed' : cloudStatus.state === 'synced' && !cloudStatus.pending && !cloudStatus.blocked ? 'cloudSynced' : 'cloudPending']}</p>}
       {recoverable.filter(row => row.kind === mode && row.key === (mode === 'day' ? dayStr : mondayStr)).map(row => <div key={row.id} className="flex flex-wrap gap-2 text-xs">
         <Button size="sm" onClick={() => {
           if (AppStorage.getActiveSpaceId() !== scope) return;
