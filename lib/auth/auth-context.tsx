@@ -302,6 +302,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // "authenticated" after the sign-out left the app signed in with no user (no redirect to /login, the old profile shown).
     const updateToAuthenticated = async (u: AuthUser, generation?: number) => {
       const current = () => generation === undefined || authGenerationRef.current.isCurrent(generation);
+      if (!isMounted || !current()) return;
       setUser(u);
       const loadedProfile = await loadProfile(u.id, current);
 
@@ -346,7 +347,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } else {
         // 1. Initial session check (getInitialSession)
         supabase.auth.getSession().then(({ data: { session } }) => {
-          if (!isMounted) return;
+          if (!isMounted || authGenerationRef.current.isEnded(session)) return;
           const generation = observeSession(session);
           if (session?.user) {
             const u = toAuthUser(session.user);
@@ -404,7 +405,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const {
           data: { subscription },
         } = supabase.auth.onAuthStateChange((event, session) => {
-          if (!isMounted) return;
+          if (!isMounted || authGenerationRef.current.isEnded(session)) return;
           const generation = observeSession(session);
           if (session?.user) {
             const u = toAuthUser(session.user);
@@ -446,13 +447,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } else {
           const supabase = createSupabaseBrowserClient();
           if (supabase) {
+            const requestedIn = authGenerationRef.current.current;
             supabase.auth.getSession().then(({ data: { session } }) => {
+              if (!authGenerationRef.current.isCurrent(requestedIn) || authGenerationRef.current.isEnded(session)) return;
               if (session?.user) {
-                observeSession(session);
+                const generation = observeSession(session);
                 const u = toAuthUser(session.user);
                 setSessionEconomy((prev) => mergeSessionEconomy(prev, sessionEconomyOf(session, "cached")));
                 setUser(u);
-                loadProfile(session.user.id);
+                loadProfile(session.user.id, () => authGenerationRef.current.isCurrent(generation));
                 setAuthState("authenticated");
               }
             });
