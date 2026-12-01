@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { completeOnboarding } from "../e2e/helpers/onboarding";
 import { signIn, TEST_PASSWORD } from "../e2e/helpers/auth";
 
@@ -30,6 +30,90 @@ async function account(page: Page, request: APIRequestContext, prefix: string) {
   const userId = (await (await request.get(`${FAKE_SUPABASE}/__test/profile?email=${encodeURIComponent(email)}`)).json()).id as string;
   return { email, userId };
 }
+/**
+ * Every kind of local copy a device keeps for a space, written straight into the browser's databases: a screenshot, a
+ * Plan draft (J2.3) and a Market Focus entry. The databases are created with the app's own schema when absent.
+ */
+function seedCopy(page: Page, spaceId: string, attachmentDb: string | null) {
+  return page.evaluate(async ({ spaceId, attachmentDb }) => {
+    const put = (name: string, version: number, upgrade: (db: IDBDatabase) => void, stores: string[], write: (tx: IDBTransaction) => void) =>
+      new Promise<void>((resolve, reject) => {
+        const r = indexedDB.open(name, version);
+        r.onupgradeneeded = () => upgrade(r.result);
+        r.onerror = () => reject(r.error);
+        r.onsuccess = () => {
+          const db = r.result, tx = db.transaction(stores, "readwrite");
+          write(tx);
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onerror = () => reject(tx.error);
+        };
+      });
+    if (attachmentDb) {
+      await put(attachmentDb, 1, (db) => { if (!db.objectStoreNames.contains("attachments")) db.createObjectStore("attachments", { keyPath: "id" }); },
+        ["attachments"], (tx) => tx.objectStore("attachments").put({ id: "shot-" + spaceId, tradeId: "t1" }));
+    }
+    await put("ayra-plan-drafts", 1, (db) => { if (!db.objectStoreNames.contains("drafts")) db.createObjectStore("drafts", { keyPath: "id" }); },
+      ["drafts"], (tx) => tx.objectStore("drafts").put({ id: "draft-" + spaceId, scope: spaceId, kind: "day", key: "2026-12-01", base: null, value: {} }));
+    await put("ayra_market_focus_v1", 2, (db) => {
+      if (!db.objectStoreNames.contains("entries")) db.createObjectStore("entries", { keyPath: ["spaceId", "instrumentId"] });
+      if (!db.objectStoreNames.contains("preferences")) db.createObjectStore("preferences", { keyPath: "spaceId" });
+      if (!db.objectStoreNames.contains("spaces")) db.createObjectStore("spaces", { keyPath: "spaceId" });
+    }, ["entries"], (tx) => tx.objectStore("entries").put({ spaceId, instrumentId: "eurusd" }));
+  }, { spaceId, attachmentDb });
+}
+/** What is left of one space's copy on the device (an absent database counts as empty and is not created). */
+function copyLeft(page: Page, userId: string | null) {
+  return page.evaluate(async (userId) => {
+    const spaceId = userId ? "account:" + userId : "guest";
+    const count = (name: string, store: string, match: (v: { scope?: string; spaceId?: string }) => boolean) => new Promise<number>((resolve, reject) => {
+      let absent = false;
+      const r = indexedDB.open(name);
+      r.onupgradeneeded = () => { absent = true; r.transaction!.abort(); };
+      r.onerror = () => (absent ? resolve(0) : reject(r.error));
+      r.onsuccess = () => {
+        const db = r.result;
+        if (!db.objectStoreNames.contains(store)) { db.close(); resolve(0); return; }
+        const all = db.transaction(store).objectStore(store).getAll();
+        all.onsuccess = () => { db.close(); resolve((all.result as Array<{ scope?: string; spaceId?: string }>).filter(match).length); };
+        all.onerror = () => { db.close(); reject(all.error); };
+      };
+    });
+    return {
+      keys: userId ? Object.keys(localStorage).filter((k) => k.startsWith("ayra:" + userId + ":")).length : null,
+      screenshots: userId ? await count("ayra:" + userId + ":ayra_attachments_v1", "attachments", () => true) : null,
+      drafts: await count("ayra-plan-drafts", "drafts", (v) => v.scope === spaceId),
+      focus: await count("ayra_market_focus_v1", "entries", (v) => v.spaceId === spaceId),
+    };
+  }, userId);
+}
+/**
+ * A is deleted from the first device. The second device kept A's full copy (keys, a screenshot, a Plan draft, Focus) and
+ * a guest copy of its own (a Plan draft, Focus); on its next visit it is told and offered to erase A's copy.
+ */
+async function deletedElsewhere(page: Page, request: APIRequestContext, browser: Browser, prefix: string, beforeOffer?: (other: Page) => Promise<void>) {
+  const a = await account(page, request, prefix);
+  const otherCtx = await browser.newContext();
+  const other = await otherCtx.newPage();
+  await signIn(other, a.email);
+  await other.waitForURL((u) => !u.pathname.startsWith("/login") && !u.pathname.startsWith("/auth"), { timeout: 30_000 });
+  await other.goto("/quests");
+  await expect.poll(async () => (await accountKeys(other, a.userId)).length).toBeGreaterThan(0);
+  await seedCopy(other, `account:${a.userId}`, `ayra:${a.userId}:ayra_attachments_v1`);
+  await seedCopy(other, "guest", null);
+  expect(await copyLeft(other, a.userId)).toMatchObject({ screenshots: 1, drafts: 1, focus: 1 });
+  await openDelete(page);
+  await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+  await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
+  await page.getByTestId("delete-account-submit").click();
+  await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+  await beforeOffer?.(other);
+  await other.reload();
+  await expect(other.getByTestId("deleted-account-notice")).toBeVisible({ timeout: 20_000 });
+  return { a, otherCtx, other };
+}
+const erased = { keys: 0, screenshots: 0, drafts: 0, focus: 0 };
+const guestKept = { drafts: 1, focus: 1 };
+
 async function openDelete(page: Page) {
   await page.goto("/settings/account");
   await page.getByTestId("delete-account-open").click();
@@ -227,6 +311,151 @@ test.describe("Q4.7-Б1 deleting one's own account (fake Supabase)", () => {
     await other.getByTestId("deleted-account-erase").click();
     await expect(other.getByTestId("deleted-account-notice")).toHaveCount(0);
     expect(await accountKeys(other, a.userId)).toEqual([]);
+    await otherCtx.close();
+  });
+
+  test("offline before the offer appears: erased at once without the network, the whole copy; the guest's copy stays", async ({ page, request, browser }) => {
+    const { a, otherCtx, other } = await deletedElsewhere(page, request, browser, "DelOffFirst");
+    // staging: this device has not heard of the deletion yet when it goes offline; then another tab of it passes the mark on
+    await other.evaluate(() => localStorage.removeItem("ayra_deleted_accounts"));
+    await other.reload({ waitUntil: "load" });
+    await otherCtx.setOffline(true);
+    // the mark arrives (repeated until the page listens: it may still be starting)
+    await expect.poll(async () => {
+      await other.evaluate((id) => {
+        localStorage.setItem("ayra_deleted_accounts", JSON.stringify([id]));
+        window.dispatchEvent(new StorageEvent("storage", { key: "ayra_deleted_accounts" }));
+      }, a.userId);
+      return other.getByTestId("deleted-account-notice").count();
+    }, { timeout: 20_000 }).toBe(1);
+    // pressed the moment it shows
+    await other.getByTestId("deleted-account-erase").click();
+    await expect(other.getByTestId("deleted-account-notice")).toHaveCount(0);
+    expect(await copyLeft(other, a.userId)).toEqual(erased);
+    expect(await copyLeft(other, null)).toMatchObject(guestKept);
+    await otherCtx.close();
+  });
+
+  test("a script fetched after the page itself cannot load (a lost network, a failed chunk): an immediate erase still removes everything", async ({ page, request, browser }) => {
+    // every script the page lists in its own HTML loads; any later one that holds the erase code fails, as a chunk does
+    // when the network drops right after the offer shows. The erase must not depend on such a late script.
+    let html = "";
+    let htmlRead!: () => void;
+    const htmlReady = new Promise<void>((resolve) => { htmlRead = resolve; });
+    const lateErase: string[] = [];
+    const { a, otherCtx, other } = await deletedElsewhere(page, request, browser, "DelNoChunk", async (other) => {
+      other.on("response", async (r) => {
+        if (r.request().resourceType() !== "document" || r.status() !== 200 || r.frame() !== other.mainFrame()) return;
+        html = await r.text();
+        htmlRead();
+      });
+      await other.route("**/_next/static/chunks/**", async (route) => {
+        await htmlReady;
+        const chunk = new URL(route.request().url()).pathname;
+        if (html.includes(chunk)) return route.continue();
+        const response = await route.fetch();
+        const body = await response.text();
+        if (body.includes("requires signing out of the account first")) {
+          lateErase.push(chunk);
+          return route.abort("internetdisconnected");
+        }
+        return route.fulfill({ response, body });
+      });
+    });
+    expect(html).not.toBe("");
+    await otherCtx.setOffline(true);
+    await other.getByTestId("deleted-account-erase").click();
+    await expect(other.getByTestId("deleted-account-notice")).toHaveCount(0);
+    expect(await copyLeft(other, a.userId)).toEqual(erased);
+    expect(await copyLeft(other, null)).toMatchObject(guestKept);
+    expect(lateErase).toEqual([]);
+    await otherCtx.close();
+  });
+
+  test("the browser database refuses the erase: the offer stays with the error and so does the copy; the retry erases all; a second tab is harmless", async ({ page, request, browser }) => {
+    const { a, otherCtx, other } = await deletedElsewhere(page, request, browser, "DelIdbFail");
+    const tab2 = await otherCtx.newPage();
+    await tab2.goto("/quests");
+    await expect(tab2.getByTestId("deleted-account-notice")).toBeVisible({ timeout: 20_000 });
+    // the screenshots' database fails every write in this tab (a full disk, a broken database)
+    await other.evaluate(() => {
+      const original = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (this: IDBDatabase, names: string | string[], mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+        if (mode === "readwrite" && ([] as string[]).concat(names).includes("attachments")) throw new DOMException("disk full", "QuotaExceededError");
+        return original.call(this, names, mode, options);
+      };
+    });
+    await other.getByTestId("deleted-account-erase").click();
+    // the attempt is over (the button works again) and the offer is still there, with the copy it offers to erase
+    await expect(other.getByTestId("deleted-account-erase")).toBeEnabled();
+    await expect(other.getByTestId("deleted-account-notice")).toBeVisible();
+    const half = await copyLeft(other, a.userId);
+    expect(half.keys).toBeGreaterThan(0);
+    expect(half.screenshots).toBe(1);
+    await expect(other.getByTestId("deleted-account-erase-failed")).toBeVisible();
+    // after a reload (the database works again) the offer is still made: nothing pretended the copy was gone
+    await other.reload();
+    await expect(other.getByTestId("deleted-account-notice")).toBeVisible({ timeout: 20_000 });
+    await other.getByTestId("deleted-account-erase").click();
+    await expect(other.getByTestId("deleted-account-notice")).toHaveCount(0);
+    expect(await copyLeft(other, a.userId)).toEqual(erased);
+    // the other tab still shows its offer; erasing again there removes nothing more and closes it
+    await tab2.getByTestId("deleted-account-erase").click();
+    await expect(tab2.getByTestId("deleted-account-notice")).toHaveCount(0);
+    expect(await copyLeft(tab2, a.userId)).toEqual(erased);
+    expect(await copyLeft(tab2, null)).toMatchObject(guestKept);
+    // erasing signed nobody in again
+    expect(await tab2.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("sb-") && k.endsWith("-auth-token")))).toBe(false);
+    await otherCtx.close();
+  });
+
+  test("deleting on this device while its browser database refuses the erase: no «fully done», the server is not asked again, the notice finishes it", async ({ page, request }) => {
+    const a = await account(page, request, "DelHereFail");
+    await seedCopy(page, `account:${a.userId}`, `ayra:${a.userId}:ayra_attachments_v1`);
+    const deleteCalls: string[] = [];
+    // the deletion itself (a POST); the dialog only reads the state with GET
+    page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/account/delete" && r.method() === "POST") deleteCalls.push(r.method()); });
+    await openDelete(page);
+    // from now on the screenshots' database of this page fails every write (a full disk, a broken database)
+    await page.evaluate(() => {
+      const original = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (this: IDBDatabase, names: string | string[], mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+        if (mode === "readwrite" && ([] as string[]).concat(names).includes("attachments")) throw new DOMException("disk full", "QuotaExceededError");
+        return original.call(this, names, mode, options);
+      };
+    });
+    await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
+    await page.getByTestId("delete-account-submit").click();
+    await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+    // the server part is done once; the device part is said to be unfinished, and its copy is still here and offered
+    await expect(page.getByTestId("toast")).toContainText("Копию на этом устройстве стереть полностью не удалось");
+    expect((await deletion(request, a.email)).exists).toBe(false);
+    expect(deleteCalls).toEqual(["POST"]);
+    expect((await copyLeft(page, a.userId)).screenshots).toBe(1);
+    await expect(page.getByTestId("deleted-account-notice")).toBeVisible({ timeout: 20_000 });
+    // the database works again after a reload: the notice finishes the erase
+    await page.reload();
+    await page.getByTestId("deleted-account-erase").click();
+    await expect(page.getByTestId("deleted-account-notice")).toHaveCount(0);
+    expect(await copyLeft(page, a.userId)).toEqual(erased);
+    expect(deleteCalls).toEqual(["POST"]);
+  });
+
+  test("only the browser databases still keep the copy (an older erase removed the keys first): it is still offered and erased", async ({ page, request, browser }) => {
+    const { a, otherCtx, other } = await deletedElsewhere(page, request, browser, "DelIdbOnly");
+    await other.evaluate((u) => Object.keys(localStorage).filter((k) => k.startsWith(`ayra:${u}:`)).forEach((k) => localStorage.removeItem(k)), a.userId);
+    expect(await copyLeft(other, a.userId)).toEqual({ keys: 0, screenshots: 1, drafts: 1, focus: 1 });
+    await other.reload();
+    await expect(other.getByTestId("deleted-account-notice")).toBeVisible({ timeout: 20_000 });
+    await other.getByTestId("deleted-account-erase").click();
+    await expect(other.getByTestId("deleted-account-notice")).toHaveCount(0);
+    expect(await copyLeft(other, a.userId)).toEqual(erased);
+    expect(await copyLeft(other, null)).toMatchObject(guestKept);
+    // nothing left: not offered again
+    await other.reload({ waitUntil: "load" });
+    await other.waitForTimeout(1500);
+    await expect(other.getByTestId("deleted-account-notice")).toHaveCount(0);
     await otherCtx.close();
   });
 

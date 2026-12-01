@@ -1,9 +1,11 @@
-import { planDrafts } from "./plan-drafts";
 import { AppStorage, parseKey, validateUserId, STORAGE_SCHEMA_KEY, GUEST_SPACE_ID } from "./index";
 import { IndexedDBAttachmentRepository } from "./indexeddb-repository";
 import { INITIAL_GAME_STATE } from "@/lib/game";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { focusStorage, type FocusSnapshot } from "./market-focus";
+import { clearSpaceDatabases } from "./account-erase";
+
+export { clearAttachmentStore, deleteAccountDeviceData } from "./account-erase";
 
 const GAME_KEY = "ayra_demo_v1";
 const JOURNAL_KEY = "ayra_journal_v1";
@@ -243,39 +245,6 @@ export async function exportGuestData(): Promise<GuestExport> {
 }
 
 /**
- * Empties the attachments store of a space's database without creating the database
- * when it does not exist (a store-less database would break later opens).
- */
-function clearAttachmentStore(dbName: string): Promise<void> {
-  return new Promise((resolve) => {
-    const idb = typeof window !== "undefined" ? window.indexedDB : undefined;
-    if (!idb) {
-      resolve();
-      return;
-    }
-    const request = idb.open(dbName);
-    request.onupgradeneeded = () => {
-      request.transaction?.abort();
-    };
-    request.onerror = () => resolve();
-    request.onsuccess = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains("attachments")) {
-        db.close();
-        resolve();
-        return;
-      }
-      const tx = db.transaction("attachments", "readwrite");
-      tx.objectStore("attachments").clear();
-      tx.oncomplete = tx.onerror = tx.onabort = () => {
-        db.close();
-        resolve();
-      };
-    };
-  });
-}
-
-/**
  * Deletes the guest profile from this device. Only allowed while an account is active,
  * so no in-memory provider can write the guest data back.
  */
@@ -283,32 +252,9 @@ export async function deleteGuestData(): Promise<{ removedKeys: number }> {
   if (AppStorage.getActiveSpaceId() === GUEST_SPACE_ID) {
     throw new Error("deleteGuestData requires an account to be the active space.");
   }
+  // browser databases first, keys last: a failure leaves the guest profile visible and the delete repeatable
+  await clearSpaceDatabases(GUEST_SPACE_ID, AppStorage.getAttachmentDbName(null));
   const keys = listGuestDataKeys();
-  await focusStorage.clearSpace(GUEST_SPACE_ID);
-  await planDrafts.clear(GUEST_SPACE_ID);
   for (const key of keys) AppStorage.removeItem(key, null);
-  await clearAttachmentStore(AppStorage.getAttachmentDbName(null));
-  return { removedKeys: keys.length };
-}
-
-/**
- * Deletes an account's data from this device (not from the cloud).
- * The account must no longer be the active space (sign out first).
- */
-export async function deleteAccountDeviceData(userId: string): Promise<{ removedKeys: number }> {
-  validateUserId(userId);
-  if (AppStorage.getActiveSpaceId() === `account:${userId}`) {
-    throw new Error("deleteAccountDeviceData requires signing out of the account first.");
-  }
-  const prefix = `ayra:${userId}:`;
-  await focusStorage.clearSpace(`account:${userId}`);
-  await planDrafts.clear(`account:${userId}`);
-  const keys: string[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (k && k.startsWith(prefix)) keys.push(k);
-  }
-  for (const k of keys) localStorage.removeItem(k);
-  await clearAttachmentStore(AppStorage.getAttachmentDbName(userId));
   return { removedKeys: keys.length };
 }

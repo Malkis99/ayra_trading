@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useApp } from "@/lib/context";
 import { useAuth } from "@/lib/auth/auth-context";
 import { AppStorage } from "@/lib/storage";
-import { deleteAccountDeviceData } from "@/lib/storage/profile-transfer";
+import { eraseAfterServerDeletion } from "@/lib/storage/account-erase";
 import { Button, Modal } from "@/components/ui";
 import { PasswordInput } from "@/components/ui/forms";
 
@@ -91,8 +91,10 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
         // screenshots in the browser's database, Focus)
         AppStorage.markAccountDeleted(userId);
         await signOut().catch(() => undefined);
-        await deleteAccountDeviceData(userId).catch(() => AppStorage.clear(userId));
-        showToast(t.done);
+        // the server part is done and is not asked again; an unfinished erase of this device is said so, and the notice
+        // (also on the sign-in screen) offers finishing it
+        const erasedHere = await eraseAfterServerDeletion(userId);
+        showToast(erasedHere ? t.done : t.doneCopyLeft);
         router.replace("/login");
         return;
       }

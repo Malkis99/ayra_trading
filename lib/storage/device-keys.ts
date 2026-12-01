@@ -20,6 +20,8 @@ export const DEVICE_KEYS = [
   // Q4.7-Б1: accounts deleted on the server whose space this device must never write again (ids only, the same ids its
   // own keys «ayra:<id>:…» already carry; nothing else)
   "ayra_deleted_accounts",
+  // of those, the ones whose copy this device erased completely or found absent (ids only), so it is not looked for again
+  "ayra_deleted_erased",
 ] as const;
 
 export type DeviceKey = (typeof DEVICE_KEYS)[number];

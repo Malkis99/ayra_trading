@@ -7,6 +7,8 @@ import { PAGE_SIZE, type NotificationError, type NotificationItem } from "./type
 const CHANGED = "ayra:notifications-changed";
 export function announceNotificationsChanged() { window.dispatchEvent(new Event(CHANGED)); }
 export const errorKind = (e: unknown): NotificationError => e instanceof NotificationRepositoryError ? e.kind : "network";
+/** Returning to the tab fires both "focus" and "visibilitychange"; one count request answers both. */
+const RETURN_DEDUPE_MS = 2000;
 
 /** Clear previous identity synchronously; late requests must never reveal a previous account's data. */
 export function useUnreadCount(userId: string | undefined) {
@@ -15,18 +17,26 @@ export function useUnreadCount(userId: string | undefined) {
   useEffect(() => {
     if (!userId) return;
     let live = true;
+    // a return is answered by a request still running or one that succeeded moments ago; a failed one answers nothing
+    let running = 0, answeredAt = -Infinity;
     const refresh = async () => {
       if (document.hidden) return;
+      running++;
       try {
         const count = await repo.count(userId);
+        answeredAt = Date.now();
         if (live && identity.current === userId) setState({ userId, count });
       } catch { if (live && identity.current === userId) setState({ userId, count: 0 }); }
+      finally { running--; }
     };
+    // a change announced by the app (read, new item), the network coming back and the timer always ask again;
+    // only the paired return events are merged
+    const onReturn = () => { if (!running && Date.now() - answeredAt >= RETURN_DEDUPE_MS) void refresh(); };
     void refresh();
     const timer = window.setInterval(refresh, 60000);
-    window.addEventListener("focus", refresh); window.addEventListener(CHANGED, refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => { live = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); window.removeEventListener(CHANGED, refresh); document.removeEventListener("visibilitychange", refresh); };
+    window.addEventListener("focus", onReturn); window.addEventListener(CHANGED, refresh); window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => { live = false; window.clearInterval(timer); window.removeEventListener("focus", onReturn); window.removeEventListener(CHANGED, refresh); window.removeEventListener("online", refresh); document.removeEventListener("visibilitychange", onReturn); };
   }, [userId]);
   return state.userId === userId ? state.count : 0;
 }
