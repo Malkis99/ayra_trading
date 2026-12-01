@@ -1,5 +1,6 @@
 "use client";
 
+import { PlanProgress } from "./PlanProgress";
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
@@ -117,6 +118,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   // A link from Quests to tomorrow's plan (`?day=tomorrow`, the mission «Plan for tomorrow»): open that day once
   useEffect(() => {
     const url = new URL(window.location.href);
+    const date = url.searchParams.get("date");
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date) && new Date(date+'T12:00:00Z').toISOString().slice(0,10) === date) { dayChosen.current = true; setDayStr(date); return; }
     if (url.searchParams.get("day") !== "tomorrow") return;
     initialDayOffset.current = 1;
     setDayStr(shiftPlanDay(getLocalDateString(new Date(), gameState.profile?.timezone), 1));
@@ -640,7 +643,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
             );
           })()}
 
-          <DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
+          <PlanProgress from={dayStr} to={dayStr}/>
+          <DailyPlanOverview plan={getTradingPlan(dayStr) ?? dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
 
           {/* Card Blocks Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1153,6 +1157,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                 </div>
               </div>
 
+              {!reviewState.followedPlanConfirmedAt && <p className="text-xs text-mu">{dict.journal.planIdentity.reviewUnanswered}</p>}
               {/* Followed Plan? */}
               <div className="space-y-1">
                 <label className="text-xs text-mu block font-semibold">
@@ -1162,10 +1167,10 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                   <button
                     type="button"
                     onClick={() =>
-                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "yes" }))
+                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "yes", followedPlanConfirmedAt: new Date().toISOString() }))
                     }
                     className={`flex-1 py-1.5 px-3 rounded-lg transition-colors ${
-                      reviewState.followedPlan === "yes"
+                      reviewState.followedPlanConfirmedAt && reviewState.followedPlan === "yes"
                         ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold"
                         : "text-mu hover:text-tx"
                     }`}
@@ -1175,7 +1180,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                   <button
                     type="button"
                     onClick={() =>
-                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "partly" }))
+                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "partly", followedPlanConfirmedAt: new Date().toISOString() }))
                     }
                     className={`flex-1 py-1.5 px-3 rounded-lg transition-colors ${
                       reviewState.followedPlan === "partly"
@@ -1188,7 +1193,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                   <button
                     type="button"
                     onClick={() =>
-                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "no" }))
+                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "no", followedPlanConfirmedAt: new Date().toISOString() }))
                     }
                     className={`flex-1 py-1.5 px-3 rounded-lg transition-colors ${
                       reviewState.followedPlan === "no"
@@ -1310,6 +1315,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
         </div>
       )}
 
+      {mode === "week" && <PlanProgress from={mondayStr} to={shiftPlanDay(mondayStr, 6)}/>}
       {/* MODE 2: WEEK PLAN */}
       {mode === "week" && (
         <div className="card p-5 space-y-4 border border-line">

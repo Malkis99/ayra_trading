@@ -1,6 +1,7 @@
 "use client";
 import { withPlanLock } from "@/lib/journal/plan-persistence";
 
+import { PlanProgress } from "./PlanProgress";
 import React, { useState, useMemo, useSyncExternalStore } from "react";
 import { Account, Strategy, Trade } from "@/lib/journal/types";
 import {
@@ -340,7 +341,9 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
           </div>
         </section><ProcessMatrix trades={filteredTrades} dict={dict} /></details>
 
+      <PlanProgress accounts={filterAccount === "all" ? "all" : [filterAccount]} days={filterPeriod === "7d" ? 7 : filterPeriod === "90d" ? 90 : 30} from={filterPeriod === "all" ? "0001-01-01" : filterPeriod === "currentMonth" ? today.slice(0,7)+"-01" : undefined}/>
       </div>
+
       <TodayPanel trades={isDemoMode ? [] : trades.filter(trade => !trade.deletedAt && Number.isFinite(Date.parse(trade.openedAt)) && Date.parse(trade.openedAt) <= Date.now())} plan={todayPlan ?? null} onSavePlan={saveTodayPlan} tz={timezone} dict={dict} lang={lang} formatTradeValue={formatTradeValue} onAddTrade={onAddTrade} onAddNoTrade={onAddNoTrade} onAddNote={onAddNote} onOpenPlan={onOpenPlan} onOpenTrade={onOpenTrade} readOnly={isDemoMode || !ready || !cloudSettled}/>
       <Modal
         isOpen={activeTooltip !== null}

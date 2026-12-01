@@ -1,4 +1,5 @@
 "use client";
+import { planDayFacts } from "@/lib/journal/plan-workspace";
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { AlertTriangle, Brain, Camera, Clock, Compass, Gauge, Star as StarIcon, X } from "lucide-react";
@@ -143,7 +144,7 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
 
   const todayStr = getLocalDateString(new Date(), gameState.profile?.timezone);
   const todayPlan = getTradingPlan(todayStr);
-  const todayTradesCount = trades.filter((tr) => tr.openedAt.startsWith(todayStr)).length;
+  const todayTradesCount = todayPlan ? planDayFacts(todayPlan, trades, gameState.profile?.timezone).tradesCount : 0;
   const planMaxTrades = todayPlan?.limits?.maxTrades;
 
   const activeStrategies = strategies.filter((s) => !s.archivedAt || s.id === initialTrade?.strategyId);

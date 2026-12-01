@@ -373,6 +373,8 @@ export interface PlanChecklistItem {
 }
 
 export interface DayReview {
+  /** Explicit user selection; legacy/default yes is not an assessment. */
+  followedPlanConfirmedAt?: string;
   rating: number; // 1-5
   followedPlan: "yes" | "partly" | "no";
   emotions: string[]; // catalog emotion IDs

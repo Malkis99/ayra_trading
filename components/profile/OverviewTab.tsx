@@ -15,7 +15,8 @@ import { calculateKpis } from "@/lib/journal/overview";
 import { todaysQuests } from "@/lib/quests-view";
 import { questShortTitle } from "@/components/quests/quest-text";
 import { questReward } from "@/lib/quests";
-import { recentAchievements } from "@/lib/profile";
+import { recentAchievementViews } from "@/lib/journal/identity-evidence";
+import { PlanProgress } from "@/components/journal/PlanProgress";
 import { formatString } from "@/lib/i18n";
 import { cn } from "@/components/ui/cn";
 
@@ -120,14 +121,14 @@ function OverviewHeader({ onEditProfile }: { onEditProfile: () => void }) {
 
 export function OverviewTab({ onOpenAchievements, onEditProfile }: { onOpenAchievements: () => void; onEditProfile: () => void }) {
   const { dict, lang } = useApp();
-  const { gameState, gameDay } = useGame();
+  const { gameState, gameDay, economy } = useGame();
   const { trades, accounts } = useJournal();
   const o = dict.profile.overviewV2;
   const tz = gameState.profile?.timezone || "UTC";
 
   // Same numbers as the Journal KPI strip for the period "all"
   const k = useMemo(() => calculateKpis(trades, trades, accounts, tz), [trades, accounts, tz]);
-  const recent = recentAchievements(gameState, 3);
+  const recent = recentAchievementViews(gameState, economy.mode === "cloud_active" ? economy.achievements : null, 3);
   const quests = todaysQuests(gameState, gameDay).core;
   const doneCount = quests.filter((q) => gameState.completedQuestsToday[q.id]).length;
   const ach = dict.profile.achievements as Record<string, string>;
@@ -142,6 +143,7 @@ export function OverviewTab({ onOpenAchievements, onEditProfile }: { onOpenAchie
   return (
     <div className="space-y-4">
       <OverviewHeader onEditProfile={onEditProfile} />
+    <PlanProgress/>
     <div className="grid grid-cols-1 gap-4 min-[1700px]:grid-cols-2">
       <Block icon={BookOpen} title={o.traderTitle} aside={<span className="text-xs text-mu">{o.traderPeriod}</span>} link={{ href: "/journal", label: o.openJournal }} testId="overview-trader">
         <dl className="grid grid-cols-2 gap-2">
@@ -175,12 +177,12 @@ export function OverviewTab({ onOpenAchievements, onEditProfile }: { onOpenAchie
           <p className="text-sm text-mu">{o.noAchievements}</p>
         ) : (
           <ul className="space-y-1.5">
-            {recent.map((id) => (
+            {recent.map(({id,status,source}) => (
               <li key={id} className="flex items-center gap-2.5 rounded-lg border border-go/30 bg-go/5 px-3 py-2">
                 <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-go/20 text-go" aria-hidden="true">
                   <Award size={14} />
                 </span>
-                <span className="min-w-0 truncate text-sm font-semibold text-tx">{ach[id]}</span>
+                <span className="min-w-0 truncate text-sm font-semibold text-tx">{ach[id]}<span className="block text-xs text-mu">{source === "server" ? dict.profile.achievementsV2.serverSource : dict.journal.planIdentity.localSource}{status === "pending_review" ? ` · ${dict.profile.achievementsV2.pendingReview}` : status === "legacy_accepted" ? ` · ${dict.profile.achievementsV2.legacyAccepted}` : ""}</span></span>
               </li>
             ))}
           </ul>

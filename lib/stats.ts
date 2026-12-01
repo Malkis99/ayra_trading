@@ -1,3 +1,4 @@
+import { executionEvidence } from "./journal/dashboard";
 import { GAME_CONFIG } from "./game-config";
 
 // Cyrillic to Latin transliteration map for migration
@@ -372,8 +373,10 @@ export function getProfileObservations(
 export interface JournalStats {
   totalTrades: number;
   periodTrades: number;
-  planCompliancePercent: number;
-  averageProcessScore: number;
+  /** Deprecated: a Trade-only projection cannot prove plan compliance. */
+  planCompliancePercent: null;
+  ruleCompliancePercent: number | null;
+  averageProcessScore: number | null;
   periodRResult: number;
   journalStreakDays: number;
   notesCount: number;
@@ -474,31 +477,10 @@ export function calculateJournalStats(
   }
 
   // Execution ratings & Process Score
-  const ratedTrades = trades.filter(
-    (t) =>
-      (typeof t.processScore === "number" && t.processScore >= 0) ||
-      (typeof t.executionRating === "number" && t.executionRating > 0)
-  );
-
-  let averageProcessScore = 0;
-  let planCompliancePercent = 100;
-
-  if (ratedTrades.length > 0) {
-    const scores = ratedTrades.map((t) => {
-      if (typeof t.processScore === "number") return t.processScore;
-      return (t.executionRating || 3) * 20;
-    });
-
-    const sumScore = scores.reduce((acc, s) => acc + s, 0);
-    averageProcessScore = Number((sumScore / scores.length).toFixed(1));
-
-    const compliantCount = scores.filter(
-      (s) => s >= GAME_CONFIG.PROCESS_SCORE.THRESHOLDS.GOOD
-    ).length;
-    planCompliancePercent = Number(
-      ((compliantCount / scores.length) * 100).toFixed(0)
-    );
-  }
+  const evidence = executionEvidence(periodTradesList);
+  const averageProcessScore = evidence.avgScore;
+  const planCompliancePercent = null;
+  const ruleCompliancePercent = evidence.compliancePercent;
 
   // Prop stats calculation
   let propAccountsWithRulesCount = 0;
@@ -509,6 +491,7 @@ export function calculateJournalStats(
     totalTrades,
     periodTrades,
     planCompliancePercent,
+    ruleCompliancePercent,
     averageProcessScore,
     periodRResult: Number(periodRResult.toFixed(2)),
     journalStreakDays,
