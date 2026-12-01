@@ -32,11 +32,22 @@ export function sessionIdentity(session: SessionLike): string | null {
 export class AuthGeneration {
   private identity: string | null | undefined = undefined;
   private generation = 0;
+  private ended = new Set<string>();
+
+  get current(): number { return this.generation; }
+
+  /** Queued SDK broadcasts may carry an already ended session after SIGNED_OUT. */
+  isEnded(session: SessionLike): boolean {
+    const identity = sessionIdentity(session);
+    // Legacy sessions without a session_id cannot be distinguished from a new sign-in.
+    return tokenSessionId(session?.access_token) !== null && identity !== null && this.ended.has(identity);
+  }
 
   /** Notes the session seen now (null: no session); returns the generation it belongs to. */
   observe(session: SessionLike): number {
     const next = sessionIdentity(session);
     if (next === null || next !== this.identity) {
+      if (this.identity && next !== this.identity) this.ended.add(this.identity);
       // no session always ends the generation: a sign-out followed by a sign-in of the same session id is still new
       if (!(next === null && this.identity === null)) this.generation += 1;
       this.identity = next;

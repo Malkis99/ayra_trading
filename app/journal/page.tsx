@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { useJournal } from "@/lib/journal/context";
 import { Account, Trade, AccountType, AccountCurrency, Note } from "@/lib/journal/types";
-import { calculatePnlPercent } from "@/lib/journal/calc";
+import { validEditorNumber } from "@/lib/journal/editor-number";
+import { spaceTabChannel } from "@/lib/auth/space-channel";
+import { calculatePnlPercent, parseNumberInput } from "@/lib/journal/calc";
 import { exportProfileDataJSON, calculateJournalStats } from "@/lib/stats";
 import { AddTradeModal } from "@/components/AddTradeModal";
 import { DashboardTab } from "@/components/journal/DashboardTab";
@@ -43,7 +45,10 @@ import { InitialSyncButton } from "@/components/journal/InitialSyncDialog";
 
 import { JOURNAL_TABS, journalTab, type JournalTab } from "@/lib/journal/trades-view";
 
+const subscribeJournalSpace = (notify: () => void) => spaceTabChannel.subscribe(() => notify());
+
 export default function JournalPage() {
+  const space = useSyncExternalStore(subscribeJournalSpace, () => AppStorage.getActiveSpaceId(), () => "guest");
   const { dict, lang, showToast, setAddTradeModalOpen, openNoteModal } = useApp();
   const { gameState, recordNoTrade, recordPropRulesSaved } = useGame();
   const {
@@ -66,7 +71,7 @@ export default function JournalPage() {
     deleteStrategy,
     saveNoTrade,
     deleteNoTrade,
-    preferences,
+    preferences, ready, cloudSettled,
   } = useJournal();
 
   // Subtab in Trades tab: 'trades' | 'noTrade'
@@ -126,7 +131,7 @@ export default function JournalPage() {
       setUnit(initialUnit(preferences, AppStorage.getItem("ayra_journal_unit")));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preferences.defaultUnit]);
+  }, [preferences.defaultUnit, space]);
 
   const handleUnitChange = (newUnit: "R" | "money" | "percent") => {
     setUnit(newUnit);
@@ -147,6 +152,10 @@ export default function JournalPage() {
   const [accType, setAccType] = useState<AccountType>("personal");
   const [accCurrency, setAccCurrency] = useState<AccountCurrency>("USD");
   const [accStartBalance, setAccStartBalance] = useState("");
+  const editingAccountSpace = useRef(space);
+  const accountLinkConsumed = useRef("");
+  const previousAccountSpace = useRef(space);
+  const focusAccountField = useRef<"startBalance"|"currency"|null>(null);
   const [accountErrorMessage, setAccountErrorMessage] = useState<string | null>(null);
 
   const [propRulesModalAccount, setPropRulesModalAccount] = useState<Account | null>(null);
@@ -280,7 +289,8 @@ export default function JournalPage() {
     }
   };
 
-  const handleOpenAccountModal = (account?: Account) => {
+  const handleOpenAccountModal = useCallback((account?: Account) => {
+    editingAccountSpace.current = space;
     setEditingAccount(account || null);
     setAccName(account?.name || "");
     setAccType(account?.type || "personal");
@@ -288,16 +298,48 @@ export default function JournalPage() {
     setAccStartBalance(account?.startBalance != null ? String(account.startBalance) : "");
     setAccountErrorMessage(null);
     setIsAccountModalOpen(true);
-  };
+  }, [space]);
+
+  const linkedAccount = searchParams.get("editAccount");
+  const linkedField = searchParams.get("accountField");
+  useEffect(() => {
+    if (!ready || !cloudSettled || activeTab !== "accounts" || !linkedAccount || accountLinkConsumed.current === space+":"+linkedAccount) return;
+    const account = accounts.find(row => row.id === linkedAccount);
+    if (!account) return;
+    accountLinkConsumed.current = space+":"+linkedAccount;
+    focusAccountField.current = linkedField === "currency" ? "currency" : "startBalance";
+    handleOpenAccountModal(account);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("editAccount"); url.searchParams.delete("accountField");
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, [ready, cloudSettled, activeTab, linkedAccount, linkedField, accounts, space, handleOpenAccountModal]);
+
+  useEffect(() => {
+    if (previousAccountSpace.current === space) return;
+    previousAccountSpace.current = space;
+    setIsAccountModalOpen(false); setEditingAccount(null); focusAccountField.current = null; accountLinkConsumed.current = "";
+  }, [space]);
+  useEffect(() => {
+    if (!isAccountModalOpen || !focusAccountField.current) return;
+    const field = focusAccountField.current;
+    const frame = requestAnimationFrame(() => {
+      const target = field === "startBalance" ? document.getElementById("account-start-balance") : document.querySelector<HTMLElement>('[data-testid="account-currency-select"] button, button[data-testid="account-currency-select"]');
+      target?.focus(); focusAccountField.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isAccountModalOpen, space]);
 
   const handleSaveAccountSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (editingAccountSpace.current !== space || AppStorage.getActiveSpaceId() !== space) { setIsAccountModalOpen(false); return; }
+    if (!validEditorNumber(accStartBalance)) { setAccountErrorMessage(dict.journal.dashboardFinance.invalidCapitalInput); return; }
     const newAcc: Account = {
+      ...editingAccount,
       id: editingAccount?.id || `acc_${Date.now()}`,
       name: accName.trim() || null,
       type: accType,
       currency: accCurrency,
-      startBalance: accStartBalance ? parseFloat(accStartBalance) || undefined : undefined,
+      startBalance: parseNumberInput(accStartBalance) ?? undefined,
       platform: "manual",
       archivedAt: editingAccount?.archivedAt,
       createdAt: editingAccount?.createdAt || new Date().toISOString(),
@@ -901,10 +943,12 @@ export default function JournalPage() {
             />
           </div>
           <NumberInput
+            id="account-start-balance"
             label={dict.journal.accountsTab.startBalance}
+            error={accountErrorMessage}
             optional
             value={accStartBalance}
-            onChange={(e) => setAccStartBalance(e.target.value)}
+            onChange={(e) => { setAccStartBalance(e.target.value); setAccountErrorMessage(null); }}
             placeholder="10000"
           />
         </form>

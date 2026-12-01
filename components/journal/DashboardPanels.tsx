@@ -11,8 +11,10 @@ import styles from "./Dashboard.module.css";
 export function DashboardTradeList({ trades, accounts, dict, lang, onOpen, timezone = "UTC", unit, basis }: { trades: Trade[]; accounts: Account[]; dict: Dictionary; lang: string; onOpen: (trade: Trade) => void; timezone?: string; unit?: DashboardUnit; basis?: FinanceBasis }) {
   return <div className={styles.rows}>{trades.map(trade => {
     const currency = accounts.find(account => account.id === trade.accountId)?.currency;
-    const selected = unit ? financeTradeValue(trade,unit,basis ?? financeBasis(trades,accounts)) : null;
-    const value = unit ? formatFinance(selected,unit,basis?.currency ?? currency ?? null,lang) : typeof trade.pnlMoney === "number" && Number.isFinite(trade.pnlMoney) && currency ? new Intl.NumberFormat(lang, { style: "currency", currency }).format(trade.pnlMoney) : "—";
+    // A row is not an aggregate: two currencies may be displayed separately without summing them.
+    const rowBasis = unit === "money" ? financeBasis([trade],accounts) : basis ?? financeBasis(trades,accounts);
+    const selected = unit ? financeTradeValue(trade,unit,rowBasis) : null;
+    const value = unit ? formatFinance(selected,unit,rowBasis.currency,lang) : formatFinance(trade.pnlMoney ?? null,"money",currency ?? null,lang);
     return <button key={trade.id} className={styles.trade} onClick={() => onOpen(trade)}>
       <span><strong>{trade.instrument}</strong><small>{dict.journal.syncConflict[trade.direction === "long" ? "long" : "short"]} · {new Date(tradeInstant(trade)).toLocaleDateString(lang, { timeZone: timezone })}</small></span>
       <span className="text-right"><strong className={(unit ? selected : trade.pnlMoney) == null ? "text-tx" : (unit ? selected! : trade.pnlMoney!) < 0 ? "text-short" : "text-long"}>{value}</strong><small>{unit ? currency || "—" : typeof trade.rMultiple === "number" && Number.isFinite(trade.rMultiple) ? `${trade.rMultiple.toFixed(2)} R` : "—"}</small></span>
@@ -35,7 +37,7 @@ export function DashboardDiscipline({ evidence, plan, total, dict }: { total: nu
   </section>;
 }
 
-export function DashboardDistribution({ stats, dict }: { stats: JournalAnalytics; dict: Dictionary }) {
+export function DashboardDistribution({ stats, dict, unknown = 0 }: { stats: JournalAnalytics; dict: Dictionary; unknown?: number }) {
   const t = dict.journal.dashboard2;
-  return <div data-testid="dashboard-distribution"><h3>{t.distribution}</h3><div className={styles.distribution} aria-hidden="true">{stats.totalTrades > 0 && <><span className="bg-long" style={{ width: `${stats.winRate * 100}%` }}/><span className="bg-short" style={{ width: `${stats.lossesCount / stats.totalTrades * 100}%` }}/><span className="bg-mu" style={{ width: `${stats.breakevenCount / stats.totalTrades * 100}%` }}/></>}</div><dl className={styles.distributionLegend}>{[[t.wins, stats.winsCount], [t.losses, stats.lossesCount], [t.breakeven, stats.breakevenCount]].map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{stats.totalTrades ? `${count} · ${(Number(count) / stats.totalTrades * 100).toFixed(1)}%` : "—"}</dd></div>)}</dl></div>;
+  return <div data-testid="dashboard-distribution"><h3>{t.distribution}</h3><div className={styles.distribution} aria-hidden="true">{stats.totalTrades > 0 && !unknown && <><span className="bg-long" style={{ width: `${stats.winRate * 100}%` }}/><span className="bg-short" style={{ width: `${stats.lossesCount / stats.totalTrades * 100}%` }}/><span className="bg-mu" style={{ width: `${stats.breakevenCount / stats.totalTrades * 100}%` }}/></>}</div><dl className={styles.distributionLegend}>{[[t.wins, stats.winsCount], [t.losses, stats.lossesCount], [t.breakeven, stats.breakevenCount], ...(unknown ? [[dict.journal.dashboardFinance.unknownOutcome,unknown]] : [])].map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{stats.totalTrades ? `${count} · ${(Number(count) / stats.totalTrades * 100).toFixed(1)}%` : "—"}</dd></div>)}</dl></div>;
 }

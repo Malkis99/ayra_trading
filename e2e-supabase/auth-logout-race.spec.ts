@@ -119,6 +119,7 @@ test.describe("Q4.7-B10 sign-out vs a late profile answer (fake Supabase)", () =
 
   test("two tabs and another device: the late answer in one tab changes nothing; both tabs leave, the other device stays signed in", async ({ page, request, browser }) => {
     const a = await account(page, request, "LateTabs");
+    const before = await saved(page, a.userId);
     // another device of the same account
     const other = await browser.newContext();
     const device2 = await other.newPage();
@@ -144,6 +145,17 @@ test.describe("Q4.7-B10 sign-out vs a late profile answer (fake Supabase)", () =
 
     await atLogin(page);
     await atLogin(tab2); // the other tab of this device follows the sign-out
+    expect((await page.context().cookies()).filter(cookie => /^sb-.+-auth-token(?:\.\d+)?$/.test(cookie.name))).toEqual([]);
+    for (const tab of [page, tab2]) {
+      await expect(tab.locator("#email-input")).toBeVisible();
+      expect(await api(tab, "/api/game/day/status")).toMatchObject({ status: 401, body: { error: "not_signed_in" } });
+      const guest = await saved(tab, null);
+      expect(guest?.name ?? null).not.toBe(a.nickname);
+      expect(guest?.xp ?? 0).toBe(0);
+      expect(guest?.coins ?? 0).toBe(0);
+    }
+    const after = await saved(page, a.userId);
+    expect({ name: after.name, xp: after.xp, coins: after.coins }).toEqual({ name: before.name, xp: before.xp, coins: before.coins });
     expect(await logouts(request)).toEqual(["local"]);
     expect((await live(request, a.email)).live).toBe(1);
     // the other device is still signed in and served
@@ -177,4 +189,49 @@ test.describe("Q4.7-B10 sign-out vs a late profile answer (fake Supabase)", () =
     expect(await saved(page, a.userId)).toEqual(aSave);
     expect(JSON.stringify(bSave)).not.toContain(a.nickname);
   });
+  test("a delayed peer space message after logout cannot restore an account or be relayed", async ({page,request}) => {
+    const a = await account(page,request,"StaleSpace");
+    const before = await saved(page,a.userId);
+    const tab2 = await page.context().newPage();await tab2.goto("/quests");await expect(tab2.getByTestId("missions")).toBeVisible();
+    await page.goto("/settings/account");await signOutButton(page).click();await atLogin(page);await atLogin(tab2);
+    for(const tab of [page,tab2]) await tab.evaluate(() => {
+      const events: {tabId:string;toSpaceId:string}[]=[];
+      const watch=new BroadcastChannel("ayra-space");
+      watch.addEventListener("message",event=>{if(event.data?.type==="SPACE_CHANGED" && events.length<50) events.push({tabId:event.data.tabId,toSpaceId:event.data.toSpaceId});});
+      Object.assign(window,{__logoutSpaceWatch:watch,__logoutSpaceEvents:events});
+    });
+    // A real transport message queued before logout, deliberately delivered only after both tabs signed out.
+    await page.evaluate(id=>{const sender=new BroadcastChannel("ayra-space");sender.postMessage({type:"SPACE_CHANGED",tabId:"delayed-peer",fromSpaceId:"guest",toSpaceId:"account:"+id,timestamp:Date.now()});sender.close();},a.userId);
+    for(const tab of [page,tab2]) {
+      await expect.poll(()=>tab.evaluate(()=>(window as unknown as {__logoutSpaceEvents:{tabId:string}[]}).__logoutSpaceEvents.some(e=>e.tabId==="delayed-peer"))).toBe(true);
+      await atLogin(tab);
+      await expect(tab.locator("#email-input")).toBeVisible();
+      expect(await api(tab,"/api/game/day/status")).toMatchObject({status:401,body:{error:"not_signed_in"}});
+      expect(await tab.evaluate(()=>(window as unknown as {__logoutSpaceEvents:{tabId:string}[]}).__logoutSpaceEvents.map(e=>e.tabId))).toEqual(["delayed-peer"]);
+      const guest=await saved(tab,null);expect(guest?.name ?? null).not.toBe(a.nickname);expect(guest?.xp??0).toBe(0);expect(guest?.coins??0).toBe(0);
+    }
+    const after=await saved(page,a.userId);expect({name:after.name,xp:after.xp,coins:after.coins}).toEqual({name:before.name,xp:before.xp,coins:before.coins});
+    for(const tab of [page,tab2])await tab.evaluate(()=>(window as unknown as {__logoutSpaceWatch:BroadcastChannel}).__logoutSpaceWatch.close());
+  });
+
+  test("queued SDK events cannot revive an ended session; a fresh sign-in of A still works",async({page,context,request})=>{
+    await context.addInitScript(()=>{
+      const state={session:null as unknown,received:0,watch:new BroadcastChannel("sb-127-auth-token")};
+      state.watch.addEventListener("message",e=>{if(e.data?.session && !state.session)state.session=e.data.session;if(e.data?.fixture==="ended-session")state.received++});
+      Object.assign(window,{__endedSessionFixture:state});
+    });
+    const a=await account(page,request,"EndedSdk");const tab2=await context.newPage();await tab2.goto("/quests");await expect(tab2.getByTestId("missions")).toBeVisible();await page.goto("/settings/account");
+    await expect.poll(()=>page.evaluate(()=>!!(window as unknown as {__endedSessionFixture:{session:unknown}}).__endedSessionFixture.session)).toBe(true);
+    await signOutButton(page).click();await atLogin(page);await atLogin(tab2);
+    const replayed=await page.evaluate(()=>{const source=(window as unknown as {__endedSessionFixture:{session:{access_token?:string}|null}}).__endedSessionFixture;if(!source.session?.access_token)return false;const sender=new BroadcastChannel("sb-127-auth-token");for(const event of ["TOKEN_REFRESHED","SIGNED_IN"])sender.postMessage({event,session:source.session,fixture:"ended-session"});sender.close();return true;});
+    expect(replayed).toBe(true);
+    for(const tab of [page,tab2]){
+      await expect.poll(()=>tab.evaluate(()=>(window as unknown as {__endedSessionFixture:{received:number}}).__endedSessionFixture.received)).toBe(2);
+      await atLogin(tab);await expect(tab.locator("#email-input")).toBeVisible();expect(await api(tab,"/api/game/day/status")).toMatchObject({status:401,body:{error:"not_signed_in"}});
+      const guest=await saved(tab,null);expect(guest?.name??null).not.toBe(a.nickname);
+    }
+    await signIn(page,a.email);await page.waitForURL(u=>!u.pathname.startsWith("/login")&&!u.pathname.startsWith("/auth"));await page.goto("/settings/account");await expect(signOutButton(page)).toBeVisible();expect(await api(page,"/api/game/day/status")).toMatchObject({status:200});
+    for(const tab of [page,tab2])await tab.evaluate(()=>(window as unknown as {__endedSessionFixture:{watch:BroadcastChannel}}).__endedSessionFixture.watch.close());
+  });
+
 });

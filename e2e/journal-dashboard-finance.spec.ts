@@ -73,7 +73,7 @@ test("missing capital is actionable, not zero; a restored base and account selec
   await page.getByTestId("dashboard-toolbar").getByRole("radio",{name:"%",exact:true}).click();
   await expect(page.getByTestId("dashboard-value-result")).toHaveText("—");
   await page.locator('[data-metric="result"]').getByRole("button").click();
-  await expect(page.getByRole("dialog").getByRole("link")).toHaveAttribute("href","/journal?tab=accounts");
+  await expect(page.getByRole("dialog").getByRole("link")).toHaveAttribute("href",`/journal?tab=accounts&editAccount=${financeAccount.id}&accountField=startBalance`);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("dashboard-finance-path")).toHaveCount(0);
   await expect(page.getByTestId("dashboard-value-profitFactor")).toHaveText("3.88");

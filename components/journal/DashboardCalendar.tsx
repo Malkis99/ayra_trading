@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Account, Trade } from "@/lib/journal/types";
 import type { Dictionary } from "@/lib/i18n/types";
 import { calculateCalendarMonth } from "@/lib/journal/stats";
-import { type DashboardUnit } from "@/lib/journal/dashboard";
+import { dashboardOutcomes, type DashboardUnit } from "@/lib/journal/dashboard";
 import { dashboardFinance, formatFinance, type FinanceBasis } from "@/lib/journal/dashboard-finance";
 import { financeContext } from "@/lib/journal/dashboard-finance-messages";
 import { dayKeyInZone } from "@/lib/day-key";
@@ -23,6 +23,7 @@ export function DashboardCalendar({ trades, accounts, unit, basis, dict, lang, t
   const format = (value: number | null) => formatFinance(value, unit, basis.currency, lang);
   const result = (rows: Trade[]) => { const view=project(rows); return format(view.result)+(view.partial ? dict.journal.dashboardFinance.partialMark : ""); };
   const monthView = project(monthTrades);
+  const outcomes = dashboardOutcomes(monthTrades);
   const shift = (offset: number) => { const next = new Date(Date.UTC(year, monthNumber - 1 + offset, 1)); setMonth(next.toISOString().slice(0, 7)); };
   const offset = (new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay() + 6) % 7;
   const weekdays = dict.questsPage.weekTab.days;
@@ -31,7 +32,7 @@ export function DashboardCalendar({ trades, accounts, unit, basis, dict, lang, t
       <div className="text-xs" title={financeContext(monthView,dict)}><span>{t.month}</span> <b data-testid="dashboard-month-result">{result(monthTrades)}</b></div>
     </div>
     <p className={styles.calendarContext} title={financeContext(monthView,dict)}>{dict.journal.dashboardFinance.calendarScope} · {monthView.known}/{monthView.total}</p>
-    <p className={`${styles.note} mb-2`}>{dict.journal.dashboard.kpi.trades}: {stats.totalTradesCount} · {dict.journal.dashboard.kpi.winrate}: {stats.totalTradesCount ? (stats.winRate * 100).toFixed(1)+"%" : "—"}</p>
+    <p className={`${styles.note} mb-2`}>{dict.journal.dashboard.kpi.trades}: {stats.totalTradesCount} · {dict.journal.dashboard.kpi.winrate}: {outcomes.winRate !== null ? (outcomes.winRate * 100).toFixed(1)+"%" : "—"}</p>
     <div className={styles.calendarGrid}>{[weekdays.mon, weekdays.tue, weekdays.wed, weekdays.thu, weekdays.fri, weekdays.sat, weekdays.sun].map((day, index) => <span key={index} className="text-center text-[10px] text-mu">{day}</span>)}
       {Array.from({ length: offset }, (_, index) => <div key={`pad-${index}`} aria-hidden="true"/>)}
       {stats.days.map(day => {

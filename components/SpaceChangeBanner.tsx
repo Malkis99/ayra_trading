@@ -1,13 +1,19 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { spaceTabChannel, dirtyFormRegistry } from "@/lib/auth/space-channel";
 import { AppStorage, GUEST_SPACE_ID } from "@/lib/storage";
 import { useApp } from "@/lib/context";
+import { useAuth } from "@/lib/auth/auth-context";
 import { AlertTriangle, RefreshCw, Copy } from "lucide-react";
 
 export function SpaceChangeBanner() {
   const { dict, showToast } = useApp();
+  const { activeSpaceId, authState } = useAuth();
+  // Peer messages are notifications, not authority to reopen a signed-out account.
+  // Read the latest scope even in a pending async form flush.
+  const permittedSpace = useRef<string | null>(null);
+  permittedSpace.current = authState === "loading" ? null : activeSpaceId;
   const [pendingChange, setPendingChange] = useState<{
     fromSpaceId: string;
     toSpaceId: string;
@@ -21,6 +27,7 @@ export function SpaceChangeBanner() {
   const [isFlushing, setIsFlushing] = useState(false);
 
   const applySpaceSwitch = useCallback((toSpaceId: string) => {
+    if (permittedSpace.current !== toSpaceId) return;
     const targetUserId =
       toSpaceId === GUEST_SPACE_ID || toSpaceId.startsWith("guest")
         ? null
@@ -32,13 +39,19 @@ export function SpaceChangeBanner() {
     setFlushError(null);
 
     // Providers of this tab must reload from the new space; broadcastSpaceChange only reaches other tabs
-    spaceTabChannel.notifyLocal(fromSpaceId, toSpaceId);
-    spaceTabChannel.broadcastSpaceChange(fromSpaceId, toSpaceId);
+    if (fromSpaceId !== toSpaceId) spaceTabChannel.notifyLocal(fromSpaceId, toSpaceId);
+    // Never rebroadcast a received switch: dual transports can replay old switches
+    // in a different order and make two tabs relay account/guest forever.
   }, []);
 
   useEffect(() => {
+    setPendingChange(null);
+    setFlushError(null);
+  }, [activeSpaceId, authState]);
+
+  useEffect(() => {
     const unsubscribe = spaceTabChannel.subscribe((msg) => {
-      if (msg.type === "SPACE_CHANGED") {
+      if (msg.type === "SPACE_CHANGED" && permittedSpace.current === msg.toSpaceId) {
         const currentActiveSpace = AppStorage.getActiveSpaceId();
         if (currentActiveSpace !== msg.toSpaceId) {
           if (dirtyFormRegistry.isAnyFormDirty()) {
@@ -71,11 +84,14 @@ export function SpaceChangeBanner() {
 
   const handleUpdateClick = async () => {
     if (!pendingChange || isFlushing) return;
+    const target = pendingChange.toSpaceId;
+    if (permittedSpace.current !== target) return;
     setIsFlushing(true);
 
     try {
       // 1. Flush dirty forms
       const formRes = await dirtyFormRegistry.flushAllDirtyForms();
+      if (permittedSpace.current !== target) return;
       if (!formRes.success) {
         setFlushError({
           message: formRes.error || "Flush failed",
@@ -87,6 +103,7 @@ export function SpaceChangeBanner() {
 
       // 2. Flush space handlers in AppStorage
       const storageRes = await AppStorage.flushSpace(pendingChange.fromSpaceId);
+      if (permittedSpace.current !== target) return;
       if (!storageRes.success) {
         setFlushError({
           message: String(storageRes.error || "Storage flush failed"),
@@ -98,6 +115,7 @@ export function SpaceChangeBanner() {
       // 3. Switch space and reset state
       applySpaceSwitch(pendingChange.toSpaceId);
     } catch (err) {
+      if (permittedSpace.current !== target) return;
       setFlushError({
         message: err instanceof Error ? err.message : "Flush error",
       });

@@ -18,6 +18,9 @@ const B = "00000000-0000-0000-0000-0000000000b2";
 
 const fake = vi.hoisted(() => ({
   stored: null as unknown,
+  channel: null as null | (()=>void),
+  holdSession: false,
+  pendingSession: null as null | ((session:unknown)=>void),
   pendingGetUser: null as null | ((u: unknown) => void),
   startedFor: null as null | string, // the session id the load-time refresh was started for
   listener: null as null | ((event: string, session: unknown) => void),
@@ -31,7 +34,7 @@ vi.mock("@/lib/supabase/browser", () => {
   const profiles = { select: () => profiles, eq: () => profiles, maybeSingle: async () => ({ data: null, error: null, status: 200 }) };
   const client = {
     auth: {
-      getSession: async () => ({ data: { session: fake.stored } }),
+      getSession: () => fake.holdSession ? new Promise(resolve=>{fake.pendingSession=session=>resolve({data:{session}})}) : Promise.resolve({data:{session:fake.stored}}),
       // a young token is only verified (getUser with it): counted, answered at once
       getUser: async (jwt?: string) => { fake.verified.push(jwt ?? "<none>"); return { data: { user: (fake.stored as { user?: unknown } | null)?.user ?? null }, error: null }; },
       // the load-time refresh of an old token is held; released with the user the auth server holds now (and a token for that session)
@@ -50,6 +53,8 @@ vi.mock("@/lib/supabase/browser", () => {
   };
   return { createSupabaseBrowserClient: () => client, createSupabaseCheckClient: () => null };
 });
+
+vi.mock("@/lib/auth/tab-channel",()=>({authTabChannel:{subscribe:(cb:(msg:{type:string})=>void)=>{fake.channel=()=>cb({type:"AUTH_SIGNED_IN"});return()=>{fake.channel=null}},broadcast:()=>{}}}));
 
 import { AppProvider } from "@/lib/context";
 import { AuthProvider, useAuth } from "@/lib/auth/auth-context";
@@ -102,7 +107,7 @@ const shown = () => ({ user: screen.getByTestId("user").textContent, economy: sc
 
 beforeEach(() => {
   localStorage.clear();
-  fake.stored = null;
+  fake.stored = null;fake.holdSession=false;fake.pendingSession=null;fake.channel=null;
   fake.pendingGetUser = null;
   fake.startedFor = null;
   fake.verified = [];
@@ -176,5 +181,20 @@ describe("Q4.5-1 a late getUser answer is applied only to the session it was sta
     expect(fake.verified).toEqual([young.access_token]);
     expect(fake.refreshes).toBe(0);
   });
+  it("late SDK refresh/sign-in broadcasts of an ended session cannot reopen the account",async()=>{
+    const old=session(user(A),"s1");await load(old);await emit("SIGNED_OUT",null);
+    for(const event of ["TOKEN_REFRESHED","SIGNED_IN"]){await act(async()=>{fake.listener?.(event,old)});expect(shown()).toEqual({user:"none",economy:"none"});}
+    await emit("SIGNED_IN",session(user(A),"s2"));await waitFor(()=>expect(shown().user).toBe("a1 owner=false password=false"));
+  });
+  it("an ended A broadcast cannot replace B or its economy reading",async()=>{
+    const old=session(user(A),"s1");await load(old);await emit("SIGNED_OUT",null);await emit("SIGNED_IN",session(user(B),"s9"));
+    await waitFor(()=>expect(shown().user).toBe("b2 owner=false password=false"));await act(async()=>{fake.listener?.("TOKEN_REFRESHED",old)});expect(shown()).toEqual({user:"b2 owner=false password=false",economy:"b2 - verified"});
+  });
+
+  it("a cross-tab session read started before logout cannot restore A afterward",async()=>{
+    const old=session(user(A),"s1");await load(old);fake.holdSession=true;act(()=>fake.channel?.());expect(fake.pendingSession).not.toBeNull();await emit("SIGNED_OUT",null);
+    await act(async()=>{fake.pendingSession?.(old)});expect(shown()).toEqual({user:"none",economy:"none"});
+  });
+
 });
 

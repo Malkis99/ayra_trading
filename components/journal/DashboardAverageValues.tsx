@@ -9,7 +9,9 @@ export function averageDisplay(value:number|null, unit:DashboardUnit, currency:s
   if(value===null || !Number.isFinite(value)) return "—";
   if(mode==="full") return formatFinance(value,unit,currency,lang);
   const number=mode==="scientific" ? new Intl.NumberFormat(lang,{notation:"scientific",maximumFractionDigits:2}).format(value) : new Intl.NumberFormat(lang,{notation:"compact",maximumFractionDigits:2}).format(value);
-  const suffix=unit==="R" ? " R" : unit==="percent" ? "%" : currency ? ` ${new Intl.NumberFormat(lang,{style:"currency",currency,currencyDisplay:"narrowSymbol"}).formatToParts(0).find(part=>part.type==="currency")?.value ?? currency}` : "";
+  let symbol=currency;
+  if(currency) { try { symbol=new Intl.NumberFormat(lang,{style:"currency",currency,currencyDisplay:"narrowSymbol"}).formatToParts(0).find(part=>part.type==="currency")?.value ?? currency; } catch { /* Non-ISO account units such as USDT remain explicitly labelled. */ } }
+  const suffix=unit==="R" ? " R" : unit==="percent" ? "%" : symbol ? ` ${symbol}` : "";
   return `${value>0 ? "+":""}${number}${suffix}`;
 }
 

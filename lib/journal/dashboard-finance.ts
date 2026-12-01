@@ -1,22 +1,24 @@
 import type { Account, Trade } from "./types";
 import { tradeInstant, type DashboardUnit } from "./dashboard";
 import { dayKeyInZone } from "@/lib/day-key";
+import { dashboardCapital, type DashboardCapital } from "./dashboard-capital";
 
 export type FinanceReason = "none" | "no-trades" | "missing-values" | "mixed-currency" | "missing-currency" | "percent-base" | "invalid-values";
-export interface FinanceBasis { currency: string | null; currencyReason: "none" | "mixed-currency" | "missing-currency"; capital: number | null }
+export interface FinanceBasis extends DashboardCapital { currency: string | null; currencyReason: "none" | "mixed-currency" | "missing-currency"; accountId?: string }
 export interface FinancePoint { id?: string; date: string; value: number | null; gap: boolean }
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const sum = (values: number[]): number | null => { const total = values.reduce((a,b)=>a+b,0); return Number.isFinite(total) ? total : null; };
 const closed = (trades: Trade[]) => trades.filter(trade=>!trade.deletedAt && trade.status === "closed" && Number.isFinite(tradeInstant(trade)));
 
 /** One selection-wide basis. Calendar subgroups inherit it, never invent their own percent denominator. */
-export function financeBasis(trades: Trade[], accounts: Account[]): FinanceBasis {
+export function financeBasis(trades: Trade[], accounts: Account[], selectedAccount?: string): FinanceBasis {
   const rows=closed(trades), currencies=rows.map(trade=>accounts.find(account=>account.id===trade.accountId)?.currency);
   const unique=new Set(currencies);
   const currencyReason=currencies.some(value=>!value) ? "missing-currency" : unique.size>1 ? "mixed-currency" : "none";
   const ids=new Set(rows.map(trade=>trade.accountId));
-  const capital=ids.size===1 ? accounts.find(account=>account.id===rows[0]?.accountId)?.startBalance : undefined;
-  return { currency:currencyReason==="none" ? currencies[0] ?? null : null, currencyReason, capital:finite(capital)&&capital>0 ? capital : null };
+  const accountId=ids.size===1 ? rows[0].accountId : !rows.length ? selectedAccount : undefined;
+  const capital=ids.size>1 ? {capital:null,capitalIssue:"multiple-accounts" as const} : dashboardCapital(accounts.find(account=>account.id===accountId),rows);
+  return { currency:currencyReason==="none" ? currencies[0] ?? accounts.find(account=>account.id===accountId)?.currency ?? null : null, currencyReason, accountId, ...capital };
 }
 export function financeTradeValue(trade: Trade, unit: DashboardUnit, basis: FinanceBasis): number | null {
   if(unit==="R") return finite(trade.rMultiple) ? trade.rMultiple : null;
@@ -62,8 +64,10 @@ export function dashboardFinance(trades: Trade[], accounts: Account[], unit: Das
     running+=value; if(!Number.isFinite(running)) invalid=true;
     points.push({id:trade.id,date:dayKeyInZone(new Date(tradeInstant(trade)),timezone),value:invalid ? null : running,gap});gap=false;
   });
+  const avgWin=avg(positive), avgLoss=avg(negative);
+  const payoff=avgWin!==null && avgLoss!==null ? avgWin/Math.abs(avgLoss) : null;
   return { unit, basis, total, known:known.length, missing:total-known.length, result, partial:known.length>0&&known.length<total,
-    reason, values, points, avgWin:avg(positive), avgLoss:avg(negative), factor:dashboardProfitFactor(rows,accounts) };
+    reason, values, points, avgWin, avgLoss, payoffRatio:finite(payoff) ? payoff : null, factor:dashboardProfitFactor(rows,accounts) };
 }
 export type DashboardFinance = ReturnType<typeof dashboardFinance>;
 export function formatFinance(value: number | null, unit: DashboardUnit, currency: string | null, lang: string): string {
@@ -72,5 +76,6 @@ export function formatFinance(value: number | null, unit: DashboardUnit, currenc
   if(unit==="R") return `${prefix}${value.toFixed(2)} R`;
   if(unit==="percent") return `${prefix}${value.toFixed(2)}%`;
   if(!currency) return "—";
-  return prefix+new Intl.NumberFormat(lang,{style:"currency",currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(value);
+  try { return prefix+new Intl.NumberFormat(lang,{style:"currency",currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(value); }
+  catch { return prefix+new Intl.NumberFormat(lang,{minimumFractionDigits:2,maximumFractionDigits:2}).format(value)+" "+currency; }
 }

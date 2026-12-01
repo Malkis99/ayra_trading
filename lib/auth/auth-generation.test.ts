@@ -42,4 +42,9 @@ describe("Q4.5-1 auth generation", () => {
     g.observe(s("a", null));
     expect(g.isCurrent(first)).toBe(false);
   });
+  it("remembers ended identities while accepting a fresh session of A and preserving B",()=>{
+    const g=new AuthGeneration(),a=s("a","s1"),b=s("b","s9");g.observe(a);g.observe(null);expect(g.isEnded(a)).toBe(true);expect(g.isEnded(null)).toBe(false);
+    g.observe(b);expect(g.isEnded(a)).toBe(true);expect(g.isEnded(b)).toBe(false);g.observe(s("a","s2"));expect(g.isEnded(b)).toBe(true);expect(g.isEnded(s("a","s2"))).toBe(false);
+  });
+
 });
