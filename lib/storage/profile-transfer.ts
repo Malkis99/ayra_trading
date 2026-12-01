@@ -1,3 +1,4 @@
+import { planDrafts } from "./plan-drafts";
 import { AppStorage, parseKey, validateUserId, STORAGE_SCHEMA_KEY, GUEST_SPACE_ID } from "./index";
 import { IndexedDBAttachmentRepository } from "./indexeddb-repository";
 import { INITIAL_GAME_STATE } from "@/lib/game";
@@ -284,6 +285,7 @@ export async function deleteGuestData(): Promise<{ removedKeys: number }> {
   }
   const keys = listGuestDataKeys();
   await focusStorage.clearSpace(GUEST_SPACE_ID);
+  await planDrafts.clear(GUEST_SPACE_ID);
   for (const key of keys) AppStorage.removeItem(key, null);
   await clearAttachmentStore(AppStorage.getAttachmentDbName(null));
   return { removedKeys: keys.length };
@@ -300,6 +302,7 @@ export async function deleteAccountDeviceData(userId: string): Promise<{ removed
   }
   const prefix = `ayra:${userId}:`;
   await focusStorage.clearSpace(`account:${userId}`);
+  await planDrafts.clear(`account:${userId}`);
   const keys: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);

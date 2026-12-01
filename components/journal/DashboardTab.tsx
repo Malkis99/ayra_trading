@@ -1,5 +1,7 @@
 "use client";
+import { withPlanLock } from "@/lib/journal/plan-persistence";
 
+import { PlanProgress } from "./PlanProgress";
 import React, { useState, useMemo, useSyncExternalStore } from "react";
 import { Account, Strategy, Trade } from "@/lib/journal/types";
 import {
@@ -110,12 +112,13 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
   const today = dayKeyInZone(new Date(), timezone);
 
   const todayPlan = isDemoMode ? undefined : plans.find(plan => plan.date === today);
-  const saveTodayPlan = (next: TradingPlan) => {
-    if (isDemoMode || !ready || !cloudSettled || AppStorage.getActiveSpaceId() !== scope || next.date !== today || today !== dayKeyInZone(new Date(), timezone)) return;
-    const live = getTradingPlan(today);
-    // Do not overwrite a checklist changed in another tab while this view was stale.
-    if (!live || JSON.stringify(live.checklist) !== JSON.stringify(todayPlan?.checklist)) { refresh(); return; }
-    saveTradingPlan({ ...live, checklist: next.checklist, updatedAt: next.updatedAt });
+  const saveTodayPlan = async (next: TradingPlan): Promise<boolean> => {
+    if (isDemoMode || !ready || !cloudSettled || AppStorage.getActiveSpaceId() !== scope || next.date !== today || today !== dayKeyInZone(new Date(), timezone)) return false;
+    try { return await withPlanLock(scope, () => {
+      const live = getTradingPlan(today);
+      if (!live || JSON.stringify(live.checklist) !== JSON.stringify(todayPlan?.checklist)) { refresh(); return false; }
+      saveTradingPlan({ ...live, checklist: next.checklist, updatedAt: next.updatedAt }); return true;
+    }); } catch { refresh(); return false; }
   };
   const recent = useMemo(() => [...filteredTrades].sort((a,b) => tradeInstant(b)-tradeInstant(a)).slice(0,4),[filteredTrades]);
   const analytics = useMemo(() => calculateJournalAnalytics(filteredTrades, accounts), [filteredTrades, accounts]);
@@ -337,7 +340,9 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
           </div>
         </section><ProcessMatrix trades={filteredTrades} dict={dict} /></details>
 
+      <PlanProgress accounts={filterAccount === "all" ? "all" : [filterAccount]} days={filterPeriod === "7d" ? 7 : filterPeriod === "90d" ? 90 : 30} from={filterPeriod === "all" ? "0001-01-01" : filterPeriod === "currentMonth" ? today.slice(0,7)+"-01" : undefined}/>
       </div>
+
       <TodayPanel trades={isDemoMode ? [] : trades.filter(trade => !trade.deletedAt && Number.isFinite(Date.parse(trade.openedAt)) && Date.parse(trade.openedAt) <= Date.now())} plan={todayPlan ?? null} onSavePlan={saveTodayPlan} tz={timezone} dict={dict} lang={lang} formatTradeValue={formatTradeValue} onAddTrade={onAddTrade} onAddNoTrade={onAddNoTrade} onAddNote={onAddNote} onOpenPlan={onOpenPlan} onOpenTrade={onOpenTrade} readOnly={isDemoMode || !ready || !cloudSettled}/>
       <Modal
         isOpen={activeTooltip !== null}

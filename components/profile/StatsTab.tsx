@@ -1,5 +1,6 @@
 "use client";
 
+import { PlanProgress } from "@/components/journal/PlanProgress";
 import React, { useState } from "react";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
@@ -30,7 +31,7 @@ import { Shield, TrendingUp, Brain, Target, Smile, BookOpen, Activity, Zap, Down
 export function StatsTab() {
   const { dict, showToast, openAddModal } = useApp();
   const { gameState } = useGame();
-  const { trades: journalTrades } = useJournal();
+  const { trades: journalTrades, getAllRecords } = useJournal();
 
   // Stats tab period switch: "7d" | "30d" | "90d" | "all"
   const [statsPeriod, setStatsPeriod] = useState<"7d" | "30d" | "90d" | "all">("30d");
@@ -43,7 +44,7 @@ export function StatsTab() {
   const handleExportJSON = async () => {
     const scope = captureMarketAccount(() => AppStorage.getUserId());
     try {
-      const profileData = JSON.parse(exportProfileDataJSON(gameState));
+      const profileData = JSON.parse(exportProfileDataJSON(gameState, getAllRecords()));
       const marketFocus = await focusStorage.exportSpace(AppStorage.getActiveSpaceId());
       if (!scope.current()) return;
       const blob = new Blob([JSON.stringify({ ...profileData, marketFocus }, null, 2)], { type: "application/json" });
@@ -376,6 +377,7 @@ export function StatsTab() {
           </div>
         </div>
 
+        <PlanProgress days={statsPeriod === "7d" ? 7 : statsPeriod === "90d" ? 90 : 30} from={statsPeriod === "all" ? "0001-01-01" : undefined}/>
         {/* BLOCK 6: JournalStats Contract */}
         {(() => {
           const jStats = calculateJournalStats(journalTrades, 30);
@@ -410,14 +412,14 @@ export function StatsTab() {
                   </div>
                   <div className="p-2.5 rounded-lg border border-line bg-s1">
                     <span className="text-[10px] text-mu block">
-                      {dict.awakening.skills3m.plan_compliance}
+                      {dict.journal.planIdentity.assessedRules}
                     </span>
-                    <b className="text-sm font-mono text-vi">{jStats.planCompliancePercent}%</b>
+                    <b className="text-sm font-mono text-vi">{jStats.ruleCompliancePercent === null ? "—" : `${jStats.ruleCompliancePercent}%`}</b>
                   </div>
                   <div className="p-2.5 rounded-lg border border-line bg-s1">
                     <span className="text-[10px] text-mu block">{dict.journal.processScoreLabel}</span>
                     <b className="text-sm font-mono text-go">
-                      {jStats.averageProcessScore > 0 ? `${jStats.averageProcessScore}/100` : "—"}
+                      {jStats.averageProcessScore !== null ? `${jStats.averageProcessScore}/100` : "—"}
                     </b>
                   </div>
                   <div className="p-2.5 rounded-lg border border-line bg-s1">

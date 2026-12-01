@@ -1,5 +1,5 @@
 import type { RiskLimit, Trade, TradingPlan } from "./types";
-import { dayKeyInZone } from "@/lib/day-key";
+import { planDayFactsV1 } from "./plan-facts";
 
 /** Reuse the shared date-key arithmetic; no fixed-offset navigation. */
 export { addDaysToKey as shiftPlanDay } from "@/lib/day-key";
@@ -11,16 +11,10 @@ export function planLimitText(limit?: RiskLimit): string {
 
 /** Read-only evidence; no PnL, open-risk or prop-limit calculation is performed here. */
 export function planDayFacts(plan: TradingPlan, trades: Trade[], timezone?: string) {
-  const dayTrades = trades.filter(trade => !trade.deletedAt && Number.isFinite(Date.parse(trade.openedAt)) && dayKeyInZone(new Date(trade.openedAt), timezone) === plan.date);
-  const firstTrade = dayTrades.length ? Math.min(...dayTrades.map(trade => Date.parse(trade.openedAt))) : null;
-  const firstSaved = plan.firstSavedAt ? Date.parse(plan.firstSavedAt) : NaN;
-  const maximum = plan.limits?.maxTrades;
-  const maxTrades = maximum != null && Number.isInteger(maximum) && maximum >= 0 ? maximum : null;
-  return {
-    tradesCount: dayTrades.length, maxTrades,
-    firstSavedBeforeFirstTrade: firstTrade !== null && Number.isFinite(firstSaved) ? firstSaved <= firstTrade : null,
-    isMaxTradesExceeded: maxTrades !== null && dayTrades.length > maxTrades,
-  };
+  const facts = planDayFactsV1(plan, trades, {owner:'current', accounts:'all',from:plan.date,to:plan.date,timezone:timezone||Intl.DateTimeFormat().resolvedOptions().timeZone,asOf:new Date().toISOString()});
+  return { tradesCount:facts.trades.value ?? 0, maxTrades:facts.maxTrades.value,
+    firstSavedBeforeFirstTrade:facts.savedBeforeFirstTrade.value, isMaxTradesExceeded:facts.latestCountComparison.value==='exceeded' };
+
 }
 
 export type PlanSaveState = "idle" | "saving" | "saved" | "error";

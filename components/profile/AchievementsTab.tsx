@@ -1,5 +1,6 @@
 "use client";
 
+import { achievementViews } from "@/lib/journal/identity-evidence";
 import React from "react";
 import { Award, Lock } from "lucide-react";
 import { useApp } from "@/lib/context";
@@ -24,9 +25,9 @@ export function AchievementsTab() {
   const a = dict.profile.achievements as Record<string, string>;
   const a2 = dict.profile.achievementsV2;
   const server = economy.mode === "cloud_active" && economy.achievements?.transferred ? economy.achievements.items : null;
+  const view = achievementViews(gameState, economy.mode === "cloud_active" ? economy.achievements : null);
   const statusOf = (id: string): CardStatus => {
-    if (!server) return gameState.achievements[id] ? "earned" : null;
-    const s = server.find((x) => x.id === id)?.status;
+    const s = view.find(row => row.id === id)?.status;
     return s === "verified" ? "earned" : s ?? null;
   };
   const isEarned = (s: CardStatus) => s === "earned" || s === "legacy_accepted" || s === "pending_review";

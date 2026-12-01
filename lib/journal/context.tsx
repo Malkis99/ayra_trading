@@ -1,5 +1,6 @@
 "use client";
 
+import { withPlanLock } from "./plan-persistence";
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import {
   Account,
@@ -24,7 +25,7 @@ import type { ScreenshotsCloudStatus } from "./cloud/cloud-repository";
 import type { InitialSyncPlan, InitialSyncResult } from "./cloud/sync-engine";
 import { journalRepository } from "./cloud";
 import { defaultAttachmentRepository } from "./attachments/indexeddb-repository";
-import { AppStorage } from "@/lib/storage";
+import { AppStorage, buildKey } from "@/lib/storage";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { useOptionalGame } from "@/lib/game-context";
 import { useOptionalApp } from "@/lib/context";
@@ -122,9 +123,10 @@ interface JournalContextType {
   cloudActive: boolean;
   /** Records changed here and in the cloud, waiting for a choice (empty unless cloudActive). */
   syncConflicts: SyncConflict[];
-  resolveSyncConflict: (table: string, id: string, choice: SyncConflictChoice) => boolean;
+  resolveSyncConflict: (table: string, id: string, choice: SyncConflictChoice) => Promise<boolean>;
   /** Everything stored, tombstones included (the conflict dialog shows a record deleted here). */
   getAllRecords: () => JournalSnapshot;
+  restorePlanRecords: (records: {plans: TradingPlan[];weekPlans: WeekPlan[]}) => number;
   /** First upload of this device's journal (4d): needed (button shown) / started before (offer "Continue"). */
   initialSync: { needed: boolean; started: boolean };
   analyzeInitialSync: () => Promise<InitialSyncPlan>;
@@ -346,6 +348,15 @@ export function JournalProvider({
     return () => unsubscribe();
   }, [refresh]);
 
+  // Read our current owner from the repository; never apply another tab's event payload as data.
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key === buildKey(AppStorage.resolveSpace(), "ayra_journal_v1")) refresh();
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [refresh]);
+
   // Records that arrive from the cloud (accounts with cloud sync only) refresh the screen
   useEffect(() => repository.subscribe?.(refresh), [repository, refresh]);
 
@@ -449,8 +460,10 @@ export function JournalProvider({
     };
   }, [repository, refreshSync]);
   const resolveSyncConflict = useCallback(
-    (table: string, id: string, choice: SyncConflictChoice) => {
-      const done = repository.resolveConflict?.(table, id, choice) ?? false;
+    async (table: string, id: string, choice: SyncConflictChoice) => {
+      const scope = AppStorage.getActiveSpaceId();
+      let done = false;
+      try { done = await withPlanLock(scope, () => repository.resolveConflict?.(table, id, choice) ?? false); } catch { return false; }
       refresh();
       refreshSync();
       return done;
@@ -806,6 +819,7 @@ export function JournalProvider({
     <JournalContext.Provider
       value={{
         getAllRecords: () => repository.getAllRecords(),
+        restorePlanRecords: records => { if (!repository.restorePlanRecords) throw new Error("Restore unavailable"); const added = repository.restorePlanRecords(records); refresh(); return added; },
         initialSync,
         analyzeInitialSync,
         runInitialSync,

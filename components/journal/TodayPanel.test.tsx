@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TodayPanel } from "./TodayPanel";
 import { ru } from "@/lib/i18n/dictionaries/ru";
 import { en } from "@/lib/i18n/dictionaries/en";
@@ -49,4 +49,15 @@ it("localizes the timezone date and retains all original actions in RU and EN", 
   fireEvent.click(screen.getByRole("button", { name: ru.journal.overview.addNote })); expect(p.onAddNote).toHaveBeenCalledOnce();
   rerender(<TodayPanel {...p} dict={en} lang="en"/>);
   expect(screen.getByText("Sunday, November 29")).toBeTruthy(); expect(screen.getAllByRole("checkbox")).toHaveLength(5);
+});
+
+it("keeps an async check pending until the local write confirms; failure restores saved state", async () => {
+  const p = props(); let resolve!: (value: boolean) => void;
+  const save = vi.fn(() => new Promise<boolean>(done => { resolve = done; }));
+  render(<TodayPanel {...p} onSavePlan={save}/>);
+  fireEvent.click(screen.getAllByRole('checkbox')[0]);
+  const box = screen.getAllByRole('checkbox')[0] as HTMLInputElement;
+  expect(box.checked).toBe(true); expect(box.disabled).toBe(true); expect(screen.getByRole('status').textContent).toBe(ru.journal.planWorkspace.saving);
+  await act(async () => { resolve(false); });
+  expect(box.checked).toBe(false); expect(box.disabled).toBe(false); expect(screen.getByRole('alert').textContent).toBe(ru.journal.planWorkspace.error);
 });

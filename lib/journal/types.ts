@@ -367,12 +367,15 @@ export interface PlanLimits {
 }
 
 export interface PlanChecklistItem {
+  id?: string; // Stable identity for new rows; legacy dictionary keys remain valid.
   key?: string; // Dictionary key for standard items (e.g., "bias_defined")
   text?: string; // Custom item text
   done: boolean;
 }
 
 export interface DayReview {
+  /** Explicit user selection; legacy/default yes is not an assessment. */
+  followedPlanConfirmedAt?: string;
   rating: number; // 1-5
   followedPlan: "yes" | "partly" | "no";
   emotions: string[]; // catalog emotion IDs
@@ -383,6 +386,8 @@ export interface DayReview {
 }
 
 export interface TradingPlan extends SyncMeta {
+  /** Unique operation revision; independent devices may have identical clock stamps. */
+  planRevision?: string;
   date: string; // YYYY-MM-DD
   bias: PlanBiasItem[]; // Max 8
   levels: PlanLevelItem[]; // Max 12
@@ -407,6 +412,7 @@ export interface TradingPlan extends SyncMeta {
 }
 
 export interface WeekPlan extends SyncMeta {
+  planRevision?: string;
   weekStartDate: string; // YYYY-MM-DD (Monday)
   goals: string[]; // Max 3, each max 120 chars
   focus?: string; // Strategy ID or custom text
@@ -500,6 +506,7 @@ export interface JournalRepository {
 
   getTradingPlan(date: string): TradingPlan | null;
   getTradingPlans(): TradingPlan[];
+  restorePlanRecords?(records: { plans: TradingPlan[]; weekPlans: WeekPlan[] }): number;
   saveTradingPlan(plan: TradingPlan): TradingPlan;
   deleteTradingPlan(date: string): boolean;
 

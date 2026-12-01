@@ -1,0 +1,21 @@
+import {test,expect,type Page} from '@playwright/test';
+import {signIn} from '../e2e/helpers/auth';
+import {completeOnboarding} from '../e2e/helpers/onboarding';
+import {ru} from '../lib/i18n/dictionaries/ru';
+const fake='http://127.0.0.1:54329';
+test('Plan offline conflict across independent devices keeps both versions and no duplicate achievement',async({browser,request})=>{
+ const email=`PlanConflict_${Date.now()}@example.com`,a=await browser.newContext(),A=await a.newPage();
+ await signIn(A,email);await completeOnboarding(A,`Plan${Date.now()%100000}`);const id=(await(await request.get(`${fake}/__test/profile?email=${encodeURIComponent(email)}`)).json()).id as string;
+ await request.get(`${fake}/__test/cloud-flag?email=${encodeURIComponent(email)}&on=1`);await A.evaluate(id=>localStorage.setItem(`ayra:${id}:ayra_sync_state`,JSON.stringify({initialSyncAt:new Date().toISOString()})),id);
+ await A.goto('/journal?tab=plan');await A.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder).fill('Base plan');await expect(A.getByTestId('plan-save-status')).toHaveText(ru.journal.planWorkspace.saved);
+ const rows=async()=>await(await request.get(`${fake}/__test/cloud-rows?email=${encodeURIComponent(email)}`)).json() as {table:string;data:{note:string}}[];
+ await expect.poll(async()=>(await rows()).find(r=>r.table==='journal_day_plans')?.data.note).toBe('Base plan');
+ const b=await browser.newContext(),B=await b.newPage();await signIn(B,email);await B.waitForURL(url=>!url.pathname.startsWith('/login'));await B.goto('/journal?tab=plan');await expect(B.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder)).toHaveValue('Base plan');
+ await a.setOffline(true);await A.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder).fill('Offline A');await expect(A.getByTestId('plan-save-status')).toHaveText(ru.journal.planWorkspace.saved);
+ await B.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder).fill('Online B');await expect.poll(async()=>(await rows()).find(r=>r.table==='journal_day_plans')?.data.note).toBe('Online B');
+ await a.setOffline(false);await A.reload();
+ await expect.poll(()=>A.evaluate(id=>Object.keys(JSON.parse(localStorage.getItem(`ayra:${id}:ayra_sync_conflicts`)||'{}')),id)).toContainEqual(expect.stringContaining('journal_day_plans'));
+ const local=await A.evaluate(id=>JSON.parse(localStorage.getItem(`ayra:${id}:ayra_journal_v1`)!).plans,id);expect(local.some((p:{note:string})=>p.note==='Offline A')).toBe(true);expect((await rows()).find(r=>r.table==='journal_day_plans')?.data.note).toBe('Online B');
+ const achievements=await A.evaluate(id=>{const s=JSON.parse(localStorage.getItem(`ayra:${id}:ayra_demo_v1`)||'{}');return (s.chronicle||[]).filter((e:{achievementId?:string})=>e.achievementId==='firstPlan').length},id);expect(achievements).toBeLessThanOrEqual(1);
+ await a.close();await b.close();
+});

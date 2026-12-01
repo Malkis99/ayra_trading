@@ -1,5 +1,8 @@
 "use client";
 
+import { PlanBackupTools } from "./PlanBackupTools";
+import { planValidation, validPlanDate } from "@/lib/journal/plan-validation";
+import { PlanProgress } from "./PlanProgress";
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
@@ -16,8 +19,8 @@ import {
   EMOTIONS_CATALOG,
   INSTRUMENT_AUTOCOMPLETE,
 } from "@/lib/journal/types";
-import { getLocalDateString, getMondayLocalDateString } from "@/lib/date-utils";
-import { dayKeyInZone } from "@/lib/day-key";
+import { getLocalDateString } from "@/lib/date-utils";
+import { dayKeyInZone, mondayOfKey } from "@/lib/day-key";
 import { formatString } from "@/lib/i18n";
 import {
   Calendar as CalendarIcon,
@@ -36,7 +39,8 @@ import {
 import { Button, Checkbox, DateTimePicker, Segmented } from "@/components/ui";
 import { AppStorage } from "@/lib/storage";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
-import { PlanSaveQueue, shiftPlanDay, type PlanSaveState } from "@/lib/journal/plan-workspace";
+import { shiftPlanDay } from "@/lib/journal/plan-workspace";
+import { ReliablePlanQueue, planDrafts, type PlanDraft, type PlanWriteState as PlanSaveState } from "@/lib/journal/plan-persistence";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import styles from "./TradingPlan.module.css";
 import { DailyPlanOverview } from "./DailyPlanOverview";
@@ -60,6 +64,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   const { gameState, gameDay, checkAndClosePlanQuests, recordPlanAchievements } = useGame();
   const {
     plans,
+    ready, cloudFlagKnown, cloudStatus, cloudActive, refresh,
     weekPlans,
     trades,
     strategies,
@@ -115,17 +120,17 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   // A link from Quests to tomorrow's plan (`?day=tomorrow`, the mission «Plan for tomorrow»): open that day once
   useEffect(() => {
     const url = new URL(window.location.href);
+    const date = url.searchParams.get("date");
+    if (validPlanDate(date)) { dayChosen.current = true; setDayStr(date); return; }
     if (url.searchParams.get("day") !== "tomorrow") return;
     initialDayOffset.current = 1;
     setDayStr(shiftPlanDay(getLocalDateString(new Date(), gameState.profile?.timezone), 1));
     url.searchParams.delete("day");
     window.history.replaceState(window.history.state, "", url.toString());
   }, [gameState.profile?.timezone]);
-  // Selected Week (Date object & Monday YYYY-MM-DD string)
-  const [selectedWeekDate, setSelectedWeekDate] = useState<Date>(new Date());
-  const mondayStr = useMemo(() => {
-    return getMondayLocalDateString(selectedWeekDate, gameState.profile?.timezone);
-  }, [selectedWeekDate, gameState.profile?.timezone]);
+  const weekChosen = useRef(false);
+  const [mondayStr, setMondayStr] = useState(() => mondayOfKey(getLocalDateString(new Date(), gameState.profile?.timezone)));
+  useEffect(() => { if (!weekChosen.current) setMondayStr(mondayOfKey(getLocalDateString(new Date(), gameState.profile?.timezone))); }, [gameState.profile?.timezone]);
 
   // Current Day Plan state
   const [dayPlan, setDayPlan] = useState<TradingPlan>(() => {
@@ -171,23 +176,25 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   }, [saveTradingPlan, checkAndClosePlanQuests, recordPlanAchievements, trades]);
   const dayRef = useRef(dayPlan);
   const weekRef = useRef(weekPlanState);
-  const writeDay = useRef<(plan: TradingPlan) => void>(() => {});
-  const writeWeek = useRef<(plan: WeekPlan) => void>(() => {});
-  writeDay.current = plan => {
-    const saved = savePlanAndCheck(plan);
-    if (mounted.current && dayRef.current === plan) { dayRef.current = saved; setDayPlan(saved); }
-  };
-  writeWeek.current = plan => {
-    const saved = saveWeekPlan(plan);
-    if (mounted.current && weekRef.current === plan) { weekRef.current = saved; setWeekPlanState(saved); }
-  };
-  const dayQueue = useMemo(() => new PlanSaveQueue<TradingPlan>(plan => writeDay.current(plan), () => AppStorage.getActiveSpaceId(), scope, state => { if (mounted.current) setDaySaveState(state); }), [scope]);
-  const weekQueue = useMemo(() => new PlanSaveQueue<WeekPlan>(plan => writeWeek.current(plan), () => AppStorage.getActiveSpaceId(), scope, state => { if (mounted.current) setWeekSaveState(state); }), [scope]);
-  const flushPending = useCallback(() => {
-    const daySaved = dayQueue.flush();
-    const weekSaved = weekQueue.flush();
-    return daySaved && weekSaved;
+  const writeDay = useRef(savePlanAndCheck); writeDay.current = plan => { if (!cloudFlagKnown) throw new Error("Cloud policy unknown; draft retained"); return savePlanAndCheck(plan); };
+  const writeWeek = useRef(saveWeekPlan); writeWeek.current = plan => { if (!cloudFlagKnown) throw new Error("Cloud policy unknown; draft retained"); return saveWeekPlan(plan); };
+  const readDay = useRef(getTradingPlan); readDay.current = getTradingPlan;
+  const readWeek = useRef(getWeekPlan); readWeek.current = getWeekPlan;
+  const dayQueue = useMemo(() => new ReliablePlanQueue<TradingPlan>('day', scope,
+    key => readDay.current(key), plan => writeDay.current(plan), state => { if (mounted.current) setDaySaveState(state); },
+    (saved, original) => { if (mounted.current && dayRef.current === original) { dayRef.current = saved; setDayPlan(saved); } }), [scope]);
+  const weekQueue = useMemo(() => new ReliablePlanQueue<WeekPlan>('week', scope,
+    key => readWeek.current(key), plan => writeWeek.current(plan), state => { if (mounted.current) setWeekSaveState(state); },
+    (saved, original) => { if (mounted.current && weekRef.current === original) { weekRef.current = saved; setWeekPlanState(saved); } }), [scope]);
+  const flushPending = useCallback(async () => {
+    const daySaved = await dayQueue.flush(); const weekSaved = await weekQueue.flush(); return daySaved && weekSaved;
   }, [dayQueue, weekQueue]);
+  const [recoverable, setRecoverable] = useState<PlanDraft[]>([]);
+  useEffect(() => {
+    let active = true;
+    void planDrafts.list(scope).then(rows => { if (active && AppStorage.getActiveSpaceId() === scope) setRecoverable(rows); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [scope]);
   useEffect(() => {
     // Profile data can arrive after hydration. Follow its today until the person edits/navigates.
     if (!dayChosen.current) setDayStr(shiftPlanDay(getLocalDateString(new Date(), gameState.profile?.timezone), initialDayOffset.current));
@@ -198,21 +205,23 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     const existing = getTradingPlan(dayStr);
     const now = new Date().toISOString();
     const plan = existing || { date: dayStr, bias: [], levels: [], events: [], checklist: STANDARD_CHECKLIST_KEYS.map(key => ({ key, done: false })), createdAt: now, updatedAt: now };
-    dayRef.current = plan; setDayPlan(plan); setDaySaveState(existing ? "saved" : "idle");
+    dayQueue.observe(existing); dayRef.current = plan; setDayPlan(plan); setDaySaveState(existing ? "saved" : "idle");
   }, [dayStr, getTradingPlan, plans, dayQueue]);
   useEffect(() => {
     if (weekRef.current.weekStartDate === mondayStr && weekQueue.hasPending()) return;
     const existing = getWeekPlan(mondayStr);
     const now = new Date().toISOString();
     const plan = existing || { weekStartDate: mondayStr, goals: [""], createdAt: now, updatedAt: now };
-    weekRef.current = plan; setWeekPlanState(plan); setWeekSaveState(existing ? "saved" : "idle");
+    weekQueue.observe(existing); weekRef.current = plan; setWeekPlanState(plan); setWeekSaveState(existing ? "saved" : "idle");
   }, [mondayStr, getWeekPlan, weekPlans, weekQueue]);
   useEffect(() => {
     mounted.current = true;
-    const beforeUnload = (event: BeforeUnloadEvent) => { if (!flushPending()) { event.preventDefault(); event.returnValue = ""; } };
+    const beforeUnload = (event: BeforeUnloadEvent) => { if (dayQueue.hasPending() || weekQueue.hasPending()) { event.preventDefault(); event.returnValue = ""; } };
     window.addEventListener("beforeunload", beforeUnload);
-    return () => { mounted.current = false; window.removeEventListener("beforeunload", beforeUnload); flushPending(); };
-  }, [flushPending]);
+    const unbind = spaceTabChannel.subscribe(() => { if (AppStorage.getActiveSpaceId() !== scope) { dayQueue.stop(); weekQueue.stop(); } });
+    const unregister = AppStorage.registerFlushHandler(async oldScope => { if (oldScope === scope) await flushPending(); });
+    return () => { mounted.current = false; unregister(); if (AppStorage.getActiveSpaceId() !== scope) { dayQueue.stop(); weekQueue.stop(); } window.removeEventListener("beforeunload", beforeUnload); void flushPending().finally(unbind); };
+  }, [flushPending, dayQueue, weekQueue, scope]);
   const updateDayPlan = useCallback((updater: (previous: TradingPlan) => TradingPlan) => {
     dayChosen.current = true;
     const next = { ...updater(dayRef.current), updatedAt: new Date().toISOString() };
@@ -224,43 +233,39 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   }, [weekQueue]);
 
   // Day Navigation handlers
-  const handlePrevDay = () => {
+  const handlePrevDay = async () => {
     dayChosen.current = true;
-    if (flushPending()) setDayStr(previous => shiftPlanDay(previous, -1));
+    if (await flushPending()) setDayStr(previous => shiftPlanDay(previous, -1));
   };
 
-  const handleNextDay = () => {
+  const handleNextDay = async () => {
     dayChosen.current = true;
-    if (flushPending()) setDayStr(previous => shiftPlanDay(previous, 1));
+    if (await flushPending()) setDayStr(previous => shiftPlanDay(previous, 1));
   };
 
-  const handleTodayDay = () => {
+  const handleTodayDay = async () => {
     dayChosen.current = true;
-    if (flushPending()) setDayStr(getLocalDateString(new Date(), gameState.profile?.timezone));
+    if (await flushPending()) setDayStr(getLocalDateString(new Date(), gameState.profile?.timezone));
   };
 
   // Week Navigation handlers
-  const handlePrevWeek = () => {
-    if (!flushPending()) return;
-    const prev = new Date(selectedWeekDate);
-    prev.setDate(prev.getDate() - 7);
-    setSelectedWeekDate(prev);
+  const handlePrevWeek = async () => {
+    if (!await flushPending()) return;
+    weekChosen.current = true; setMondayStr(previous => shiftPlanDay(previous, -7));
   };
 
-  const handleNextWeek = () => {
-    if (!flushPending()) return;
-    const next = new Date(selectedWeekDate);
-    next.setDate(next.getDate() + 7);
-    setSelectedWeekDate(next);
+  const handleNextWeek = async () => {
+    if (!await flushPending()) return;
+    weekChosen.current = true; setMondayStr(previous => shiftPlanDay(previous, 7));
   };
 
-  const handleThisWeek = () => {
-    if (flushPending()) setSelectedWeekDate(new Date());
+  const handleThisWeek = async () => {
+    if (await flushPending()) { weekChosen.current = true; setMondayStr(mondayOfKey(getLocalDateString(new Date(), gameState.profile?.timezone))); }
   };
 
   // Copy previous day's plan
   const [copyConfirm, setCopyConfirm] = useState(false);
-  const handleCopyPreviousPlan = () => {
+  const handleCopyPreviousPlan = async () => {
     // Find last existing plan before current dayStr
     const allSorted = [...plans]
       .filter((p) => p.date < dayStr)
@@ -283,7 +288,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
       };
     });
 
-    if (dayQueue.flush()) showToast(dict.journal.tradingPlan.planCopiedToast);
+    if (await dayQueue.flush()) showToast(dict.journal.tradingPlan.planCopiedToast);
   };
 
   // Active strategy default risk tooltip
@@ -387,7 +392,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     if (!trimmed) return;
     updateDayPlan((prev) => ({
       ...prev,
-      checklist: [...prev.checklist, { text: trimmed.slice(0, 80), done: false }],
+      checklist: [...prev.checklist, { id: crypto.randomUUID(), text: trimmed.slice(0, 80), done: false }],
     }));
     setCustomChecklistInput("");
   };
@@ -426,12 +431,12 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     });
   };
 
-  const handleCompleteDayReview = () => {
+  const handleCompleteDayReview = async () => {
     handleUpdateReview((prev) => ({
       ...prev,
       completedAt: new Date().toISOString(),
     }));
-    if (dayQueue.flush()) showToast(dict.journal.tradingPlan.dayCompletedToast);
+    if (await dayQueue.flush()) showToast(dict.journal.tradingPlan.dayCompletedToast);
   };
 
   // Week Goals handlers
@@ -458,13 +463,16 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     }));
   };
 
+  const broken = planValidation(mode === 'day' ? dayPlan : weekPlanState).some(code => ['structure','bias','levels','events','checklist','review','goals'].includes(code));
+  if (broken) return <section className={styles.plan} data-testid="trading-plan"><p role="alert" className="text-sm text-danger">{dict.journal.planWorkspace.invalidRecord}</p><PlanBackupTools/></section>;
   return (
     <div className={styles.plan} data-testid="trading-plan">
       <ConfirmDialog isOpen={copyConfirm} title={dict.journal.planWorkspace.copyTitle} description={dict.journal.planWorkspace.copyDescription} confirmLabel={dict.journal.planWorkspace.copyAction} cancelLabel={dict.confirmDialog.cancel} onCancel={() => setCopyConfirm(false)} onConfirm={() => { setCopyConfirm(false); handleCopyPreviousPlan(); }} />
       {/* Mode Switcher & Save Status Header */}
+      <fieldset disabled={!ready} className="min-w-0 border-0 p-0">
       <div className={styles.toolbar}>
         <div className="flex items-center gap-2">
-          <Segmented name={dict.journal.tradingPlan.dayTab} value={mode} onChange={value => { if (flushPending()) setMode(value); }} options={[
+          <Segmented name={dict.journal.tradingPlan.dayTab} value={mode} onChange={async value => { if (await flushPending()) setMode(value); }} options={[
             { value: "day" as const, label: dict.journal.tradingPlan.dayTab, tone: "accent" },
             { value: "week" as const, label: dict.journal.tradingPlan.weekTab, tone: "accent" },
           ]} />
@@ -493,7 +501,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
               mode="date"
               showNow={false}
               value={dayStr}
-              onChange={value => { if (value && flushPending()) { dayChosen.current = true; setDayStr(value); } }}
+              onChange={async value => { if (value && await flushPending()) { dayChosen.current = true; setDayStr(value); } }}
               className="min-w-0 flex-1 sm:w-48"
               label={dict.journal.planWorkspace.date}
             />
@@ -535,6 +543,29 @@ function TradingPlanEditor({ scope }: { scope: string }) {
         )}
       </div>
 
+      {planValidation(mode === "day" ? dayPlan : weekPlanState).length > 0 && <p role="alert" className="text-xs text-danger">{dict.journal.planWorkspace.invalidLimits}</p>}
+      <PlanBackupTools/>
+      {saveStatus === 'error' && <Button size="sm" onClick={() => {
+        const draft = mode === 'day' ? dayQueue.draft() : weekQueue.draft(); if (!draft) return;
+        const url = URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:'application/json'})); const a = document.createElement('a'); a.href=url; a.download='ayra-plan-draft.json'; a.click(); URL.revokeObjectURL(url);
+      }}>{dict.journal.planWorkspace.exportDraft}</Button>}
+      {saveStatus === 'conflict' && <div className="space-y-2">
+        <p role="alert" className="text-sm text-danger">{dict.journal.planWorkspace.conflict}</p>
+        <details><summary>{dict.journal.planWorkspace.compare}</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify({draft: mode === 'day' ? dayPlan : weekPlanState, saved: mode === 'day' ? getTradingPlan(dayStr) : getWeekPlan(mondayStr)}, null, 2)}</pre></details>
+        <Button size="sm" onClick={() => { const draft = mode === 'day' ? dayQueue.draft() : weekQueue.draft(); if (!draft) return;
+          const url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], {type:'application/json'})); const a = document.createElement('a'); a.href = url; a.download = 'ayra-plan-draft.json'; a.click(); URL.revokeObjectURL(url);
+        }}>{dict.journal.planWorkspace.exportDraft}</Button>
+        <Button size="sm" onClick={() => { (mode === 'day' ? dayQueue : weekQueue).retainAndReload(); refresh(); void planDrafts.list(scope).then(setRecoverable).catch(() => undefined); }}>{dict.journal.planWorkspace.loadSaved}</Button>
+      </div>}
+      {cloudActive && <p role="status" className="text-xs text-mu">{dict.journal.planWorkspace[cloudStatus.conflicts ? 'cloudConflict' : cloudStatus.state === 'error' || cloudStatus.blocked > 0 ? 'cloudFailed' : cloudStatus.state === 'synced' && !cloudStatus.pending && !cloudStatus.blocked ? 'cloudSynced' : 'cloudPending']}</p>}
+      {recoverable.filter(row => row.kind === mode && row.key === (mode === 'day' ? dayStr : mondayStr)).map(row => <div key={row.id} className="flex flex-wrap gap-2 text-xs">
+        <Button size="sm" onClick={() => {
+          if (AppStorage.getActiveSpaceId() !== scope) return;
+          if (row.kind === 'day') { dayRef.current = row.value as TradingPlan; setDayPlan(row.value as TradingPlan); dayQueue.recover(row as PlanDraft<TradingPlan>); }
+          else { weekRef.current = row.value as WeekPlan; setWeekPlanState(row.value as WeekPlan); weekQueue.recover(row as PlanDraft<WeekPlan>); }
+          setRecoverable(rows => rows.filter(item => item.id !== row.id));
+        }}>{dict.journal.planWorkspace.recover} · {row.key}</Button>
+      </div>)}
       {/* MODE 1: DAY PLAN */}
       {mode === "day" && (
         <div className="space-y-4">
@@ -617,7 +648,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
             );
           })()}
 
-          <DailyPlanOverview plan={dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
+          <PlanProgress from={dayStr} to={dayStr}/>
+          <DailyPlanOverview plan={getTradingPlan(dayStr) ?? dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
 
           {/* Card Blocks Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -992,7 +1024,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                     aria-label={dict.journal.tradingPlan.maxTrades}
                     value={dayPlan.limits?.maxTrades != null ? dayPlan.limits.maxTrades : ""}
                     onChange={(e) => {
-                      const val = e.target.value ? parseInt(e.target.value, 10) : undefined;
+                      const val = e.target.value ? Number(e.target.value) : undefined;
                       handleUpdateLimits((prev) => ({
                         ...prev,
                         maxTrades: val,
@@ -1130,6 +1162,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                 </div>
               </div>
 
+              {!reviewState.followedPlanConfirmedAt && <p className="text-xs text-mu">{dict.journal.planIdentity.reviewUnanswered}</p>}
               {/* Followed Plan? */}
               <div className="space-y-1">
                 <label className="text-xs text-mu block font-semibold">
@@ -1139,10 +1172,10 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                   <button
                     type="button"
                     onClick={() =>
-                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "yes" }))
+                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "yes", followedPlanConfirmedAt: new Date().toISOString() }))
                     }
                     className={`flex-1 py-1.5 px-3 rounded-lg transition-colors ${
-                      reviewState.followedPlan === "yes"
+                      reviewState.followedPlanConfirmedAt && reviewState.followedPlan === "yes"
                         ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold"
                         : "text-mu hover:text-tx"
                     }`}
@@ -1152,7 +1185,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                   <button
                     type="button"
                     onClick={() =>
-                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "partly" }))
+                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "partly", followedPlanConfirmedAt: new Date().toISOString() }))
                     }
                     className={`flex-1 py-1.5 px-3 rounded-lg transition-colors ${
                       reviewState.followedPlan === "partly"
@@ -1165,7 +1198,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
                   <button
                     type="button"
                     onClick={() =>
-                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "no" }))
+                      handleUpdateReview((prev) => ({ ...prev, followedPlan: "no", followedPlanConfirmedAt: new Date().toISOString() }))
                     }
                     className={`flex-1 py-1.5 px-3 rounded-lg transition-colors ${
                       reviewState.followedPlan === "no"
@@ -1287,6 +1320,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
         </div>
       )}
 
+      {mode === "week" && <PlanProgress from={mondayStr} to={shiftPlanDay(mondayStr, 6)}/>}
       {/* MODE 2: WEEK PLAN */}
       {mode === "week" && (
         <div className="card p-5 space-y-4 border border-line">
@@ -1371,6 +1405,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
           </div>
         </div>
       )}
+      </fieldset>
     </div>
   );
 }

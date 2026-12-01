@@ -17,6 +17,7 @@ import { IndexedDBAttachmentRepository } from "./attachments/indexeddb-repositor
 import { AppStorage } from "@/lib/storage";
 import { readStorageItemOrThrow } from "@/lib/storage/strict-read";
 import { sanitizePreferences } from "./preferences";
+import { planValidation } from "./plan-validation";
 import { stampReview } from "./backtest";
 import type { JournalPreferences } from "./types";
 
@@ -277,6 +278,16 @@ export class LocalStorageJournalRepository implements JournalRepository {
     return true;
   }
 
+  /** Already validated and serialized by the Plan restore adapter; no rewards, no implicit overwrite. */
+  restorePlanRecords(records: { plans: TradingPlan[]; weekPlans: WeekPlan[] }): number {
+    if ([...records.plans, ...records.weekPlans].some(record => planValidation(record).length)) throw new Error("Invalid plan backup");
+    const data = this.loadData(true); let added = 0;
+    for (const plan of records.plans) if (!plan.deletedAt && !data.plans.some(old => old.date === plan.date)) { data.plans.push({...plan}); added++; }
+    for (const plan of records.weekPlans) if (!plan.deletedAt && !data.weekPlans.some(old => old.weekStartDate === plan.weekStartDate)) { data.weekPlans.push({...plan}); added++; }
+    if (added) this.saveData(data, true);
+    return added;
+  }
+
   getTradingPlans(): TradingPlan[] {
     return live(this.loadData().plans || []);
   }
@@ -287,7 +298,7 @@ export class LocalStorageJournalRepository implements JournalRepository {
 
   saveTradingPlan(plan: TradingPlan): TradingPlan {
     const data = this.loadData(true);
-    const saved = this.upsert(data.plans, stampFirstSave(data.plans.find((p) => p.date === plan.date), plan, this.now()), (p) => p.date === plan.date);
+    const saved = this.upsert(data.plans, { ...stampFirstSave(data.plans.find((p) => p.date === plan.date), plan, this.now()), planRevision: crypto.randomUUID() }, (p) => p.date === plan.date);
     this.saveData(data, true);
     return saved;
   }
@@ -295,7 +306,7 @@ export class LocalStorageJournalRepository implements JournalRepository {
   deleteTradingPlan(date: string): boolean {
     const data = this.loadData();
     if (!this.softDelete(data.plans, (p) => p.date === date)) return false;
-    this.saveData(data);
+    this.saveData(data, true);
     return true;
   }
 
@@ -309,7 +320,7 @@ export class LocalStorageJournalRepository implements JournalRepository {
 
   saveWeekPlan(plan: WeekPlan): WeekPlan {
     const data = this.loadData(true);
-    const saved = this.upsert(data.weekPlans, plan, (p) => p.weekStartDate === plan.weekStartDate);
+    const saved = this.upsert(data.weekPlans, { ...plan, planRevision: crypto.randomUUID() }, (p) => p.weekStartDate === plan.weekStartDate);
     this.saveData(data, true);
     return saved;
   }
@@ -317,7 +328,7 @@ export class LocalStorageJournalRepository implements JournalRepository {
   deleteWeekPlan(weekStartDate: string): boolean {
     const data = this.loadData();
     if (!this.softDelete(data.weekPlans, (p) => p.weekStartDate === weekStartDate)) return false;
-    this.saveData(data);
+    this.saveData(data, true);
     return true;
   }
 

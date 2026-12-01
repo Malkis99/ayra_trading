@@ -53,6 +53,8 @@ export interface SyncEngineDeps {
   /** The journal of THIS account (explicit user, never "the current space"). */
   readJournal: (userId: string) => LocalJournal;
   writeJournal: (userId: string, journal: LocalJournal) => void;
+  /** Serializes only local read/merge/write, never external network requests. */
+  localChange?: <T>(run: () => T) => Promise<T>;
   cloudReady: (userId: string) => Promise<CloudReadiness>;
   /** The server refused because sync is off: forget the cached "on". */
   onFlagOff?: (userId: string) => void;
@@ -392,6 +394,11 @@ export class JournalSyncEngine {
     this.setState(refused ? "error" : "syncing", refused ? waiting[0].lastError : undefined);
   }
 
+  private async localChange<T>(run: () => T): Promise<T> {
+    const guarded = () => { this.guard(); return run(); };
+    return this.deps.localChange ? this.deps.localChange(guarded) : guarded();
+  }
+
   private guard(): void {
     if (!this.stillActive()) throw new Aborted();
   }
@@ -410,7 +417,7 @@ export class JournalSyncEngine {
         if (!nextCursor[table] || row.updated_at > nextCursor[table]!) nextCursor[table] = row.updated_at;
       }
     }
-    this.merge(rows);
+    await this.localChange(() => this.merge(rows));
     writeCursor(this.userId, nextCursor);
   }
 
@@ -487,7 +494,12 @@ export class JournalSyncEngine {
     }
     this.outbox.markSent(gone);
     if (restamped.length) {
-      this.deps.writeJournal(this.userId, applyEntries(journal.snapshot, journal.batches, restamped));
+      await this.localChange(() => {
+        const fresh = this.deps.readJournal(this.userId);
+        const current = new Map(snapshotEntries(fresh.snapshot, fresh.batches).map(e => [entryKey(e), e]));
+        const safe = restamped.filter(e => { const latest = current.get(entryKey(e)), before = records.get(entryKey(e)); return latest && before && entryVersion(latest) === entryVersion(before); });
+        if (safe.length) this.deps.writeJournal(this.userId, applyEntries(fresh.snapshot, fresh.batches, safe));
+      });
       this.outbox.enqueue(restamped.map((e) => ({ table: e.table, id: e.id, version: entryVersion(e) })), this.now(), 0);
       const fixed = new Map(restamped.map((e) => [entryKey(e), entryVersion(e)]));
       for (const items of byTable.values()) for (const c of items) if (fixed.has(entryKey(c.entry))) c.version = fixed.get(entryKey(c.entry))!;
@@ -532,11 +544,13 @@ export class JournalSyncEngine {
             } else others.push({ table, row });
           }
           if (restamp.length) {
-            const j = this.deps.readJournal(this.userId);
-            this.deps.writeJournal(this.userId, applyEntries(j.snapshot, j.batches, restamp));
-            this.enqueue(restamp);
+            await this.localChange(() => {
+              const j = this.deps.readJournal(this.userId), current = new Map(snapshotEntries(j.snapshot,j.batches).map(e => [entryKey(e),e]));
+              const safe = restamp.filter(e => { const latest=current.get(entryKey(e)), before=chunk.find(c=>entryKey(c.entry)===entryKey(e))?.entry; return latest && before && entryVersion(latest)===entryVersion(before); });
+              if (safe.length) { this.deps.writeJournal(this.userId, applyEntries(j.snapshot, j.batches, safe)); this.enqueue(safe); }
+            });
           }
-          this.merge(others);
+          await this.localChange(() => this.merge(others));
         }
       }
     }
@@ -643,7 +657,7 @@ export class JournalSyncEngine {
     const plan = await this.analyzeInitial();
     if ((await this.deps.remote.currentUserId()) !== this.userId) throw new Aborted();
     this.guard();
-    this.applyCloudSide(plan);
+    await this.localChange(() => this.applyCloudSide(plan));
 
     const total = plan.toUpload.length;
     let done = 0;
@@ -693,6 +707,10 @@ export class JournalSyncEngine {
   private applyCloudSide(plan: InitialSyncPlan): void {
     this.guard();
     const journal = this.deps.readJournal(this.userId);
+    // A plan edited while the initial remote read was in flight is a conflict, not cloud-only anymore.
+    const current = new Map(snapshotEntries(journal.snapshot,journal.batches).map(e=>[entryKey(e),e]));
+    const appeared = plan.onlyCloud.filter(e=>current.has(entryKey(e)) && entryVersion(current.get(entryKey(e))!)!==entryVersion(e));
+    plan = {...plan, onlyCloud:plan.onlyCloud.filter(e=>!current.has(entryKey(e))), differ:[...plan.differ,...appeared]};
     if (plan.onlyCloud.length) this.deps.writeJournal(this.userId, applyEntries(journal.snapshot, journal.batches, plan.onlyCloud));
     updateBase(this.userId, Object.fromEntries([...plan.onlyCloud, ...plan.same].map((c) => [entryKey(c), entryVersion(c)])));
     if (plan.differ.length) {
@@ -716,7 +734,7 @@ export class JournalSyncEngine {
       if (hasLiveData(journal)) return false;
       const plan = await this.analyzeInitial();
       this.guard();
-      this.applyCloudSide(plan);
+      await this.localChange(() => this.applyCloudSide(plan));
       writeCursor(this.userId, plan.cursor);
       markInitialSyncDone(this.userId, new Date(this.now()));
       if (plan.cloudLive > 0) this.deps.onCloudDownloaded?.(plan.cloudLive);
