@@ -469,7 +469,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     <div className={styles.plan} data-testid="trading-plan">
       <ConfirmDialog isOpen={copyConfirm} title={dict.journal.planWorkspace.copyTitle} description={dict.journal.planWorkspace.copyDescription} confirmLabel={dict.journal.planWorkspace.copyAction} cancelLabel={dict.confirmDialog.cancel} onCancel={() => setCopyConfirm(false)} onConfirm={() => { setCopyConfirm(false); handleCopyPreviousPlan(); }} />
       {/* Mode Switcher & Save Status Header */}
-      <fieldset disabled={!ready} className="min-w-0 border-0 p-0">
+      <fieldset disabled={!ready} className={`${styles.workspace} min-w-0 border-0 p-0`}>
       <div className={styles.toolbar}>
         <div className="flex items-center gap-2">
           <Segmented name={dict.journal.tradingPlan.dayTab} value={mode} onChange={async value => { if (await flushPending()) setMode(value); }} options={[
@@ -648,7 +648,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
             );
           })()}
 
-          <PlanProgress from={dayStr} to={dayStr}/>
+          <PlanProgress variant="plan" from={dayStr} to={dayStr}/>
           <DailyPlanOverview plan={getTradingPlan(dayStr) ?? dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
 
           {/* Card Blocks Grid */}
@@ -1320,7 +1320,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
         </div>
       )}
 
-      {mode === "week" && <PlanProgress from={mondayStr} to={shiftPlanDay(mondayStr, 6)}/>}
+      {mode === "week" && <PlanProgress variant="plan" from={mondayStr} to={shiftPlanDay(mondayStr, 6)}/>}
       {/* MODE 2: WEEK PLAN */}
       {mode === "week" && (
         <div className="card p-5 space-y-4 border border-line">

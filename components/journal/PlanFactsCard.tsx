@@ -1,0 +1,45 @@
+import React from 'react';
+import type {Dictionary} from '@/lib/i18n/types';
+import type {planPeriodFacts} from '@/lib/journal/plan-facts';
+import styles from './PlanPresentation.module.css';
+
+/** Plan-only presentation of the shared facts; no persistence or additional calculations. */
+export function PlanFactsCard({data,dict}:{data:ReturnType<typeof planPeriodFacts>;dict:Dictionary}) {
+ const t=dict.journal.planIdentity,p=dict.journal.tradingPlan,w=dict.journal.planWorkspace;
+ const metrics=[
+  [t.plannedDays,`${data.plannedDays} / ${data.recordedDays}`],
+  [t.confirmedPreparation,data.confirmedPreparationDays],
+  [t.reviewCompleted,data.completedReviewDays],
+  [t.unknownHistory,data.unknownHistoricalDays],
+ ] as const;
+ return <section className={styles.panel} data-testid="plan-progress" aria-label={t.title}>
+  <header><h3 className={styles.title}>{t.title}</h3><div className={styles.metadata}>
+   <span>{data.context.from} — {data.context.to}</span><span>{data.context.timezone}</span>
+   <span>{data.context.accounts==='all'?t.shared:t.filtered}</span>
+  </div></header>
+  <dl className={styles.metrics}>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+  <details className={styles.disclosure}><summary>{t.details}</summary>
+   {!data.daily.length?<p className={styles.help}>{t.empty}</p>:<ul className={styles.days}>{data.daily.map(({date,facts})=><li key={date} className={styles.day}>
+    <a href={`/journal?tab=plan&date=${date}`}>{date}</a>
+    <dl className={styles.facts}>
+     <div><dt>{w.firstSave}</dt><dd>{facts.firstSavedAt.value??'—'} · {facts.savedBeforeFirstTrade.value===null?t.unknown:facts.savedBeforeFirstTrade.value?w.yes:w.no}</dd></div>
+     <div><dt>{p.biasTitle} · {p.levelsTitle} · {p.eventsTitle}</dt><dd>{facts.sections.value?.bias??'—'} · {facts.sections.value?.levels??'—'} · {facts.sections.value?.events??'—'}</dd></div>
+     <div><dt>{t.trades}</dt><dd>{facts.trades.value} / {facts.maxTrades.value??'—'}</dd><dd className={styles.secondary}>{t.currentLimit}</dd></div>
+     <div><dt>{t.checklist}</dt><dd>{facts.checklist.value?`${facts.checklist.value.done}/${facts.checklist.value.total}`:'—'}</dd></div>
+     <div><dt>{t.assessedRules}</dt><dd>{facts.ruleChecks.value?.passed??0}/{facts.ruleChecks.value?.assessed??0}</dd></div>
+     <div><dt>{t.biasCoverage}</dt><dd>{facts.biasCoverage.value?`${facts.biasCoverage.value.covered}/${facts.biasCoverage.value.total}`:'—'}</dd></div>
+     <div><dt>{t.selfAssessment}</dt><dd>{facts.selfAssessment.value?p[facts.selfAssessment.value==='yes'?'followedYes':facts.selfAssessment.value==='partly'?'followedPartly':'followedNo']:t.unknown}</dd></div>
+     <div><dt>{t.reviewFields}</dt><dd>{facts.reviewCompleteness.value?`${Object.values(facts.reviewCompleteness.value).filter(Boolean).length}/6`:'—'}</dd></div>
+    </dl>
+    <p className={styles.secondary}>{t.riskUnknown}</p>
+    <details className={styles.sources}><summary>{t.provenance}</summary>
+     <dl>{facts.trades.sourceIds.length?facts.trades.sourceIds.map(id=><div key={id}><dt>{id}</dt><dd>{facts.trades.sourceVersions[id]??'—'}</dd></div>):<div><dt>—</dt><dd>—</dd></div>}</dl>
+    </details>
+   </li>)}</ul>}
+  </details>
+  <details className={styles.disclosure}><summary>{t.methodology}</summary>
+   <p className={styles.help}>{t.definition}</p><p className={styles.help}>{t.coverage}</p>
+   <p className={styles.secondary}>{t.localSource} · v{data.methodology}</p>
+  </details>
+ </section>;
+}

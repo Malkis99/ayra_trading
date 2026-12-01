@@ -1,5 +1,6 @@
 'use client';
 import React from 'react';
+import {PlanFactsCard} from './PlanFactsCard';
 import {useJournal} from '@/lib/journal/context';
 import {useGame} from '@/lib/game-context';
 import {useApp} from '@/lib/context';
@@ -8,10 +9,11 @@ import {addDaysToKey,dayKeyInZone} from '@/lib/day-key';
 import {planPeriodFacts} from '@/lib/journal/plan-facts';
 
 /** Shared read-only projection. No write, reward, timer or server producer is triggered by rendering. */
-export function PlanProgress({from, to, accounts='all', days=30}: {from?:string;to?:string;accounts?:'all'|string[];days?:number}) {
+export function PlanProgress({from, to, accounts='all', days=30, variant='default'}: {from?:string;to?:string;accounts?:'all'|string[];days?:number;variant?:'default'|'plan'}) {
   const {plans=[],trades=[]}=useJournal(),{gameState}=useGame(),{dict}=useApp();
   const t=dict.journal.planIdentity, timezone=gameState.profile?.timezone||'UTC',today=dayKeyInZone(new Date(),timezone);
   const data=planPeriodFacts(plans,trades,{owner:AppStorage.getActiveSpaceId(),accounts,from:from??addDaysToKey(today,-days+1),to:to??today,timezone,asOf:new Date().toISOString()});
+  if(variant==='plan')return <PlanFactsCard data={data} dict={dict}/>;
   return <section className="min-w-0 rounded-2xl border border-line bg-s1 p-4 space-y-3" data-testid="plan-progress" aria-label={t.title}>
     <header><h3 className="text-sm font-semibold text-tx">{t.title}</h3><p className="text-xs text-mu">{data.context.from} — {data.context.to} · {timezone} · {accounts==='all'?t.shared:t.filtered}</p></header>
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
