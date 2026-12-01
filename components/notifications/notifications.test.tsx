@@ -7,7 +7,7 @@ import { defaultSettings } from "@/lib/notifications/types";
 import { NotificationRepositoryError } from "@/lib/notifications/repository";
 import { NotificationSettings } from "@/components/settings/NotificationSettings";
 import { NotificationCenter } from "./NotificationCenter";
-import { useNotificationInbox, useUnreadCount } from "@/lib/notifications/use-notifications";
+import { announceNotificationsChanged, useNotificationInbox, useUnreadCount } from "@/lib/notifications/use-notifications";
 
 const mock = vi.hoisted(() => ({ settings: vi.fn(), save: vi.fn(), list: vi.fn(), count: vi.fn(), markRead: vi.fn(), userId: "a", language: "ru" }));
 vi.mock("@/lib/context", () => ({
@@ -118,5 +118,17 @@ describe("notification UI boundaries", () => {
     rerender({ id: "b" });
     await act(async () => { finish(999); });
     expect(result.current).toBe(0);
+  });
+  it("returning to the tab asks for the badge once; an announced change always asks again", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      renderHook(() => useUnreadCount("a"));
+      await waitFor(() => expect(mock.count).toHaveBeenCalledTimes(1));
+      now.mockReturnValue(1_000_000 + 120_000);
+      await act(async () => { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
+      expect(mock.count).toHaveBeenCalledTimes(2);
+      await act(async () => { announceNotificationsChanged(); });
+      expect(mock.count).toHaveBeenCalledTimes(3);
+    } finally { now.mockRestore(); }
   });
 });

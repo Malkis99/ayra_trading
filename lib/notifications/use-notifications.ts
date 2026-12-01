@@ -7,6 +7,8 @@ import { PAGE_SIZE, type NotificationError, type NotificationItem } from "./type
 const CHANGED = "ayra:notifications-changed";
 export function announceNotificationsChanged() { window.dispatchEvent(new Event(CHANGED)); }
 export const errorKind = (e: unknown): NotificationError => e instanceof NotificationRepositoryError ? e.kind : "network";
+/** Returning to the tab fires both "focus" and "visibilitychange"; one count request answers both. */
+const RETURN_DEDUPE_MS = 2000;
 
 /** Clear previous identity synchronously; late requests must never reveal a previous account's data. */
 export function useUnreadCount(userId: string | undefined) {
@@ -15,18 +17,22 @@ export function useUnreadCount(userId: string | undefined) {
   useEffect(() => {
     if (!userId) return;
     let live = true;
+    let lastAt = -Infinity;
     const refresh = async () => {
       if (document.hidden) return;
+      lastAt = Date.now();
       try {
         const count = await repo.count(userId);
         if (live && identity.current === userId) setState({ userId, count });
       } catch { if (live && identity.current === userId) setState({ userId, count: 0 }); }
     };
+    // a change announced by the app (read, new item) always asks again; only the paired return events are merged
+    const onReturn = () => { if (Date.now() - lastAt >= RETURN_DEDUPE_MS) void refresh(); };
     void refresh();
     const timer = window.setInterval(refresh, 60000);
-    window.addEventListener("focus", refresh); window.addEventListener(CHANGED, refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => { live = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); window.removeEventListener(CHANGED, refresh); document.removeEventListener("visibilitychange", refresh); };
+    window.addEventListener("focus", onReturn); window.addEventListener(CHANGED, refresh);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => { live = false; window.clearInterval(timer); window.removeEventListener("focus", onReturn); window.removeEventListener(CHANGED, refresh); document.removeEventListener("visibilitychange", onReturn); };
   }, [userId]);
   return state.userId === userId ? state.count : 0;
 }

@@ -230,6 +230,45 @@ test.describe("Q4.7-Б1 deleting one's own account (fake Supabase)", () => {
     await otherCtx.close();
   });
 
+  test("another device loses the network after the offer is shown: erasing still removes the whole copy", async ({ page, request, browser }) => {
+    const a = await account(page, request, "DelOffline");
+    const otherCtx = await browser.newContext();
+    const other = await otherCtx.newPage();
+    await signIn(other, a.email);
+    await other.waitForURL((u) => !u.pathname.startsWith("/login") && !u.pathname.startsWith("/auth"), { timeout: 30_000 });
+    await other.goto("/quests");
+    await expect.poll(async () => (await accountKeys(other, a.userId)).length).toBeGreaterThan(0);
+    // a screenshot of the account kept on that device: only the full erase empties it, the fallback clears keys only
+    const attachmentDb = `ayra:${a.userId}:ayra_attachments_v1`;
+    const screenshots = () => other.evaluate((name) => new Promise<number>((resolve, reject) => {
+      const r = indexedDB.open(name);
+      r.onupgradeneeded = () => { r.result.createObjectStore("attachments", { keyPath: "id" }).put({ id: "shot-1", tradeId: "t1" }); };
+      r.onerror = () => reject(r.error);
+      r.onsuccess = () => {
+        const db = r.result, n = db.transaction("attachments").objectStore("attachments").count();
+        n.onsuccess = () => { db.close(); resolve(n.result); }; n.onerror = () => { db.close(); reject(n.error); };
+      };
+    }), attachmentDb);
+    expect(await screenshots()).toBe(1);
+    await openDelete(page);
+    await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
+    await page.getByTestId("delete-account-submit").click();
+    await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+    await other.reload();
+    await expect(other.getByTestId("deleted-account-notice")).toBeVisible({ timeout: 20_000 });
+    await other.waitForLoadState("networkidle");
+    const failedChunks: string[] = [];
+    other.on("requestfailed", (r) => { if (r.url().includes("/_next/static/")) failedChunks.push(r.url()); });
+    await otherCtx.setOffline(true);
+    await other.getByTestId("deleted-account-erase").click();
+    await expect(other.getByTestId("deleted-account-notice")).toHaveCount(0);
+    expect(await accountKeys(other, a.userId)).toEqual([]);
+    expect(await screenshots()).toBe(0);
+    expect(failedChunks).toEqual([]);
+    await otherCtx.close();
+  });
+
   test("a second tab of the deleting device never writes the deleted account again", async ({ page, request, context }) => {
     const a = await account(page, request, "DelTabs");
     const tab2 = await context.newPage();

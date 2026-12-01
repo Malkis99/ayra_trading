@@ -4,7 +4,11 @@ import React, { useEffect, useState } from "react";
 import { useApp } from "@/lib/context";
 import { useAuth } from "@/lib/auth/auth-context";
 import { DELETED_ACCOUNTS_EVENT, AppStorage } from "@/lib/storage";
-import { deleteAccountDeviceData } from "@/lib/storage/profile-transfer";
+
+// The erase code (profile-transfer → Market focus storage → the Temporal polyfill) is needed only after the person decides,
+// so it stays out of the first load of every page. It is fetched as soon as the notice shows, so a lost network later
+// still erases fully; if it could not be fetched at all, the same fallback as for a failed erase clears this device's keys.
+const loadErase = () => import("@/lib/storage/profile-transfer").then((m) => m.deleteAccountDeviceData);
 
 /**
  * Q4.7-Б1 — on a device of an account that was deleted elsewhere: its copy is still kept here (the journal, the game,
@@ -32,10 +36,13 @@ export function DeletedAccountNotice() {
     };
   }, [authState]);
 
-  if (hidden || ids.length === 0) return null;
+  const shown = !hidden && ids.length > 0;
+  useEffect(() => { if (shown) loadErase().catch(() => {}); }, [shown]);
+
+  if (!shown) return null;
   const erase = async () => {
     setBusy(true);
-    for (const id of ids) await deleteAccountDeviceData(id).catch(() => AppStorage.clear(id));
+    for (const id of ids) await loadErase().then((deleteAccountDeviceData) => deleteAccountDeviceData(id)).catch(() => AppStorage.clear(id));
     setBusy(false);
     setIds([]);
     // another notice of this tab (the page may have changed meanwhile) reads again what is left
