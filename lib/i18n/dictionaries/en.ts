@@ -1570,6 +1570,7 @@ export const en: Dictionary = {
       openFull: "Details",
     },
     planBackup: {
+  "noFile": "No file selected",
   "title": "Plan backup and restore",
   "help": "Daily/Weekly, including archived records and unknown fields. A separate format, not trade import. Does not transfer rewards.",
   "export": "Download plans",
@@ -1586,6 +1587,7 @@ export const en: Dictionary = {
   "saving": "Restoring…"
 },
     planIdentity: {
+  "methodology": "How to read these figures",
   "title": "Planning, process and reflection",
   "shared": "Shared plan · all accounts",
   "filtered": "Shared plan · selected account activity",

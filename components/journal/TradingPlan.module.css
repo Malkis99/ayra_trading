@@ -33,3 +33,5 @@
   .plan :global(.btn-ghost), .plan :global(.btn-secondary), .plan :global(.btn-primary) { min-height: 44px; }
   .plan [id="plan-limits"] [role="radio"] { min-height: 40px; }
 }
+
+.workspace { display: grid; gap: 14px; min-width: 0; }
