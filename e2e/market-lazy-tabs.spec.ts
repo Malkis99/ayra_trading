@@ -120,7 +120,9 @@ test("offline before a section's code arrived: the click breaks nothing, the sec
 
 // The network comes back while a fetch begun offline is still failing: the «online» event arrives before the failure.
 // The loaders listen from before the fetch, so that return of the network is not missed (the section, and a global
-// modal — components/lazy-modals.ts — would otherwise wait for the next one).
+// modal — components/lazy-load.ts — would otherwise wait for the next one). A section's code is several files, each
+// failing on its own: the try made at once after the first failure joins the others still on their way and fails with
+// them, so one return of the network gives a few tries (CI, PERF-06 run 46858003913: the Watchlist stayed empty).
 test("the network comes back while the failing fetch is still on its way: the section and a modal open all the same", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -132,24 +134,81 @@ test("the network comes back while the failing fetch is still on its way: the se
   await expect(page.getByTestId("market-panel-overview")).toBeVisible();
   // chunks asked for while holding are kept waiting, then fail after the «online» event; later ones load normally
   let holding = false;
-  const held: { abort: () => Promise<void> }[] = [];
+  const held: { url: string; abort: () => Promise<void> }[] = [];
+  const asked: string[] = [];
   await page.route("**/_next/static/chunks/**", (route) => {
-    if (holding) held.push({ abort: () => route.abort("internetdisconnected") });
+    const url = route.request().url();
+    asked.push(url);
+    if (holding) held.push({ url, abort: () => route.abort("internetdisconnected") });
     else void route.continue();
   });
-  for (const open of [
-    async () => { await tab(page, "watchlist").click(); },
-    async () => { await page.keyboard.press("Control+k"); },
-  ]) {
+  let joined = false;
+  // each is checked before the next «online» event, which would otherwise give a stuck one another try
+  for (const [open, opened] of [
+    [async () => { await tab(page, "watchlist").click(); }, () => expect(ready(page, "market-watchlist")).toBeVisible({ timeout: 15000 })],
+    [async () => { await page.keyboard.press("Control+k"); }, () => expect(page.getByPlaceholder(ru.search.placeholder)).toBeFocused({ timeout: 15000 })],
+  ] as const) {
     holding = true;
     await open();
     await expect.poll(() => held.length).toBeGreaterThan(0);
-    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    // the network is back (what is asked for from now on arrives), the «online» event, then the requests begun offline fail
     holding = false;
-    for (const r of held.splice(0)) await r.abort();
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    const [first, ...rest] = held.splice(0);
+    await first.abort();
+    if (rest.length) {
+      // the next try has begun (its own request for the failed file) while the other files are still failing
+      await expect.poll(() => asked.filter((u) => u === first.url).length).toBe(2);
+      joined = true;
+      for (const r of rest) await r.abort();
+    }
+    await opened();
   }
-  await expect(page.getByPlaceholder(ru.search.placeholder)).toBeFocused({ timeout: 15000 });
+  expect(joined).toBe(true); // the Watchlist's code is several files: the case of a try joining failing ones was made
   await page.keyboard.press("Escape");
-  await expect(ready(page, "market-watchlist")).toBeVisible({ timeout: 15000 });
+  await expect(ready(page, "market-watchlist")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// A tab sent to the background: the page sees document.visibilityState "hidden" (its clocks stop) while the code asked
+// for arrives; brought back, the section opens — nothing is left waiting, no endless empty area. (Headless Chromium keeps
+// every tab visible and ignores a CDP freeze, so the change of visibility is what the page is shown, as a browser would.)
+const setVisibility = (page: Page, state: "hidden" | "visible") =>
+  page.evaluate((state) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => state === "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+
+test("sent to the background while a section's code is on its way, and back: the section opens", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.requestIdleCallback = (() => 0) as typeof window.requestIdleCallback;
+  });
+  await guest(page, "ru");
+  await page.goto("/market");
+  await expect(page.getByTestId("market-panel-overview")).toBeVisible();
+  let holding = true;
+  const held: (() => Promise<void>)[] = [];
+  await page.route("**/_next/static/chunks/**", (route) => {
+    if (holding) held.push(() => route.continue());
+    else void route.continue();
+  });
+  await tab(page, "watchlist").click();
+  await expect(page.getByTestId("market-tab-loading")).toBeVisible();
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await setVisibility(page, "hidden");
+  holding = false;
+  for (const go of held.splice(0)) await go();
+  await setVisibility(page, "visible");
+  await expect(ready(page, "market-watchlist")).toBeVisible();
+  await expect(page.getByTestId("market-tab-loading")).toHaveCount(0);
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  for (const [id, content] of SECTIONS) {
+    await tab(page, id).click();
+    await expect(ready(page, content)).toBeVisible();
+  }
   expect(errors).toEqual([]);
 });
