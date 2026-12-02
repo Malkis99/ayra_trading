@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { seedJournalV2 } from "./helpers/journal-v2";
 import { pickOption } from "./helpers/forms";
+import { timeZoneLabel } from "../lib/timezones";
 import fs from "node:fs";
 import path from "node:path";
 test.use({ reducedMotion: "reduce", timezoneId: "UTC" });
@@ -110,7 +111,9 @@ for (const zone of ["Asia/Tbilisi", "America/New_York", "Europe/London"]) test.d
   test.use({ timezoneId: zone });
   test("J2.1.1: reopening and saving unchanged never shifts instants or drops seconds", async ({ page }) => {
     await seed(page); await edit(page); const before = await record(page);
-    await expect(drawer(page)).toContainText(zone); await save(page); await page.reload();
+    // the device's zone, by its localised name and offset on the fixed clock (PERF-05: never the raw IANA id)
+    await expect(drawer(page)).toContainText(`Время устройства: ${timeZoneLabel(zone, "ru", new Date("2026-11-28T12:34:56.789Z"))} · 24 часа`);
+    await expect(drawer(page)).not.toContainText(zone); await save(page); await page.reload();
     expect((await record(page)).openedAt).toBe(before.openedAt); expect((await record(page)).closedAt).toBe(before.closedAt);
   });
   if (zone === "America/New_York") {
