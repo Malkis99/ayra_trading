@@ -47,3 +47,13 @@ Fake-Supabase Reports проверяет два независимых устр�
 Расширенный двухустройственный тест первоначально превысил прежний 30-секундный бюджет при 18 дополнительных UI-циклах; stress выделен в самостоятельный сценарий, проверки данных/двух устройств сохранены. Таймауты и retries не менялись.
 
 Production не использован. Полный GitHub CI и Vercel Preview проверяются отдельно на опубликованном финальном SHA; локальные PASS не подменяют удалённый результат.
+
+## Финальная интеграция PERF-05
+
+Main подтверждён повторным fetch: ccda0edbd7b995256411843e28ddad901d3a60f7. Включён обычным merge 562b0ff5712483087ad90f66109c6c9c8b95013d, без конфликтов и переписывания Reports history. Локальная резервная ссылка: codex/backup-reports-before-perf05-be25dc9.
+
+Reports продолжает использовать IANA id профиля для дат и общий timeZoneLabel для подписи. Новая e2e/journal-reports-timezone.spec.ts проверяет RU 390 / EN 1440, профиль New York/Tbilisi при устройстве Tokyo, границу суток в день DST fold, обе повторяющиеся 01:30, today/custom range, пересечение с instrument и reload. Числовые результаты и исходные записи проверяются; raw IANA не становится visible text.
+
+Приложение и финансовые формулы дополнительно не менялись. Сохранены PERF-04 lazy AddTradeModal, dynamic Reports, все принятые Account/navigation исправления и PERF-05 PlanZone/formatter.
+
+Локально: 69/69 целевых unit; 35/35 E2E (timezone Reports, восьмисекционная навигация на пяти ширинах RU/EN, Account renderer regression, PlanZone и lazy editor) PASS. TypeScript, lint и production build PASS, прежние lint warnings сохранены. Полный GitHub CI запускается один раз на финальном опубликованном SHA.
