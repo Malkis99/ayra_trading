@@ -62,9 +62,16 @@ export function tzCity(zone: string): string {
 }
 
 /** UTC offset of a zone at the given moment, e.g. "UTC+4", "UTC−3:30", "UTC+0". */
+const offsetFormats = new Map<string, Intl.DateTimeFormat>();
+
 export function timeZoneOffsetLabel(timeZone: string, date: Date = new Date()): string {
   try {
-    const part = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "shortOffset" })
+    let format = offsetFormats.get(timeZone);
+    if (!format) {
+      format = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "shortOffset" });
+      offsetFormats.set(timeZone, format);
+    }
+    const part = format
       .formatToParts(date)
       .find((p) => p.type === "timeZoneName")?.value;
     const m = part?.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
@@ -73,6 +80,22 @@ export function timeZoneOffsetLabel(timeZone: string, date: Date = new Date()): 
   } catch {
     return "UTC";
   }
+}
+
+/**
+ * The UTC offsets a zone has on the given calendar days ("YYYY-MM-DD"), lowest first: "UTC+4", or "UTC−5 / UTC−4" when
+ * the days fall on both sides of a clock change. "UTC" for the UTC zone. Each day is read at its noon (UTC), away from
+ * the night-time clock change. A short label next to a period; the zone's name is timeZoneLabel's.
+ */
+export function timeZoneOffsetsLabel(timeZone: string, days: readonly string[]): string {
+  if (timeZone === "UTC") return "UTC";
+  const labels = new Set<string>();
+  for (const day of days) {
+    const at = new Date(`${day}T12:00:00Z`);
+    if (Number.isFinite(at.getTime())) labels.add(timeZoneOffsetLabel(timeZone, at));
+  }
+  if (labels.size === 0) labels.add(timeZoneOffsetLabel(timeZone));
+  return [...labels].sort((a, b) => offsetMinutes(a) - offsetMinutes(b)).join(" / ");
 }
 
 export function offsetMinutes(label: string): number {

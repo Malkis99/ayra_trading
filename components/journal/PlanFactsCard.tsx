@@ -2,9 +2,10 @@ import React from 'react';
 import type {Dictionary} from '@/lib/i18n/types';
 import type {planPeriodFacts} from '@/lib/journal/plan-facts';
 import styles from './PlanPresentation.module.css';
+import {PlanZone} from './PlanZone';
 
 /** Plan-only presentation of the shared facts; no persistence or additional calculations. */
-export function PlanFactsCard({data,dict}:{data:ReturnType<typeof planPeriodFacts>;dict:Dictionary}) {
+export function PlanFactsCard({data,dict,lang='en'}:{data:ReturnType<typeof planPeriodFacts>;dict:Dictionary;lang?:string}) {
  const t=dict.journal.planIdentity,p=dict.journal.tradingPlan,w=dict.journal.planWorkspace;
  const metrics=[
   [t.plannedDays,`${data.plannedDays} / ${data.recordedDays}`],
@@ -14,7 +15,7 @@ export function PlanFactsCard({data,dict}:{data:ReturnType<typeof planPeriodFact
  ] as const;
  return <section className={styles.panel} data-testid="plan-progress" aria-label={t.title}>
   <header><h3 className={styles.title}>{t.title}</h3><div className={styles.metadata}>
-   <span>{data.context.from} — {data.context.to}</span><span>{data.context.timezone}</span>
+   <span>{data.context.from} — {data.context.to}</span><PlanZone data={data} lang={lang}/>
    <span>{data.context.accounts==='all'?t.shared:t.filtered}</span>
   </div></header>
   <dl className={styles.metrics}>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
