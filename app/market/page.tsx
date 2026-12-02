@@ -6,11 +6,9 @@ import { useApp } from "@/lib/context";
 import { Tabs } from "@/components/ui";
 import { SessionsClock } from "@/components/market/SessionsClock";
 import { MarketOverview } from "@/components/market/MarketOverview";
-import { MarketChart } from "@/components/market/MarketChart";
-import { MarketWatchlist } from "@/components/market/MarketWatchlist";
 import { MarketCalendar, MarketNews } from "@/components/market/MarketCalendarNews";
 import { TodayImportant } from "@/components/market/TodayImportant";
-import { MarketEconomy } from "@/components/market/MarketEconomy";
+import { useLazyTab, useTabWarmUp } from "@/components/market/lazy-tabs";
 import { INSTRUMENTS, type InstrumentId } from "@/lib/market/instruments";
 import { useMarketCloudSync } from "@/lib/market/cloud-sync-engine";
 import { useWatchlistPriorities } from "@/lib/market/use-watchlist-priorities";
@@ -30,6 +28,13 @@ export default function MarketPage() {
   const [prioritiesStarted, setPrioritiesStarted] = useState(false);
   useEffect(() => { if (tab === "watchlist") setPrioritiesStarted(true); }, [tab]);
   const priorities = useWatchlistPriorities(prioritiesStarted);
+  // the Chart, the Economy and the Watchlist come with their own code, fetched when shown or once the page is idle
+  useTabWarmUp();
+  const MarketChart = useLazyTab("chart", tab === "chart");
+  const MarketEconomy = useLazyTab("economy", tab === "economy");
+  const MarketWatchlist = useLazyTab("watchlist", tab === "watchlist");
+  // while a section's code is on its way: its place is kept, nothing else changes
+  const loading = <section className="min-h-[480px]" aria-busy="true" data-testid="market-tab-loading" />;
 
   // The section is kept in the address (?tab=…): a link or a reload opens the same one.
   // A click on a symbol in a TradingView widget comes back as ?tvwidgetsymbol=… and opens the Chart.
@@ -77,15 +82,15 @@ export default function MarketPage() {
             <MarketOverview onOpenChart={openChart} />
           </>
         ) : tab === "chart" ? (
-          <MarketChart />
+          MarketChart ? <MarketChart /> : loading
         ) : tab === "calendar" ? (
           <MarketCalendar />
         ) : tab === "news" ? (
           <MarketNews />
         ) : tab === "economy" ? (
-          <MarketEconomy />
+          MarketEconomy ? <MarketEconomy /> : loading
         ) : tab === "watchlist" ? (
-          <MarketWatchlist onOpenChart={openChart} priorities={priorities} />
+          MarketWatchlist ? <MarketWatchlist onOpenChart={openChart} priorities={priorities} /> : loading
         ) : null}
       </div>
     </div>
