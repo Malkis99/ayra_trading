@@ -148,3 +148,47 @@ describe("Reports profile time zone presentation", () => {
       }
     );
 });
+
+describe("Reports tab contract", () => {
+  for (const lang of ["ru", "en"] as const)
+    it(`${lang}: one selected tab, linked panel, keyboard and distinct empty states`, () => {
+      const dict = lang === "ru" ? ru : en,
+        t = dict.journal.reports2;
+      render(
+        <ReportsTab
+          trades={[]}
+          accounts={[account]}
+          unit="R"
+          dict={dict}
+          lang={lang}
+          onOpenTrade={vi.fn()}
+        />
+      );
+      const sections = [
+        "overview",
+        "time",
+        "symbols",
+        "risk",
+        "strategies",
+        "comparison",
+        "backtests",
+        "process",
+      ] as const;
+      const messages = new Set<string>();
+      for (const id of sections) {
+        fireEvent.click(screen.getByTestId("reports-section-" + id));
+        const active = screen.getByRole("tab", { name: t[id], selected: true });
+        expect(screen.getAllByRole("tab", { selected: true })).toHaveLength(1);
+        expect(active.hasAttribute("aria-pressed")).toBe(false);
+        expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(active.id);
+        expect(screen.getByRole("tabpanel").getAttribute("data-section")).toBe(id);
+        messages.add(screen.getByTestId("reports-empty").textContent!);
+      }
+      expect(messages.size).toBe(8);
+      fireEvent.keyDown(screen.getByTestId("reports-section-process"), { key: "ArrowRight" });
+      expect(screen.getByTestId("reports-section-overview").getAttribute("aria-selected")).toBe(
+        "true"
+      );
+      expect(document.activeElement).toBe(screen.getByTestId("reports-section-overview"));
+    });
+});

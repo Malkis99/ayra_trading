@@ -271,7 +271,7 @@ test("Reports: intersection, comparable units, recovery after reload, drill-down
   await page.getByTestId("reports-more-filters").locator("summary").click();
   await page.getByLabel(t.source, { exact: true }).selectOption("import");
   await expect(
-    page.getByTestId("reports-advanced").getByText(t.empty, { exact: true })
+    page.getByTestId("reports-empty").getByText(t.symbols, { exact: true })
   ).toBeVisible();
   await page.getByLabel(t.source, { exact: true }).selectOption("manual");
   const dl = page.waitForEvent("download");
@@ -429,7 +429,7 @@ for (const count of [1, 4, 12, 20])
     await install("empty");
     await expect(page.getByTestId("reports-rankings")).toHaveCount(0);
     await expect(
-      page.getByTestId("reports-advanced").getByText(t.empty, { exact: true })
+      page.getByTestId("reports-empty").getByText(t.symbols, { exact: true })
     ).toBeVisible();
   });
 
@@ -453,7 +453,9 @@ for (const [lang, width] of [
     await expect(
       page.getByTestId("reports-export").getByRole("button", { name: t.exportShort, exact: true })
     ).toBeDisabled();
-    await expect(block.getByText(t.empty, { exact: true })).toBeVisible();
+    await expect(
+      block.getByTestId("reports-empty").getByText(t.backtests, { exact: true })
+    ).toBeVisible();
     await expect(block.getByRole("link", { name: t.academy, exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true
@@ -495,6 +497,8 @@ for (const [lang, width] of [
     await summary.focus();
     await page.keyboard.press("Enter");
     await expect(account).toHaveAttribute("open", "");
+    await page.keyboard.press("Tab");
+    await expect(account.getByRole("button", { name: t.allAccounts, exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     const usd = account.getByRole("checkbox", { name: "Main USD · USD", exact: true });
     await expect(usd).toBeFocused();
@@ -558,7 +562,7 @@ for (const [lang, width] of [
     ]) {
       await page.getByTestId("reports-section-" + section).click();
       await expect(page.getByTestId("reports-empty")).toHaveCount(1);
-      await expect(page.getByTestId("reports-empty")).toContainText(t.empty);
+      await expect(page.getByTestId("reports-empty")).toContainText(t[section as keyof typeof t]);
       await expect(
         page.getByTestId("reports-export").getByRole("button", { name: t.exportShort, exact: true })
       ).toBeDisabled();

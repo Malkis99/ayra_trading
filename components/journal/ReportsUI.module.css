@@ -66,9 +66,7 @@
 .exportSummary::-webkit-details-marker {
   display: none;
 }
-.disclosure[open] > summary {
-  border-color: rgb(var(--c-mu) / 0.55);
-}
+
 .disclosure > summary > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -98,11 +96,7 @@
   display: grid;
   width: 270px;
   max-width: calc(100vw - 32px);
-  padding: 6px;
   gap: 4px;
-  background: rgb(var(--c-s1));
-  border: 1px solid rgb(var(--c-line));
-  border-radius: 8px;
 }
 .option {
   min-height: 36px;
@@ -156,4 +150,15 @@
 .disclosure[open] > summary.plain,
 .plain:hover {
   border-color: transparent;
+}
+
+.popup {
+  padding: 8px;
+  border: 1px solid rgb(var(--c-line));
+  border-radius: 8px;
+  background: rgb(var(--c-s1));
+  box-shadow: none;
+}
+.popup button[aria-pressed="true"] {
+  background: rgb(var(--c-pri) / 0.22);
 }

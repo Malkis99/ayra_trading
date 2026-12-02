@@ -135,3 +135,27 @@ Cloud: существующий fake-Supabase, синтетические зап
 - Проверки: 92 unit PASS; 21 целевой E2E PASS (RU/EN × пять ширин, все восемь разделов, keyboard Enter/Escape/Tab, account multi-select, custom dates, три вида CSV с числовыми assertions, все empty states, unknown/mixed currency, reload/offline, отсутствие pageerror/overflow). TypeScript и ESLint PASS, production build выполняется harness; финальные скриншоты всех подразделов и Export делаются на RU 390 / EN 1440. Полный GitHub CI — один запуск на финальном HEAD.
 
 Итоговая приёмка consistency pass: 21/21 E2E, 92/92 unit, итоговая матрица 10/10 и финальные visual/keyboard snapshots 4/4 — PASS. TypeScript, ESLint и production build — PASS. Отдельно проверены закрытие overlays без сдвига навигации, видимость клавиатурного фокуса без двойного ring, обновлённые снимки всех восьми разделов и single Export Action.
+
+## P1 — регрессия навигации после 0aad2914
+
+### Первопричина и воспроизведение
+
+При очистке select-стилей в 0aad291 была удалена объединённая группа active-селекторов .tabs button[aria-pressed=true] / .tabs button[aria-selected=true]: слишком широкий поиск select совпал и с aria-selected. Базовый .tabs button остался. React setSection продолжал менять state/контент — это подтверждено на исходном HEAD с реальными синтетическими сохранёнными сделками. Цвет выбранной и невыбранной кнопки совпадал. При нулевой выборке общий текст дополнительно делал разделы визуально неразличимыми.
+
+Read-only baseline на 0aad291: 2/2 локальных сценария RU 390 / EN 1440 подтвердили изменение aria-pressed и данных Symbols при одинаковом computed background/color, а также одинаковые empty descriptions. Артефакты и скриншоты: screenshots/journal-reports/navigation-p1/before.
+
+### Исправление
+
+- Явный active CSS по aria-selected для основной навигации и отдельный aria-pressed для вторичных переключателей. Фирменная фиолетовая заливка, белый текст, без glow.
+- Основная навигация — единый tabs-паттерн: role=tablist/tab, aria-selected, roving tabIndex, связанный tabpanel с aria-labelledby/aria-controls. ArrowLeft/Right с циклом, Home/End, Enter/Space и Tab; никаких aria-pressed на основных вкладках.
+- Каждый раздел получает собственные title/empty description. Backtests с сохранёнными Notes продолжает работать без live-сделок; отсутствие исследований не выдаётся за отсутствие закрытых live-сделок.
+- Account/More/Export используют единый ReportPopup chrome (одна нейтральная граница, без внешней дополнительной рамки). Нет отдельного усиленного open-border. Account trigger не меняет геометрию/chevron, фокус клавиатуры сохраняется; All accounts явно снимает только account filter, multi-select и account scope сохранены.
+- Основной helper Journal явно scoped к tablist Journal, без .first(), чтобы одинаковое название Strategies у двух уровней навигации не делало локатор неоднозначным.
+
+### Приёмка
+
+94 unit PASS. 31 основных Reports E2E PASS, включая новую RU/EN × 360/390/768/1024/1440 матрицу: восемь вкладок × populated/no-live-with-Notes/empty, точный computed brand background и white text, отсутствие active paint у семи соседей, правильные данные/empty content, keyboard loop и focus panel, Account All/multi-select/Escape/реальный outside click без скрытого click-through. Прежние CSV/финансовые assertions сохранены. Последняя проверка дополнительно включает выход во вкладку Strategies основного Journal и возврат в Reports.
+
+Скриншоты до/после выбранной вкладки, пустой выборки и Account: screenshots/journal-reports/navigation-p1/before и after. Финансовые helpers, cloud sync, Auth, XP/Coins, Plan, SQL и persistence не меняются. TypeScript, lint, build и полный CI фиксируются на финальном HEAD.
+
+Итог: baseline 2/2 PASS на исходном HEAD; 94/94 unit PASS; 31/31 Reports E2E PASS; финальный navigation + Journal-return прогон 11/11 PASS. TypeScript и ESLint PASS, production build нового UI PASS. Свежие before/after снимки просмотрены для RU 390 и EN 1440. Полный GitHub CI запускается один раз после push; зелёный статус нового HEAD не заявляется до завершения.

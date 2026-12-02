@@ -53,6 +53,7 @@ import {
 import styles from "./Reports.module.css";
 import {
   ReportSelect,
+  ReportPopup,
   ReportDisclosure,
   ReportExportAction,
   ReportEmpty,
@@ -557,7 +558,17 @@ function ReportsWorkspace({
                 </span>
               }
             >
-              <div className={styles.accountMenu}>
+              <ReportPopup className={styles.accountMenu}>
+                <button
+                  type="button"
+                  className={reportActionClass}
+                  aria-pressed={filters.accounts.length === 0}
+                  aria-label={t.allAccounts}
+                  onClick={() => update("accounts", [])}
+                >
+                  {t.all}
+                  {filters.accounts.length === 0 ? " ✓" : ""}
+                </button>
                 <fieldset className={styles.accounts}>
                   <legend className={styles.muted}>{t.account}</legend>
                   {accounts
@@ -580,7 +591,7 @@ function ReportsWorkspace({
                       </label>
                     ))}
                 </fieldset>
-              </div>
+              </ReportPopup>
             </ReportDisclosure>
           </div>
           {field(
@@ -643,7 +654,7 @@ function ReportsWorkspace({
               </>
             }
           >
-            <div className={styles.filters}>
+            <ReportPopup className={styles.filters}>
               <label className={styles.field}>
                 {t.search}
                 <input
@@ -666,7 +677,7 @@ function ReportsWorkspace({
                 })),
                 t.verification
               )}
-            </div>
+            </ReportPopup>
           </ReportDisclosure>
           <div className={styles.actions}>
             <button
@@ -715,14 +726,37 @@ function ReportsWorkspace({
           {t.invalidRange}
         </p>
       )}
-      <nav className={styles.tabs} aria-label={t.title}>
+      <div className={styles.tabs} role="tablist" aria-label={t.title}>
         {sections.map((id, i) => {
           const Icon = icons[i];
           return (
             <button
               type="button"
               key={id}
-              aria-pressed={section === id}
+              role="tab"
+              id={`reports-tab-${id}`}
+              aria-selected={section === id}
+              aria-controls="reports-panel"
+              tabIndex={section === id ? 0 : -1}
+              onKeyDown={(e) => {
+                const next =
+                  e.key === "ArrowRight"
+                    ? (i + 1) % sections.length
+                    : e.key === "ArrowLeft"
+                      ? (i + sections.length - 1) % sections.length
+                      : e.key === "Home"
+                        ? 0
+                        : e.key === "End"
+                          ? sections.length - 1
+                          : -1;
+                if (next < 0) return;
+                e.preventDefault();
+                setSection(sections[next]);
+                setDrill(null);
+                e.currentTarget.parentElement
+                  ?.querySelector<HTMLElement>(`#reports-tab-${sections[next]}`)
+                  ?.focus();
+              }}
               onClick={() => {
                 setSection(id);
                 setDrill(null);
@@ -734,360 +768,381 @@ function ReportsWorkspace({
             </button>
           );
         })}
-      </nav>
-      {rows.length > 0 &&
-        summary.finance.reason !== "none" &&
-        summary.finance.reason !== "no-trades" && (
-          <p className={styles.warning}>
-            {t.financeWarning} · {t.coverage}: {summary.finance.known}/{rows.length}
-          </p>
-        )}
-      {!rows.length && section !== "backtests" && (
-        <ReportEmpty
-          title={t.empty}
-          description={hasFilters ? t.emptyFiltered : t.emptyRecords}
-          resetLabel={t.reset}
-          onReset={
-            hasFilters
-              ? () => {
-                  resetFilters();
-                  setFilters({ ...defaultReportFilters(), period: "all" });
-                }
-              : undefined
-          }
-        />
-      )}
-      {section === "overview" && rows.length > 0 && (
-        <>
-          <div className={styles.metrics}>
-            {metrics.map((m) => (
-              <div className={styles.metric} key={m.id}>
-                <button
-                  onClick={() => open(word(m.id), rows)}
-                  data-testid={`reports-metric-${m.id}`}
-                >
-                  <span className={styles.muted}>{word(m.id)}</span>
-                  <strong
-                    className={`block mt-2 ${m.id === "net" ? tone(summary.finance.result) : m.id === "avgWin" ? "text-long" : m.id === "avgLoss" || m.id === "drawdown" ? "text-short" : m.id === "averageR" ? tone(summary.averageR) : ""}`}
-                  >
-                    {m.value}
-                  </strong>
-                </button>
-                <details>
-                  <summary aria-label={`${t.method} · ${word(m.id)}`}>ⓘ</summary>
-                  <p className={styles.muted}>{m.help}</p>
-                </details>
-              </div>
-            ))}
-          </div>
-          <section className={styles.panel}>
-            <h3>{t.summary}</h3>
-            <div className={styles.facts}>
-              {statRows.map(([key, value, items]) => (
-                <button
-                  key={key}
-                  className={styles.fact}
-                  onClick={() => open(t[key], items ?? rows)}
-                >
-                  <span>{t[key]}</span>
-                  <strong>{value}</strong>
-                </button>
-              ))}
-            </div>
-          </section>
-          <div className={styles.pairs}>
-            {bars(t.daily, reportGroups(rows, accounts, "day", unit, zone), "net", (r) => r.key)}
-            <ReportCurve
-              finance={summary.finance}
-              t={t}
-              lang={lang}
-              onOpen={(id) => open(t.curve, id ? rows.filter((r) => r.id === id) : rows)}
-            />
-          </div>
-          <section className={styles.panel}>
-            <h3>{t.distribution}</h3>
-            <div className={styles.toolbar}>
-              {(["wins", "losses", "be", "unknown"] as const).map((key, i) => (
-                <Button
-                  variant="secondary"
-                  key={key}
-                  onClick={() =>
-                    open(
-                      t[key],
-                      rows.filter((r) =>
-                        i === 3
-                          ? !["win", "loss", "breakeven"].includes(r.result)
-                          : r.result === ["win", "loss", "breakeven"][i]
-                      )
-                    )
+      </div>
+      <section
+        role="tabpanel"
+        id="reports-panel"
+        aria-labelledby={`reports-tab-${section}`}
+        tabIndex={0}
+        className={styles.tabpanel}
+        data-testid="reports-panel"
+        data-section={section}
+      >
+        {rows.length > 0 &&
+          summary.finance.reason !== "none" &&
+          summary.finance.reason !== "no-trades" && (
+            <p className={styles.warning}>
+              {t.financeWarning} · {t.coverage}: {summary.finance.known}/{rows.length}
+            </p>
+          )}
+        {!rows.length && section !== "backtests" && (
+          <ReportEmpty
+            title={t[section]}
+            description={`${t[`${section}Empty` as keyof typeof t]} ${hasFilters ? t.emptyFiltered : t.emptyRecords}`}
+            resetLabel={t.reset}
+            onReset={
+              hasFilters
+                ? () => {
+                    resetFilters();
+                    setFilters({ ...defaultReportFilters(), period: "all" });
                   }
-                >
-                  {t[key]}: {key === "be" ? summary.outcomes.breakeven : summary.outcomes[key]}
-                </Button>
+                : undefined
+            }
+          />
+        )}
+        {section === "overview" && rows.length > 0 && (
+          <>
+            <div className={styles.metrics}>
+              {metrics.map((m) => (
+                <div className={styles.metric} key={m.id}>
+                  <button
+                    onClick={() => open(word(m.id), rows)}
+                    data-testid={`reports-metric-${m.id}`}
+                  >
+                    <span className={styles.muted}>{word(m.id)}</span>
+                    <strong
+                      className={`block mt-2 ${m.id === "net" ? tone(summary.finance.result) : m.id === "avgWin" ? "text-long" : m.id === "avgLoss" || m.id === "drawdown" ? "text-short" : m.id === "averageR" ? tone(summary.averageR) : ""}`}
+                    >
+                      {m.value}
+                    </strong>
+                  </button>
+                  <details>
+                    <summary aria-label={`${t.method} · ${word(m.id)}`}>ⓘ</summary>
+                    <p className={styles.muted}>{m.help}</p>
+                  </details>
+                </div>
               ))}
             </div>
-          </section>
-        </>
-      )}
-      {section === "time" && rows.length > 0 && (
-        <>
-          <div className={styles.tabs} aria-label={t.time}>
-            {(["weekday", "month", "hour", "duration", "session"] as const).map((key, i) => (
-              <button key={key} aria-pressed={timeGroup === key} onClick={() => setTimeGroup(key)}>
-                {[t.weekday, t.months, t.hours, t.duration, t.sessions][i]}
-              </button>
-            ))}
-          </div>
-          {rankedMetrics}
-          <div className={styles.pairs}>
-            {bars(t.count, groups, "trades")}
-            {bars(t.net, groups, "net")}
-          </div>
-          <div className={styles.pairs}>
-            {bars(t.winRate, groups, "winRate")}
-            {bars(t.averageR, groups, "averageR")}
-          </div>
-          {table()}
-          <ReportsHeatmap
-            rows={rows}
-            accounts={accounts}
-            unit={unit}
-            zone={zone}
-            basis={summary.finance.basis}
-            t={t}
-            lang={lang}
-            onOpen={open}
-          />
-        </>
-      )}
-      {(section === "symbols" || section === "risk" || section === "strategies") &&
-        rows.length > 0 && (
-          <>
-            {section !== "risk" ? (
-              rankedMetrics
-            ) : (
-              <div className={styles.metrics}>
-                {[
-                  ["averageRisk", number(summary.averageRisk)],
-                  ["maxRisk", number(summary.maxRisk)],
-                  ["riskKnown", `${summary.riskKnown}/${rows.length}`],
-                  ["averageR", formatFinance(summary.averageR, "R", null, lang)],
-                ].map(([key, value]) => (
-                  <button className={styles.metric} key={key} onClick={() => open(word(key), rows)}>
-                    <span>{word(key)}</span>
+            <section className={styles.panel}>
+              <h3>{t.summary}</h3>
+              <div className={styles.facts}>
+                {statRows.map(([key, value, items]) => (
+                  <button
+                    key={key}
+                    className={styles.fact}
+                    onClick={() => open(t[key], items ?? rows)}
+                  >
+                    <span>{t[key]}</span>
                     <strong>{value}</strong>
                   </button>
                 ))}
               </div>
-            )}
-            <label className={styles.field}>
-              {t.top}
-              <ReportSelect
-                aria-label={t.top}
-                value={top}
-                onChange={(e) => setTop(Number(e.target.value))}
-              >
-                <option value={5}>{t.top5}</option>
-                <option value={10}>{t.top10}</option>
-                <option value={0}>{t.all}</option>
-              </ReportSelect>
-            </label>
+            </section>
             <div className={styles.pairs}>
-              {bars(t.net, top ? chartGroups.slice(0, top) : chartGroups, "net")}
-              {bars(t.winRate, top ? chartGroups.slice(0, top) : chartGroups, "winRate")}
+              {bars(t.daily, reportGroups(rows, accounts, "day", unit, zone), "net", (r) => r.key)}
+              <ReportCurve
+                finance={summary.finance}
+                t={t}
+                lang={lang}
+                onOpen={(id) => open(t.curve, id ? rows.filter((r) => r.id === id) : rows)}
+              />
             </div>
-            {table()}
+            <section className={styles.panel}>
+              <h3>{t.distribution}</h3>
+              <div className={styles.toolbar}>
+                {(["wins", "losses", "be", "unknown"] as const).map((key, i) => (
+                  <Button
+                    variant="secondary"
+                    key={key}
+                    onClick={() =>
+                      open(
+                        t[key],
+                        rows.filter((r) =>
+                          i === 3
+                            ? !["win", "loss", "breakeven"].includes(r.result)
+                            : r.result === ["win", "loss", "breakeven"][i]
+                        )
+                      )
+                    }
+                  >
+                    {t[key]}: {key === "be" ? summary.outcomes.breakeven : summary.outcomes[key]}
+                  </Button>
+                ))}
+              </div>
+            </section>
           </>
         )}
-      {section === "comparison" && rows.length > 0 && (
-        <>
-          <label className={styles.field}>
-            {t.compareKind}
-            <ReportSelect
-              aria-label={t.compareKind}
-              value={comparisonGroup}
-              onChange={(e) => {
-                setComparisonGroup(e.target.value as ReportGroup);
-                setSelected([]);
-              }}
-            >
-              {(
-                [
-                  "strategy",
-                  "account",
-                  "instrument",
-                  "session",
-                  "month",
-                  "period",
-                  "direction",
-                ] as const
-              ).map((key) => (
-                <option key={key} value={key}>
-                  {key === "period" ? t.periods : key === "month" ? t.months : word(key)}
-                </option>
+        {section === "time" && rows.length > 0 && (
+          <>
+            <div className={styles.tabs} aria-label={t.time}>
+              {(["weekday", "month", "hour", "duration", "session"] as const).map((key, i) => (
+                <button
+                  key={key}
+                  aria-pressed={timeGroup === key}
+                  onClick={() => setTimeGroup(key)}
+                >
+                  {[t.weekday, t.months, t.hours, t.duration, t.sessions][i]}
+                </button>
               ))}
-            </ReportSelect>
-          </label>
-          <fieldset className={styles.accounts}>
-            <legend>
-              {t.selected}: {selected.length}
-            </legend>
-            {groups.map((r) => (
-              <label key={r.key}>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(r.key)}
-                  onChange={(e) =>
-                    setSelected((old) =>
-                      e.target.checked ? [...old, r.key] : old.filter((key) => key !== r.key)
-                    )
-                  }
-                />
-                {label(r)}
-              </label>
-            ))}
-          </fieldset>
-          {shownGroups.length < 2 ? (
-            <p className={styles.warning}>{t.compareSelect}</p>
-          ) : (
+            </div>
+            {rankedMetrics}
+            <div className={styles.pairs}>
+              {bars(t.count, groups, "trades")}
+              {bars(t.net, groups, "net")}
+            </div>
+            <div className={styles.pairs}>
+              {bars(t.winRate, groups, "winRate")}
+              {bars(t.averageR, groups, "averageR")}
+            </div>
+            {table()}
+            <ReportsHeatmap
+              rows={rows}
+              accounts={accounts}
+              unit={unit}
+              zone={zone}
+              basis={summary.finance.basis}
+              t={t}
+              lang={lang}
+              onOpen={open}
+            />
+          </>
+        )}
+        {(section === "symbols" || section === "risk" || section === "strategies") &&
+          rows.length > 0 && (
             <>
-              {summary.finance.basis.currencyReason === "none" || unit === "R" ? (
-                <div className={styles.pairs}>
-                  {bars(t.net, shownGroups, "net")}
-                  {bars(t.averageR, shownGroups, "averageR")}
-                </div>
+              {section !== "risk" ? (
+                rankedMetrics
               ) : (
-                <p className={styles.warning}>{t.financeWarning}</p>
+                <div className={styles.metrics}>
+                  {[
+                    ["averageRisk", number(summary.averageRisk)],
+                    ["maxRisk", number(summary.maxRisk)],
+                    ["riskKnown", `${summary.riskKnown}/${rows.length}`],
+                    ["averageR", formatFinance(summary.averageR, "R", null, lang)],
+                  ].map(([key, value]) => (
+                    <button
+                      className={styles.metric}
+                      key={key}
+                      onClick={() => open(word(key), rows)}
+                    >
+                      <span>{word(key)}</span>
+                      <strong>{value}</strong>
+                    </button>
+                  ))}
+                </div>
               )}
+              <label className={styles.field}>
+                {t.top}
+                <ReportSelect
+                  aria-label={t.top}
+                  value={top}
+                  onChange={(e) => setTop(Number(e.target.value))}
+                >
+                  <option value={5}>{t.top5}</option>
+                  <option value={10}>{t.top10}</option>
+                  <option value={0}>{t.all}</option>
+                </ReportSelect>
+              </label>
+              <div className={styles.pairs}>
+                {bars(t.net, top ? chartGroups.slice(0, top) : chartGroups, "net")}
+                {bars(t.winRate, top ? chartGroups.slice(0, top) : chartGroups, "winRate")}
+              </div>
               {table()}
             </>
           )}
-        </>
-      )}
-      {section === "backtests" && (
-        <section className={`${styles.panel} ${styles.backtests}`} data-testid="reports-backtests">
-          <div className={styles.backtestHeader}>
-            <div className={styles.backtestIntro}>
-              <h3>{t.notes}</h3>
-              <p className={styles.muted}>{t.backtestIntro}</p>
-            </div>
-            <div className={styles.backtestActions} data-testid="reports-backtest-actions">
-              <a className={styles.backtestLink} href="/academy?tab=backtests">
-                {t.academy}
-              </a>
-            </div>
-          </div>
-          <ReportDisclosure
-            className={styles.backtestNote}
-            data-testid="reports-backtest-note"
-            label={t.backtestMethod}
-            variant="plain"
-            closeOnOutside={false}
+        {section === "comparison" && rows.length > 0 && (
+          <>
+            <label className={styles.field}>
+              {t.compareKind}
+              <ReportSelect
+                aria-label={t.compareKind}
+                value={comparisonGroup}
+                onChange={(e) => {
+                  setComparisonGroup(e.target.value as ReportGroup);
+                  setSelected([]);
+                }}
+              >
+                {(
+                  [
+                    "strategy",
+                    "account",
+                    "instrument",
+                    "session",
+                    "month",
+                    "period",
+                    "direction",
+                  ] as const
+                ).map((key) => (
+                  <option key={key} value={key}>
+                    {key === "period" ? t.periods : key === "month" ? t.months : word(key)}
+                  </option>
+                ))}
+              </ReportSelect>
+            </label>
+            <fieldset className={styles.accounts}>
+              <legend>
+                {t.selected}: {selected.length}
+              </legend>
+              {groups.map((r) => (
+                <label key={r.key}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(r.key)}
+                    onChange={(e) =>
+                      setSelected((old) =>
+                        e.target.checked ? [...old, r.key] : old.filter((key) => key !== r.key)
+                      )
+                    }
+                  />
+                  {label(r)}
+                </label>
+              ))}
+            </fieldset>
+            {shownGroups.length < 2 ? (
+              <p className={styles.warning}>{t.compareSelect}</p>
+            ) : (
+              <>
+                {summary.finance.basis.currencyReason === "none" || unit === "R" ? (
+                  <div className={styles.pairs}>
+                    {bars(t.net, shownGroups, "net")}
+                    {bars(t.averageR, shownGroups, "averageR")}
+                  </div>
+                ) : (
+                  <p className={styles.warning}>{t.financeWarning}</p>
+                )}
+                {table()}
+              </>
+            )}
+          </>
+        )}
+        {section === "backtests" && (
+          <section
+            className={`${styles.panel} ${styles.backtests}`}
+            data-testid="reports-backtests"
           >
-            <p className={styles.muted}>{t.backtestLimit}</p>
-          </ReportDisclosure>
-          {!backtests.length ? (
-            <ReportEmpty title={t.empty} description={t.emptyBacktests} />
-          ) : (
-            <div className={styles.scroll}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    {[
-                      t.instrument,
-                      t.setup,
-                      t.timeframe,
-                      t.from,
-                      t.to,
-                      t.setups,
-                      t.winRate,
-                      t.averageR,
-                    ].map((x) => (
-                      <th key={x}>{x}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {backtests.map(({ note, result, winRate, averageR }) => (
-                    <tr key={note.id}>
-                      <td>{result.instrument}</td>
-                      <td>{result.setup}</td>
-                      <td>{result.timeframe}</td>
-                      <td>{result.periodFrom}</td>
-                      <td>{result.periodTo}</td>
-                      <td>{result.setups}</td>
-                      <td>{percent(winRate)}</td>
-                      <td>{formatFinance(averageR, "R", null, lang)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className={styles.backtestHeader}>
+              <div className={styles.backtestIntro}>
+                <h3>{t.notes}</h3>
+                <p className={styles.muted}>{t.backtestIntro}</p>
+              </div>
+              <div className={styles.backtestActions} data-testid="reports-backtest-actions">
+                <a className={styles.backtestLink} href="/academy?tab=backtests">
+                  {t.academy}
+                </a>
+              </div>
             </div>
-          )}
-        </section>
-      )}
-      {section === "process" && rows.length > 0 && (
-        <>
-          <p className={styles.warning}>{t.processHelp}</p>
-          <div className={styles.metrics}>
-            <button
-              className={styles.metric}
-              onClick={() =>
-                open(
-                  t.score,
-                  rows.filter((r) => finite(r.processScore))
-                )
-              }
+            <ReportDisclosure
+              className={styles.backtestNote}
+              data-testid="reports-backtest-note"
+              label={t.backtestMethod}
+              variant="plain"
+              closeOnOutside={false}
             >
-              <span>{t.score}</span>
-              <strong>{number(summary.evidence.avgScore)}</strong>
-              <small>
-                {summary.evidence.rated}/{rows.length}
-              </small>
-            </button>
-            <button
-              className={styles.metric}
-              onClick={() =>
-                open(
-                  t.checks,
-                  rows.filter((r) => Object.keys(r.ruleChecks || {}).length > 0)
-                )
-              }
-            >
-              <span>{t.checks}</span>
-              <strong>
-                {summary.evidence.passed}/{summary.evidence.assessed}
-              </strong>
-            </button>
-          </div>
-          <ProcessMatrix trades={rows} dict={dict} />
-        </>
-      )}
-      <ReportDisclosure
-        className={styles.panel}
-        data-testid="reports-methodology"
-        label={t.method}
-        variant="plain"
-        closeOnOutside={false}
-      >
-        <p className={styles.muted} role="status" data-testid="reports-freshness">
-          {t.profileTimezone}: {timeZoneLabel(zone, lang, now)} · {range.from || t.all} — {range.to}{" "}
-          · {t.matches}: {rows.length} · {t.coverage}: {summary.finance.known}/{rows.length} · R{" "}
-          {summary.r.known}/{rows.length} ·{" "}
-          {cloudStatus.state === "local"
-            ? t.local
-            : dict.journal.syncBadge.labels[
-                cloudStatus.state === "waitingInitialSync" ? "waitingInitial" : cloudStatus.state
-              ]}
-        </p>
-        <p className={styles.muted}>{t.sample}</p>
-        <p className={styles.muted}>{t.rankingHelp}</p>
-        <p className={styles.muted}>{t.methodText}</p>
-        <p className={styles.muted}>{t.exclusions}</p>
-        <p className={styles.muted}>{t.durationHelp}</p>
-        <p className={styles.muted}>{t.factorHelp}</p>
-        <p className={styles.muted}>{t.ddHelp}</p>
-      </ReportDisclosure>
+              <p className={styles.muted}>{t.backtestLimit}</p>
+            </ReportDisclosure>
+            {!backtests.length ? (
+              <ReportEmpty title={t.backtests} description={t.emptyBacktests} />
+            ) : (
+              <div className={styles.scroll}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      {[
+                        t.instrument,
+                        t.setup,
+                        t.timeframe,
+                        t.from,
+                        t.to,
+                        t.setups,
+                        t.winRate,
+                        t.averageR,
+                      ].map((x) => (
+                        <th key={x}>{x}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {backtests.map(({ note, result, winRate, averageR }) => (
+                      <tr key={note.id}>
+                        <td>{result.instrument}</td>
+                        <td>{result.setup}</td>
+                        <td>{result.timeframe}</td>
+                        <td>{result.periodFrom}</td>
+                        <td>{result.periodTo}</td>
+                        <td>{result.setups}</td>
+                        <td>{percent(winRate)}</td>
+                        <td>{formatFinance(averageR, "R", null, lang)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+        {section === "process" && rows.length > 0 && (
+          <>
+            <p className={styles.warning}>{t.processHelp}</p>
+            <div className={styles.metrics}>
+              <button
+                className={styles.metric}
+                onClick={() =>
+                  open(
+                    t.score,
+                    rows.filter((r) => finite(r.processScore))
+                  )
+                }
+              >
+                <span>{t.score}</span>
+                <strong>{number(summary.evidence.avgScore)}</strong>
+                <small>
+                  {summary.evidence.rated}/{rows.length}
+                </small>
+              </button>
+              <button
+                className={styles.metric}
+                onClick={() =>
+                  open(
+                    t.checks,
+                    rows.filter((r) => Object.keys(r.ruleChecks || {}).length > 0)
+                  )
+                }
+              >
+                <span>{t.checks}</span>
+                <strong>
+                  {summary.evidence.passed}/{summary.evidence.assessed}
+                </strong>
+              </button>
+            </div>
+            <ProcessMatrix trades={rows} dict={dict} />
+          </>
+        )}
+        <ReportDisclosure
+          className={styles.panel}
+          data-testid="reports-methodology"
+          label={t.method}
+          variant="plain"
+          closeOnOutside={false}
+        >
+          <p className={styles.muted} role="status" data-testid="reports-freshness">
+            {t.profileTimezone}: {timeZoneLabel(zone, lang, now)} · {range.from || t.all} —{" "}
+            {range.to} · {t.matches}: {rows.length} · {t.coverage}: {summary.finance.known}/
+            {rows.length} · R {summary.r.known}/{rows.length} ·{" "}
+            {cloudStatus.state === "local"
+              ? t.local
+              : dict.journal.syncBadge.labels[
+                  cloudStatus.state === "waitingInitialSync" ? "waitingInitial" : cloudStatus.state
+                ]}
+          </p>
+          <p className={styles.muted}>{t.sample}</p>
+          <p className={styles.muted}>{t.rankingHelp}</p>
+          <p className={styles.muted}>{t.methodText}</p>
+          <p className={styles.muted}>{t.exclusions}</p>
+          <p className={styles.muted}>{t.durationHelp}</p>
+          <p className={styles.muted}>{t.factorHelp}</p>
+          <p className={styles.muted}>{t.ddHelp}</p>
+        </ReportDisclosure>
+      </section>
       {drill && (
         <ReportsDrilldown
           key={drill.title + drill.ids.join(",")}

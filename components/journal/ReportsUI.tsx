@@ -105,7 +105,7 @@ export function ReportExportAction({
       {open && (
         <div
           id="reports-export-options"
-          className={ui.exportOptions}
+          className={`${ui.popup} ${ui.exportOptions}`}
           role="group"
           aria-label={label}
         >
@@ -153,3 +153,7 @@ export function ReportEmpty({
   );
 }
 export const reportActionClass = ui.action;
+
+export function ReportPopup({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return <div {...props} className={`${ui.popup} ${className || ""}`} />;
+}
