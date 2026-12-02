@@ -94,7 +94,7 @@ export function ReportsHeatmap({
       </div>
       <div className={styles.scroll}>
         <div className={styles.heat}>
-          <span>{zone}</span>
+          <span>{t.weekday}</span>
           {Array.from({ length: 24 }, (_, h) => (
             <span key={h}>{String(h).padStart(2, "0")}:00</span>
           ))}

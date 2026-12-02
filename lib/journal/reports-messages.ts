@@ -156,6 +156,9 @@ export const reportsRu = {
   compareKind: "Категория сравнения",
   selected: "Выбрано",
   periods: "Годы",
+  profileTimezone: "Часовой пояс профиля",
+  backtestIntro: "Ручные исследования, сохранённые в Заметках. Отдельно от реальных сделок.",
+  backtestMethod: "Что учитывает этот отчёт",
   backtestLimit:
     "Сохранённые ручные результаты из Заметок. Нет подтверждённой связи с реальными сделками или покомпонентной истории: прямое сравнение с реальной торговлей недоступно. Фильтры счёта, сессии, направления и подтверждения не применимы к этому контракту.",
   academy: "Бэктесты в Академии",
@@ -337,6 +340,9 @@ export const reportsEn: Record<keyof typeof reportsRu, string> = {
   periods: "Years",
   backtestLimit:
     "Saved manual results from Notes. There is no verified link to live trades or individual history: direct Backtest vs Live comparison is unavailable. Account, session, direction and verification filters are not applicable to this contract.",
+  profileTimezone: "Profile time zone",
+  backtestIntro: "Manual studies saved in Notes. Kept separate from live trades.",
+  backtestMethod: "What this report includes",
   academy: "Backtests in Academy",
   setups: "Tested setups",
   setup: "Setup",

@@ -18,6 +18,7 @@ import type { Dictionary } from "@/lib/i18n/types";
 import { useJournal } from "@/lib/journal/context";
 import { useGame } from "@/lib/game-context";
 import { AppStorage } from "@/lib/storage";
+import { timeZoneLabel } from "@/lib/timezones";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { reportInstrument as normalizeInstrument } from "@/lib/journal/reports";
 import {
@@ -500,9 +501,11 @@ function ReportsWorkspace({
               <summary
                 aria-label={`${t.account}: ${filters.accounts.length ? filters.accounts.map((id) => names[id] || id).join(", ") : t.all}`}
               >
-                {filters.accounts.length
-                  ? filters.accounts.map((id) => names[id] || id).join(", ")
-                  : t.all}
+                <span>
+                  {filters.accounts.length
+                    ? filters.accounts.map((id) => names[id] || id).join(", ")
+                    : t.all}
+                </span>
               </summary>
               <div className={styles.accountMenu}>
                 <fieldset className={styles.accounts}>
@@ -902,48 +905,58 @@ function ReportsWorkspace({
         </>
       )}
       {section === "backtests" && (
-        <section className={styles.panel}>
-          <h3>{t.notes}</h3>
-          <p className={styles.warning}>{t.backtestLimit}</p>
-          <a className="text-vi text-sm underline" href="/academy?tab=backtests">
-            {t.academy}
-          </a>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!backtests.length}
-            onClick={() =>
-              download(
-                "ayra-backtest-reports.csv",
-                reportsCSV(
-                  [
-                    t.instrument,
-                    t.setup,
-                    t.from,
-                    t.to,
-                    t.setups,
-                    t.wins,
-                    t.losses,
-                    t.be,
-                    t.averageR,
-                  ],
-                  backtests.map((b) => [
-                    b.result.instrument,
-                    b.result.setup,
-                    b.result.periodFrom,
-                    b.result.periodTo,
-                    b.result.setups,
-                    b.result.wins,
-                    b.result.losses,
-                    b.result.breakeven,
-                    b.averageR,
-                  ])
-                )
-              )
-            }
-          >
-            {t.exportTable}
-          </Button>
+        <section className={`${styles.panel} ${styles.backtests}`} data-testid="reports-backtests">
+          <div className={styles.backtestHeader}>
+            <div className={styles.backtestIntro}>
+              <h3>{t.notes}</h3>
+              <p className={styles.muted}>{t.backtestIntro}</p>
+            </div>
+            <div className={styles.backtestActions} data-testid="reports-backtest-actions">
+              <a className={styles.backtestLink} href="/academy?tab=backtests">
+                {t.academy}
+              </a>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!backtests.length}
+                onClick={() =>
+                  download(
+                    "ayra-backtest-reports.csv",
+                    reportsCSV(
+                      [
+                        t.instrument,
+                        t.setup,
+                        t.from,
+                        t.to,
+                        t.setups,
+                        t.wins,
+                        t.losses,
+                        t.be,
+                        t.averageR,
+                      ],
+                      backtests.map((b) => [
+                        b.result.instrument,
+                        b.result.setup,
+                        b.result.periodFrom,
+                        b.result.periodTo,
+                        b.result.setups,
+                        b.result.wins,
+                        b.result.losses,
+                        b.result.breakeven,
+                        b.averageR,
+                      ])
+                    )
+                  )
+                }
+              >
+                {t.exportTable}
+              </Button>
+            </div>
+          </div>
+          <details className={styles.backtestNote} data-testid="reports-backtest-note">
+            <summary>{t.backtestMethod}</summary>
+            <p className={styles.muted}>{t.backtestLimit}</p>
+          </details>
           {!backtests.length ? (
             <p className={styles.empty}>{t.empty}</p>
           ) : (
@@ -1029,8 +1042,9 @@ function ReportsWorkspace({
       <details className={styles.panel} data-testid="reports-methodology">
         <summary>{t.method}</summary>
         <p className={styles.muted} role="status" data-testid="reports-freshness">
-          {zone} · {range.from || t.all} — {range.to} · {t.matches}: {rows.length} · {t.coverage}:{" "}
-          {summary.finance.known}/{rows.length} · R {summary.r.known}/{rows.length} ·{" "}
+          {t.profileTimezone}: {timeZoneLabel(zone, lang, now)} · {range.from || t.all} — {range.to}{" "}
+          · {t.matches}: {rows.length} · {t.coverage}: {summary.finance.known}/{rows.length} · R{" "}
+          {summary.r.known}/{rows.length} ·{" "}
           {cloudStatus.state === "local"
             ? t.local
             : dict.journal.syncBadge.labels[

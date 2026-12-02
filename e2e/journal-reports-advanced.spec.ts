@@ -71,6 +71,63 @@ for (const lang of ["ru", "en"] as const)
       await expect(page.getByRole("button", { name: t.exportTrades, exact: true })).toHaveText(
         t.exportShort
       );
+      const controls = page.getByTestId("reports-filters");
+      const accountControl = page.getByTestId("reports-account-picker").locator("summary");
+      const periodControl = controls.getByLabel(t.period, { exact: true });
+      expect((await accountControl.boundingBox())!.height).toBe(
+        (await periodControl.boundingBox())!.height
+      );
+      expect(await accountControl.evaluate((el) => getComputedStyle(el).fontSize)).toBe(
+        await periodControl.evaluate((el) => getComputedStyle(el).fontSize)
+      );
+      const arrow = await accountControl.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { image: s.backgroundImage, size: s.backgroundSize, position: s.backgroundPosition };
+      });
+      expect(arrow.image).toContain("data:image/svg+xml");
+      for (const select of await controls.locator("select").all()) {
+        expect(
+          await select.evaluate((el) => {
+            const s = getComputedStyle(el);
+            return {
+              image: s.backgroundImage,
+              size: s.backgroundSize,
+              position: s.backgroundPosition,
+            };
+          })
+        ).toEqual(arrow);
+        expect(await select.evaluate((el) => getComputedStyle(el).appearance)).toBe("none");
+      }
+      await accountControl.hover();
+      expect(await accountControl.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe(
+        arrow.image
+      );
+      const unitSelect = page.getByLabel(t.unit, { exact: true });
+      await unitSelect.hover();
+      await unitSelect.focus();
+      expect(await unitSelect.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe(
+        arrow.image
+      );
+      await unitSelect.evaluate((el) => ((el as HTMLSelectElement).disabled = true));
+      expect(await unitSelect.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe(
+        arrow.image
+      );
+      expect(await unitSelect.evaluate((el) => getComputedStyle(el).opacity)).toBe("0.45");
+      await unitSelect.evaluate((el) => ((el as HTMLSelectElement).disabled = false));
+      await page.getByTestId("reports-methodology").locator("summary").click();
+      await expect(page.getByTestId("reports-freshness")).toContainText(t.profileTimezone);
+      await expect(page.getByTestId("reports-freshness")).toContainText("UTC+4");
+      await expect(page.getByTestId("reports-advanced")).not.toContainText("Asia/Tbilisi");
+      if (process.env.AYRA_REPORTS_SCREENS) {
+        mkdirSync(process.env.AYRA_REPORTS_SCREENS, { recursive: true });
+        await page.getByTestId("reports-methodology").screenshot({
+          path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-methodology.png`,
+        });
+        await controls.screenshot({
+          path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-filters.png`,
+        });
+      }
+      await page.getByTestId("reports-methodology").locator("summary").click();
       const before = await page.evaluate(() =>
         JSON.parse(localStorage.getItem("ayra_journal_v1")!)
       );
@@ -91,6 +148,30 @@ for (const lang of ["ru", "en"] as const)
           await expect(
             page.getByRole("cell", { name: "Synthetic setup", exact: true })
           ).toBeVisible();
+        if (id === "backtests") {
+          const block = page.getByTestId("reports-backtests");
+          await expect(block).toContainText(t.backtestIntro);
+          await expect(block.getByRole("link", { name: t.academy, exact: true })).toHaveAttribute(
+            "href",
+            "/academy?tab=backtests"
+          );
+          const linkBox = await block.getByRole("link").boundingBox(),
+            exportBox = await block
+              .getByRole("button", { name: t.exportTable, exact: true })
+              .boundingBox();
+          expect(linkBox).not.toBeNull();
+          expect(exportBox).not.toBeNull();
+          expect(
+            linkBox!.x + linkBox!.width <= exportBox!.x + 1 ||
+              linkBox!.y + linkBox!.height <= exportBox!.y + 1
+          ).toBe(true);
+          await page.getByTestId("reports-backtest-note").locator("summary").click();
+          await expect(block.getByText(t.backtestLimit, { exact: true })).toBeVisible();
+          if (process.env.AYRA_REPORTS_SCREENS)
+            await block.screenshot({
+              path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-backtests.png`,
+            });
+        }
         if (id === "process") await expect(page.getByTestId("process-matrix")).toBeVisible();
         if (id === "comparison") {
           await page.getByLabel(t.compareKind, { exact: true }).selectOption("direction");
@@ -100,6 +181,10 @@ for (const lang of ["ru", "en"] as const)
         }
         if (["symbols", "risk", "strategies"].includes(id))
           await expect(page.getByTestId("reports-table")).toBeVisible();
+        for (const control of await page.getByTestId("reports-advanced").locator("select").all())
+          expect(await control.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe(
+            arrow.image
+          );
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true
         );
@@ -313,4 +398,33 @@ for (const count of [1, 4, 12, 20])
     await expect(
       page.getByTestId("reports-advanced").getByText(t.empty, { exact: true })
     ).toBeVisible();
+  });
+
+for (const [lang, width] of [
+  ["ru", 390],
+  ["en", 1440],
+] as const)
+  test(`Reports Backtests empty layout ${lang} ${width}`, async ({ page }) => {
+    const t = (lang === "ru" ? ru : en).journal.reports2;
+    await seed(page, lang);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto("/journal?tab=reports");
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem("ayra_journal_v1")!);
+      raw.notes = [];
+      localStorage.setItem("ayra_journal_v1", JSON.stringify(raw));
+    });
+    await page.reload();
+    await page.getByTestId("reports-section-backtests").click();
+    const block = page.getByTestId("reports-backtests");
+    await expect(block.getByRole("button", { name: t.exportTable, exact: true })).toBeDisabled();
+    await expect(block.getByText(t.empty, { exact: true })).toBeVisible();
+    await expect(block.getByRole("link", { name: t.academy, exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true
+    );
+    if (process.env.AYRA_REPORTS_SCREENS)
+      await block.screenshot({
+        path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-backtests-empty.png`,
+      });
   });
