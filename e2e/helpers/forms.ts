@@ -17,7 +17,10 @@ export async function openTradeSection(page: Page, title: string) {
 
 /** Opens a Journal tab (all tabs are visible in one row). */
 export async function openJournalTab(page: Page, name: string) {
-  await page.getByRole("tab", { name, exact: true }).first().click();
+  await page
+    .getByRole("tablist", { name: /^(Журнал|Journal)$/ })
+    .getByRole("tab", { name, exact: true })
+    .click();
 }
 
 /** Prop metrics require a confirmed close timestamp. Never rely on a fabricated openedAt fallback. */

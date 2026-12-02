@@ -12,7 +12,6 @@ import { calculatePnlPercent, parseNumberInput } from "@/lib/journal/calc";
 import { exportProfileDataJSON, calculateJournalStats } from "@/lib/stats";
 import { useLazyModal } from "@/components/lazy-modals";
 import { DashboardTab } from "@/components/journal/DashboardTab";
-import { ReportsTab } from "@/components/journal/ReportsTab";
 import { StrategiesTab } from "@/components/journal/StrategiesTab";
 import { NoTradeTab } from "@/components/journal/NoTradeTab";
 import { TradingPlanTab } from "@/components/journal/TradingPlanTab";
@@ -22,6 +21,7 @@ import { journalRepository } from "@/lib/journal/cloud";
 import { getDemoTrades, DEMO_ACCOUNT } from "@/lib/journal/demo-trades";
 import { Plus, Download, AlertTriangle, Trash2, Edit2, FileUp, FileDown } from "lucide-react";
 import dynamic from "next/dynamic";
+const ReportsTab = dynamic(() => import("@/components/journal/ReportsTab").then(module => module.ReportsTab));
 
 // Loaded only when opened: parsers for ~25 platforms are not needed for the everyday journal.
 const ImportWizard = dynamic(() => import("@/components/journal/ImportWizard").then((m) => m.ImportWizard), { ssr: false });
@@ -631,6 +631,8 @@ export default function JournalPage() {
       {/* TAB 2: REPORTS */}
       {activeTab === "reports" && (
         <ReportsTab
+          onOpenTrade={setSelectedTrade}
+          isDemoMode={isDemoMode}
           trades={activeTrades}
           accounts={activeAccounts}
           unit={unit}

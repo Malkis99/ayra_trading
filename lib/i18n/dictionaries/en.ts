@@ -1,3 +1,4 @@
+import { reportsEn } from "@/lib/journal/reports-messages";
 import { financeEn } from "@/lib/journal/dashboard-finance-messages";
 import { dashboardEn } from "@/lib/journal/dashboard-messages";
 import { Dictionary } from "../types";
@@ -664,6 +665,7 @@ export const en: Dictionary = {
     firstActionToast: "Your first {what}! +{coins} Coins, +{xp} XP",
   },
   journal: {
+    reports2: reportsEn,
     polish: {
   "ruleStates": { "yes": "Yes", "no": "No", "na": "N/A" },
   "weight": "weight",
