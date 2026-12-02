@@ -19,7 +19,13 @@ const MODAL_LOADERS: { [K in keyof Modals]: () => Promise<Modals[K]> } = {
   NoteModal: () => import("@/components/journal/NoteModal").then((m) => m.NoteModal),
   SearchModal: () => import("@/components/SearchModal").then((m) => m.SearchModal),
 };
-/** At the latest this long after the page started, even if the browser is never idle. */
+/**
+ * The warm-up waits this long after the page has mounted before it asks for an idle moment (PERF-06): the first idle
+ * moment after hydration can come before the page's own content has rendered (the Market opened on its Calendar), and
+ * fetching and running the modals' code then delayed that content on a phone.
+ */
+const MODAL_WARM_UP_DELAY_MS = 2000;
+/** …and then at the latest this long, even if the browser is never idle. */
 const MODAL_WARM_UP_TIMEOUT_MS = 4000;
 
 /** True from the first time `open` is true (adjusted during render, so the modal mounts in the same render it opens). */
@@ -38,15 +44,23 @@ export function useLazyModal<K extends keyof Modals>(name: K, wanted: boolean): 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!wanted || component) return;
-    let live = true;
+    // listening from before the fetch: the network can come back while a fetch begun offline is still failing
+    let live = true, failed = false, backOnline = false;
     const retry = () => setAttempt((n) => n + 1);
+    const online = () => { if (failed) retry(); else backOnline = true; };
+    window.addEventListener("online", online);
     MODAL_LOADERS[name]().then(
       (c) => { if (live) setComponent(() => c); },
-      () => { if (live) window.addEventListener("online", retry, { once: true }); }
+      () => {
+        if (!live) return;
+        // tried again only for a return of the network, never in a loop (a chunk missing after a deploy stays failed)
+        if (backOnline) retry();
+        else failed = true;
+      }
     );
     return () => {
       live = false;
-      window.removeEventListener("online", retry);
+      window.removeEventListener("online", online);
     };
   }, [name, wanted, component, attempt]);
   return component;
@@ -62,11 +76,14 @@ export function useModalWarmUp() {
         () => undefined
       );
     };
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(warm, { timeout: MODAL_WARM_UP_TIMEOUT_MS });
-      return () => window.cancelIdleCallback(id);
-    }
-    const t = window.setTimeout(warm, MODAL_WARM_UP_TIMEOUT_MS / 2); // Safari has no requestIdleCallback
-    return () => window.clearTimeout(t);
+    let idle: number | null = null;
+    const delay = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(warm, { timeout: MODAL_WARM_UP_TIMEOUT_MS });
+      else warm(); // Safari has no requestIdleCallback
+    }, MODAL_WARM_UP_DELAY_MS);
+    return () => {
+      window.clearTimeout(delay);
+      if (idle !== null) window.cancelIdleCallback(idle);
+    };
   }, []);
 }
