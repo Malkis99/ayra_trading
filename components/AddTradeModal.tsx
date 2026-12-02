@@ -4,6 +4,7 @@ import { planDayFacts } from "@/lib/journal/plan-workspace";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { AlertTriangle, Brain, Camera, Clock, Compass, Gauge, Star as StarIcon, X } from "lucide-react";
 import { useApp } from "@/lib/context";
+import { timeZoneLabel } from "@/lib/timezones";
 import { useGame } from "@/lib/game-context";
 import { useJournal } from "@/lib/journal/context";
 import {
@@ -125,7 +126,7 @@ const numOrEmpty = (n: number | undefined | null) => (n != null ? String(n) : ""
  * Existing R/process/prop/reward rules are retained; time validation and confirmed local persistence guard the save.
  */
 export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }: AddTradeModalProps) {
-  const { dict, showToast } = useApp();
+  const { dict, lang, showToast } = useApp();
   const t = dict.journal.addTradeModal;
   const p = dict.journal.professional;
   const { recordTrade } = useGame();
@@ -898,7 +899,7 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
                 onToggle={() => toggleSection("time")}
                 summary={filled(countFilled(closedAt, entryPrice, exitPrice, stopLoss, takeProfit))}
               >
-                <p className="text-xs text-mu">{t.editorTimeZone.replace("{zone}", deviceZone)}</p>
+                <p className="text-xs text-mu">{t.editorTimeZone.replace("{zone}", timeZoneLabel(deviceZone, lang))}</p>
                 <div className="grid items-start gap-3 md:grid-cols-2">
                   <DateTimePicker
                     label={t.openedAtLabel}

@@ -11,6 +11,8 @@ import {
   PropValueType,
 } from "@/lib/journal/types";
 import { calculatePropMetrics } from "@/lib/journal/prop";
+import { useOptionalApp } from "@/lib/context";
+import { timeZoneLabel, tzCity } from "@/lib/timezones";
 import { Trade } from "@/lib/journal/types";
 import { HelpCircle, Copy, ArrowRight, Check, History } from "lucide-react";
 import { Checkbox, DateTimePicker, Modal, Segmented, Select } from "@/components/ui";
@@ -46,6 +48,7 @@ export const PropRulesModal: React.FC<PropRulesModalProps> = ({
   onSave,
   dict,
 }) => {
+  const lang = useOptionalApp()?.lang ?? "ru";
   const currentRules: Partial<PropRules> = account.propRules || {};
   const userTimezone =
     typeof Intl !== "undefined"
@@ -515,7 +518,7 @@ export const PropRulesModal: React.FC<PropRulesModalProps> = ({
                       value={tz}
                       onChange={setTz}
                       searchable
-                      options={COMMON_TIMEZONES.map((t) => ({ value: t, label: t }))}
+                      options={(COMMON_TIMEZONES.includes(tz) ? COMMON_TIMEZONES : [tz, ...COMMON_TIMEZONES]).map((zone) => ({ value: zone, label: timeZoneLabel(zone, lang), description: zone === "UTC" ? "" : tzCity(zone) }))}
                     />
                   </div>
 
