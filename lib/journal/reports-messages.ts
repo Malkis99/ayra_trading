@@ -17,6 +17,7 @@ export const reportsRu = {
   emptyBacktests:
     "Нет сохранённых ручных исследований для этой выборки. Ограничения отбора описаны ниже.",
   allAccounts: "Все счета",
+  noAccounts: "Нет сохранённых счетов",
   overviewEmpty: "Нет сделок для общей статистики.",
   timeEmpty: "Нет сделок для анализа по дате и времени.",
   symbolsEmpty: "Нет сделок для сравнения инструментов.",
@@ -212,6 +213,7 @@ export const reportsEn: Record<keyof typeof reportsRu, string> = {
   emptyBacktests:
     "No saved manual studies match this selection. Selection limitations are explained below.",
   allAccounts: "All accounts",
+  noAccounts: "No saved accounts",
   overviewEmpty: "No trades for the overview statistics.",
   timeEmpty: "No trades for date and time analysis.",
   symbolsEmpty: "No trades for instrument comparisons.",

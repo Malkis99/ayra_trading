@@ -126,7 +126,7 @@ for (const lang of ["ru", "en"] as const)
       await tab("symbols").click();
       await capture("selected");
       const account = page.getByTestId("reports-account-picker"),
-        trigger = account.locator("summary"),
+        trigger = account.locator("[data-report-control]"),
         period = page.getByLabel(t.period, { exact: true });
       const beforeBox = await trigger.boundingBox();
       const paint = async () =>
@@ -167,19 +167,25 @@ for (const lang of ["ru", "en"] as const)
       await capture("account");
       await trigger.press("Escape");
       await expect(trigger).toBeFocused();
-      await expect(account).not.toHaveAttribute("open", "");
+      await expect(account.locator("[data-report-control]")).toHaveAttribute(
+        "aria-expanded",
+        "false"
+      );
       await trigger.click();
       // Click outside the menu in one action: the real target must activate, with no intercepted second click.
       await tab("process").click();
       await assertSelected("process");
-      await expect(account).not.toHaveAttribute("open", "");
+      await expect(account.locator("[data-report-control]")).toHaveAttribute(
+        "aria-expanded",
+        "false"
+      );
       const more = page.getByTestId("reports-more-filters");
-      await more.locator("summary").click();
+      await more.locator("[data-report-control]").click();
       await page.getByLabel(t.search, { exact: true }).fill("EURUSD");
       await tab("symbols").focus();
       await page.keyboard.press("Enter");
       await assertSelected("symbols");
-      await expect(more).not.toHaveAttribute("open", "");
+      await expect(more.locator("[data-report-control]")).toHaveAttribute("aria-expanded", "false");
       await expect(panel.getByTestId("reports-table")).toContainText("EURUSD");
       await page.getByRole("button", { name: t.reset, exact: true }).click();
       await page.evaluate(() => {

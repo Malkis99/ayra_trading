@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useId, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { useOutsideClose } from "@/components/ui/forms/popover";
 import ui from "./ReportsUI.module.css";
@@ -15,21 +15,46 @@ export function ReportDisclosure({
   children,
   className,
   ...props
-}: Omit<React.DetailsHTMLAttributes<HTMLDetailsElement>, "onToggle"> & {
+}: Omit<React.HTMLAttributes<HTMLElement>, "onToggle"> & {
   label: React.ReactNode;
   triggerLabel?: string;
   variant?: "control" | "plain";
   closeOnOutside?: boolean;
 }) {
-  const ref = useRef<HTMLDetailsElement>(null),
+  const ref = useRef<HTMLDivElement>(null),
+    trigger = useRef<HTMLButtonElement>(null),
+    native = useRef<HTMLDetailsElement>(null),
+    panelId = useId(),
     [open, setOpen] = useState(false);
-  const close = useCallback(() => {
-    if (ref.current) ref.current.open = false;
-    setOpen(false);
-  }, []);
-  useOutsideClose([ref], open && closeOnOutside, close);
+  const close = useCallback(() => setOpen(false), []);
+  useOutsideClose([ref], open && closeOnOutside && variant === "control", close);
+  const triggerClass = `${ui.control} ${ui.chevron} ${variant === "plain" ? ui.plain : ""}`;
+  // Plain explanatory sections retain native disclosure semantics. Interactive
+  // filters avoid closing native details during the browser's focus transfer:
+  // that sequence crashes the renderer in Chromium and Opera.
+  if (variant === "plain")
+    return (
+      <details
+        {...props}
+        ref={native}
+        className={`${ui.disclosure} ${className || ""}`}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && native.current?.open) {
+            e.preventDefault();
+            e.stopPropagation();
+            native.current.open = false;
+            native.current.querySelector("summary")?.focus();
+          }
+        }}
+      >
+        <summary data-report-control="true" aria-label={triggerLabel} className={triggerClass}>
+          {label}
+        </summary>
+        {children}
+      </details>
+    );
   return (
-    <details
+    <div
       {...props}
       ref={ref}
       className={`${ui.disclosure} ${className || ""}`}
@@ -37,27 +62,34 @@ export function ReportDisclosure({
         if (closeOnOutside && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))
           close();
       }}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && ref.current?.open) {
+        if (e.key === "Escape" && open) {
           e.preventDefault();
           e.stopPropagation();
           close();
-          ref.current.querySelector("summary")?.focus();
+          trigger.current?.focus();
         }
       }}
     >
-      <summary
+      <button
+        ref={trigger}
+        type="button"
         data-report-control="true"
         aria-label={triggerLabel}
-        className={`${ui.control} ${ui.chevron} ${variant === "plain" ? ui.plain : ""}`}
+        aria-expanded={open}
+        aria-controls={panelId}
+        className={triggerClass}
+        onClick={() => setOpen((value) => !value)}
       >
         {label}
-      </summary>
-      {children}
-    </details>
+      </button>
+      <div id={panelId} hidden={!open}>
+        {children}
+      </div>
+    </div>
   );
 }
+
 export type ReportExportChoice = { label: string; disabled: boolean; onClick: () => void };
 export function ReportExportAction({
   label,

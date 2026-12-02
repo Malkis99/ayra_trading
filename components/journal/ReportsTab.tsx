@@ -570,7 +570,12 @@ function ReportsWorkspace({
                   {filters.accounts.length === 0 ? " ✓" : ""}
                 </button>
                 <fieldset className={styles.accounts}>
-                  <legend className={styles.muted}>{t.account}</legend>
+                  <legend className="sr-only">{t.account}</legend>
+                  {!accounts.some((a) => !a.deletedAt) && (
+                    <p className={styles.muted} role="status">
+                      {t.noAccounts}
+                    </p>
+                  )}
                   {accounts
                     .filter((a) => !a.deletedAt)
                     .map((a) => (

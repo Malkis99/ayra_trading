@@ -302,7 +302,7 @@
   flex: 1;
   min-width: 0;
 }
-.moreFilters > .filters {
+.moreFilters > div > .filters {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .actions {
@@ -329,9 +329,6 @@
   flex-direction: column;
   align-items: start;
 }
-.accountMenu legend {
-  margin-bottom: 8px;
-}
 .accountMenu input {
   width: 16px;
   min-height: 20px;
@@ -345,7 +342,7 @@
   .filterBar > .filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .moreFilters > .filters {
+  .moreFilters > div > .filters {
     grid-template-columns: minmax(0, 1fr);
   }
   .filterFooter {
@@ -442,7 +439,7 @@
   outline-offset: 2px;
   box-shadow: none;
 }
-.moreFilters > summary {
+.moreFilters > [data-report-control] {
   width: max-content;
 }
 .actions > select {
@@ -472,7 +469,7 @@
 .moreFilters {
   position: relative;
 }
-.moreFilters > .filters {
+.moreFilters > div > .filters {
   position: absolute;
   left: 0;
   top: calc(100% + 6px);
@@ -520,4 +517,9 @@
 .tabpanel:focus-visible {
   outline: 1px solid rgb(var(--c-vi));
   outline-offset: 2px;
+}
+
+.accountMenu {
+  display: grid;
+  gap: 6px;
 }

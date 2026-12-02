@@ -94,7 +94,12 @@ describe("Reports read-only account workspace", () => {
         space.id = id;
         space.listeners.forEach((fn) => fn());
       });
-      view.rerender(<ReportsTab {...props} trades={[...rows]} />);
+      view.rerender(
+        <ReportsTab {...props} accounts={[{ ...account, name: id }]} trades={[...rows]} />
+      );
+      expect(screen.getByLabelText(`${id} · USD`)).toBeTruthy();
+      for (const foreign of ["account:A", "account:B", "guest"].filter((other) => other !== id))
+        expect(screen.queryByLabelText(`${foreign} · USD`)).toBeNull();
       expect((screen.getByLabelText(ru.journal.reports2.search) as HTMLInputElement).value).toBe(
         ""
       );

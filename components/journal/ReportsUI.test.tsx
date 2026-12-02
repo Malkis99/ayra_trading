@@ -47,13 +47,13 @@ it("closes an account disclosure with Escape without changing its selected value
       <input type="checkbox" aria-label="USD" defaultChecked />
     </ReportDisclosure>
   );
-  const checkbox = screen.getByRole("checkbox"),
-    details = checkbox.closest("details")!;
-  details.open = true;
+  const trigger = screen.getByRole("button", { name: "Account" });
+  fireEvent.click(trigger);
+  const checkbox = screen.getByRole("checkbox");
   fireEvent.keyDown(checkbox, { key: "Escape" });
-  expect(details.open).toBe(false);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
   expect((checkbox as HTMLInputElement).checked).toBe(true);
-  expect(document.activeElement).toBe(details.querySelector("summary"));
+  expect(document.activeElement).toBe(trigger);
 });
 it("only resets an empty selection after the explicit action", () => {
   const reset = vi.fn();

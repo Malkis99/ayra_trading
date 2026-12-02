@@ -67,12 +67,16 @@ for (const lang of ["ru", "en"] as const)
       for (const name of [t.period, t.instrument, t.strategy, t.direction, t.session]) {
         await expect(page.getByLabel(name, { exact: true })).toBeVisible();
       }
-      await expect(page.getByTestId("reports-account-picker").locator("summary")).toBeVisible();
+      await expect(
+        page.getByTestId("reports-account-picker").locator("[data-report-control]")
+      ).toBeVisible();
       await expect(
         page.getByTestId("reports-export").getByRole("button", { name: t.exportShort, exact: true })
       ).toHaveText(t.exportShort);
       const controls = page.getByTestId("reports-filters");
-      const accountControl = page.getByTestId("reports-account-picker").locator("summary");
+      const accountControl = page
+        .getByTestId("reports-account-picker")
+        .locator("[data-report-control]");
       const periodControl = controls.getByLabel(t.period, { exact: true });
       expect((await accountControl.boundingBox())!.height).toBe(
         (await periodControl.boundingBox())!.height
@@ -252,23 +256,23 @@ test("Reports: intersection, comparable units, recovery after reload, drill-down
   await expect(page.getByTestId("reports-filters")).toBeVisible();
   await page.getByLabel(t.unit, { exact: true }).selectOption("money");
   await expect(page.getByTestId("reports-metric-net")).toContainText("—");
-  await page.getByTestId("reports-account-picker").locator("summary").click();
+  await page.getByTestId("reports-account-picker").locator("[data-report-control]").click();
   await page.getByRole("checkbox", { name: "Main USD · USD", exact: true }).check();
-  await page.getByTestId("reports-account-picker").locator("summary").click();
-  await page.getByTestId("reports-more-filters").locator("summary").focus();
+  await page.getByTestId("reports-account-picker").locator("[data-report-control]").click();
+  await page.getByTestId("reports-more-filters").locator("[data-report-control]").focus();
   await page.keyboard.press("Enter");
   await expect(page.getByLabel(t.search, { exact: true })).toBeVisible();
   await expect(page.getByTestId("reports-metric-net")).toContainText("250");
   await page.getByLabel(t.search, { exact: true }).fill("EURUSD");
   await page.getByLabel(t.session, { exact: true }).selectOption("london");
   await expect(page.getByTestId("reports-metric-net")).toContainText("200");
-  await page.getByTestId("reports-more-filters").locator("summary").focus();
+  await page.getByTestId("reports-more-filters").locator("[data-report-control]").focus();
   await page.keyboard.press("Escape");
   await expect(page.getByLabel(t.search, { exact: true })).toBeHidden();
   await page.getByTestId("reports-section-symbols").click();
   await expect(page.getByTestId("reports-table")).toContainText("EURUSD");
   await expect(page.getByLabel(t.search, { exact: true })).toHaveValue("EURUSD");
-  await page.getByTestId("reports-more-filters").locator("summary").click();
+  await page.getByTestId("reports-more-filters").locator("[data-report-control]").click();
   await page.getByLabel(t.source, { exact: true }).selectOption("import");
   await expect(
     page.getByTestId("reports-empty").getByText(t.symbols, { exact: true })
@@ -479,7 +483,7 @@ for (const [lang, width] of [
     await page.goto("/journal?tab=reports");
     const controls = page.getByTestId("reports-filters"),
       account = page.getByTestId("reports-account-picker"),
-      summary = account.locator("summary"),
+      summary = account.locator("[data-report-control]"),
       period = page.getByLabel(t.period, { exact: true });
     await period.focus();
     expect(await period.evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
@@ -496,7 +500,7 @@ for (const [lang, width] of [
     await page.keyboard.press("Escape");
     await summary.focus();
     await page.keyboard.press("Enter");
-    await expect(account).toHaveAttribute("open", "");
+    await expect(account.locator("[data-report-control]")).toHaveAttribute("aria-expanded", "true");
     await page.keyboard.press("Tab");
     await expect(account.getByRole("button", { name: t.allAccounts, exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
@@ -509,18 +513,21 @@ for (const [lang, width] of [
         path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-account-open.png`,
       });
     await page.keyboard.press("Escape");
-    await expect(account).not.toHaveAttribute("open", "");
+    await expect(account.locator("[data-report-control]")).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
     await expect(summary).toBeFocused();
     await summary.press("Enter");
     await expect(usd).toBeChecked();
     await page.keyboard.press("Escape");
     const more = page.getByTestId("reports-more-filters");
-    await more.locator("summary").focus();
+    await more.locator("[data-report-control]").focus();
     await page.keyboard.press("Enter");
     await expect(page.getByLabel(t.search, { exact: true })).toBeVisible();
     await page.getByLabel(t.search, { exact: true }).focus();
     await page.keyboard.press("Escape");
-    await expect(more.locator("summary")).toBeFocused();
+    await expect(more.locator("[data-report-control]")).toBeFocused();
     await period.selectOption("custom");
     await page.getByLabel(t.from, { exact: true }).fill("2026-11-01");
     await page.getByLabel(t.to, { exact: true }).fill("2026-12-01");
