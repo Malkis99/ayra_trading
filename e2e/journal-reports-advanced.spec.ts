@@ -68,9 +68,9 @@ for (const lang of ["ru", "en"] as const)
         await expect(page.getByLabel(name, { exact: true })).toBeVisible();
       }
       await expect(page.getByTestId("reports-account-picker").locator("summary")).toBeVisible();
-      await expect(page.getByRole("button", { name: t.exportTrades, exact: true })).toHaveText(
-        t.exportShort
-      );
+      await expect(
+        page.getByTestId("reports-export").getByRole("button", { name: t.exportShort, exact: true })
+      ).toHaveText(t.exportShort);
       const controls = page.getByTestId("reports-filters");
       const accountControl = page.getByTestId("reports-account-picker").locator("summary");
       const periodControl = controls.getByLabel(t.period, { exact: true });
@@ -155,16 +155,19 @@ for (const lang of ["ru", "en"] as const)
             "href",
             "/academy?tab=backtests"
           );
-          const linkBox = await block.getByRole("link").boundingBox(),
-            exportBox = await block
-              .getByRole("button", { name: t.exportTable, exact: true })
-              .boundingBox();
-          expect(linkBox).not.toBeNull();
-          expect(exportBox).not.toBeNull();
-          expect(
-            linkBox!.x + linkBox!.width <= exportBox!.x + 1 ||
-              linkBox!.y + linkBox!.height <= exportBox!.y + 1
-          ).toBe(true);
+          await expect(
+            page
+              .getByTestId("reports-export")
+              .getByRole("button", { name: t.exportShort, exact: true })
+          ).toBeEnabled();
+          await page
+            .getByTestId("reports-export")
+            .getByRole("button", { name: t.exportShort, exact: true })
+            .click();
+          await expect(
+            page.getByRole("button", { name: t.exportBacktests, exact: true })
+          ).toBeEnabled();
+          await page.keyboard.press("Escape");
           await page.getByTestId("reports-backtest-note").locator("summary").click();
           await expect(block.getByText(t.backtestLimit, { exact: true })).toBeVisible();
           if (process.env.AYRA_REPORTS_SCREENS)
@@ -190,7 +193,16 @@ for (const lang of ["ru", "en"] as const)
         );
         if (
           process.env.AYRA_REPORTS_SCREENS &&
-          ["overview", "time", "symbols", "risk", "comparison"].includes(id) &&
+          [
+            "overview",
+            "time",
+            "symbols",
+            "risk",
+            "strategies",
+            "comparison",
+            "backtests",
+            "process",
+          ].includes(id) &&
           ((lang === "ru" && width === 390) ||
             (lang === "en" && width === 1440) ||
             (id === "overview" && (width === 390 || width === 1440)))
@@ -200,6 +212,15 @@ for (const lang of ["ru", "en"] as const)
             path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-${id}.png`,
             fullPage: true,
           });
+          const exportTrigger = page
+            .getByTestId("reports-export")
+            .getByRole("button", { name: t.exportShort, exact: true });
+          await exportTrigger.scrollIntoViewIfNeeded();
+          await exportTrigger.click();
+          await page.screenshot({
+            path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-${id}-export.png`,
+          });
+          await page.keyboard.press("Escape");
           if (id === "overview") {
             await page.screenshot({
               path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-toolbar.png`,
@@ -241,15 +262,23 @@ test("Reports: intersection, comparable units, recovery after reload, drill-down
   await page.getByLabel(t.search, { exact: true }).fill("EURUSD");
   await page.getByLabel(t.session, { exact: true }).selectOption("london");
   await expect(page.getByTestId("reports-metric-net")).toContainText("200");
+  await page.getByTestId("reports-more-filters").locator("summary").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel(t.search, { exact: true })).toBeHidden();
   await page.getByTestId("reports-section-symbols").click();
   await expect(page.getByTestId("reports-table")).toContainText("EURUSD");
   await expect(page.getByLabel(t.search, { exact: true })).toHaveValue("EURUSD");
+  await page.getByTestId("reports-more-filters").locator("summary").click();
   await page.getByLabel(t.source, { exact: true }).selectOption("import");
   await expect(
     page.getByTestId("reports-advanced").getByText(t.empty, { exact: true })
   ).toBeVisible();
   await page.getByLabel(t.source, { exact: true }).selectOption("manual");
   const dl = page.waitForEvent("download");
+  await page
+    .getByTestId("reports-export")
+    .getByRole("button", { name: t.exportShort, exact: true })
+    .click();
   await page.getByRole("button", { name: t.exportTrades, exact: true }).click();
   const download = await dl,
     csv = readFileSync((await download.path())!, "utf8");
@@ -306,6 +335,10 @@ test("Reports: time views, heatmap observations, strategy revisions and comparis
   await page.getByRole("checkbox", { name: "Short", exact: true }).check();
   await expect(page.getByTestId("reports-table")).toBeVisible();
   const dl = page.waitForEvent("download");
+  await page
+    .getByTestId("reports-export")
+    .getByRole("button", { name: t.exportShort, exact: true })
+    .click();
   await page.getByRole("button", { name: t.exportTable, exact: true }).click();
   const csv = readFileSync((await (await dl).path())!, "utf8");
   expect(csv).toContain("Long");
@@ -417,7 +450,9 @@ for (const [lang, width] of [
     await page.reload();
     await page.getByTestId("reports-section-backtests").click();
     const block = page.getByTestId("reports-backtests");
-    await expect(block.getByRole("button", { name: t.exportTable, exact: true })).toBeDisabled();
+    await expect(
+      page.getByTestId("reports-export").getByRole("button", { name: t.exportShort, exact: true })
+    ).toBeDisabled();
     await expect(block.getByText(t.empty, { exact: true })).toBeVisible();
     await expect(block.getByRole("link", { name: t.academy, exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -427,4 +462,112 @@ for (const [lang, width] of [
       await block.screenshot({
         path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-backtests-empty.png`,
       });
+  });
+
+for (const [lang, width] of [
+  ["ru", 390],
+  ["en", 1440],
+] as const)
+  test(`Reports consistency: keyboard, CSV types and eight empty sections ${lang}`, async ({
+    page,
+  }) => {
+    const t = (lang === "ru" ? ru : en).journal.reports2;
+    await seed(page, lang);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto("/journal?tab=reports");
+    const controls = page.getByTestId("reports-filters"),
+      account = page.getByTestId("reports-account-picker"),
+      summary = account.locator("summary"),
+      period = page.getByLabel(t.period, { exact: true });
+    await period.focus();
+    expect(await period.evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
+    expect(await period.evaluate((el) => getComputedStyle(el).outlineWidth)).toBe("1px");
+    if (process.env.AYRA_REPORTS_SCREENS)
+      await controls.screenshot({
+        path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-filters-focus.png`,
+      });
+    await period.click();
+    if (process.env.AYRA_REPORTS_SCREENS)
+      await page.screenshot({
+        path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-period-open-native.png`,
+      });
+    await page.keyboard.press("Escape");
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await expect(account).toHaveAttribute("open", "");
+    await page.keyboard.press("Tab");
+    const usd = account.getByRole("checkbox", { name: "Main USD · USD", exact: true });
+    await expect(usd).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(usd).toBeChecked();
+    if (process.env.AYRA_REPORTS_SCREENS)
+      await page.screenshot({
+        path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-account-open.png`,
+      });
+    await page.keyboard.press("Escape");
+    await expect(account).not.toHaveAttribute("open", "");
+    await expect(summary).toBeFocused();
+    await summary.press("Enter");
+    await expect(usd).toBeChecked();
+    await page.keyboard.press("Escape");
+    const more = page.getByTestId("reports-more-filters");
+    await more.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel(t.search, { exact: true })).toBeVisible();
+    await page.getByLabel(t.search, { exact: true }).focus();
+    await page.keyboard.press("Escape");
+    await expect(more.locator("summary")).toBeFocused();
+    await period.selectOption("custom");
+    await page.getByLabel(t.from, { exact: true }).fill("2026-11-01");
+    await page.getByLabel(t.to, { exact: true }).fill("2026-12-01");
+    await expect(page.getByTestId("reports-metric-net")).toContainText("+2.50 R");
+    const exp = page
+      .getByTestId("reports-export")
+      .getByRole("button", { name: t.exportShort, exact: true });
+    await exp.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: t.exportTrades, exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(exp).toBeFocused();
+    await page.getByRole("button", { name: t.reset, exact: true }).click();
+    await page.getByTestId("reports-section-backtests").click();
+    const download = page.waitForEvent("download");
+    await exp.click();
+    await page.getByRole("button", { name: t.exportBacktests, exact: true }).click();
+    const csv = readFileSync((await (await download).path())!, "utf8");
+    expect(csv).toContain('"EURUSD"');
+    expect(csv).toContain('"10"');
+    expect(csv).toContain('"0.9"');
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem("ayra_journal_v1")!);
+      raw.trades = [];
+      raw.notes = [];
+      localStorage.setItem("ayra_journal_v1", JSON.stringify(raw));
+    });
+    await page.reload();
+    for (const section of [
+      "overview",
+      "time",
+      "symbols",
+      "risk",
+      "strategies",
+      "comparison",
+      "backtests",
+      "process",
+    ]) {
+      await page.getByTestId("reports-section-" + section).click();
+      await expect(page.getByTestId("reports-empty")).toHaveCount(1);
+      await expect(page.getByTestId("reports-empty")).toContainText(t.empty);
+      await expect(
+        page.getByTestId("reports-export").getByRole("button", { name: t.exportShort, exact: true })
+      ).toBeDisabled();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true
+      );
+      if (process.env.AYRA_REPORTS_SCREENS)
+        await page.screenshot({
+          path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-${section}-empty.png`,
+        });
+    }
   });

@@ -9,6 +9,7 @@ import { Modal, Button } from "@/components/ui";
 import { ReportsDrillInsights } from "./ReportsDrillInsights";
 import { tone, type ReportWords } from "./ReportsElements";
 import styles from "./Reports.module.css";
+import { ReportSelect } from "./ReportsUI";
 export function ReportsDrilldown({
   drill,
   rows,
@@ -86,7 +87,7 @@ export function ReportsDrilldown({
           </label>
           <label className={styles.field}>
             {t.result}
-            <select
+            <ReportSelect
               aria-label={t.result}
               value={drillSort}
               onChange={(e) => setDrillSort(e.target.value as typeof drillSort)}
@@ -94,7 +95,7 @@ export function ReportsDrilldown({
               <option value="date">{t.date}</option>
               <option value="instrument">{t.instrument}</option>
               <option value="result">{t.result}</option>
-            </select>
+            </ReportSelect>
           </label>
         </div>
         <p className={styles.muted}>

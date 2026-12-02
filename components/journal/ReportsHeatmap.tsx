@@ -8,6 +8,7 @@ import { dayKeyInZone, weekdayOfKey } from "@/lib/day-key";
 import { reportGroupKey, reportSummary, reportInstant } from "@/lib/journal/reports";
 import type { ReportWords } from "./ReportsElements";
 import styles from "./Reports.module.css";
+import { ReportSelect } from "./ReportsUI";
 
 export function ReportsHeatmap({
   rows,
@@ -79,7 +80,7 @@ export function ReportsHeatmap({
         <h3>{t.heatmap}</h3>
         <label className={styles.field}>
           {t.result}
-          <select
+          <ReportSelect
             aria-label={t.heatmap}
             value={metric}
             onChange={(e) => setMetric(e.target.value as typeof metric)}
@@ -89,7 +90,7 @@ export function ReportsHeatmap({
                 {t[key]}
               </option>
             ))}
-          </select>
+          </ReportSelect>
         </label>
       </div>
       <div className={styles.scroll}>

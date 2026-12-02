@@ -52,11 +52,6 @@
   border-radius: 7px;
   color: rgb(var(--c-mu));
 }
-.tabs button[aria-pressed="true"],
-.tabs button[aria-selected="true"] {
-  background: rgb(var(--c-pri));
-  color: white;
-}
 .filters {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -68,17 +63,6 @@
   gap: 5px;
   font-size: 11px;
   color: rgb(var(--c-mu));
-}
-.field select,
-.field input {
-  width: 100%;
-  background: rgb(var(--c-s2));
-  color: rgb(var(--c-tx));
-  border: 1px solid rgb(var(--c-line));
-  border-radius: 7px;
-  padding: 8px 10px;
-  min-height: 40px;
-  font-size: 12px;
 }
 .accounts {
   display: flex;
@@ -271,17 +255,6 @@
   color: rgb(var(--c-mu));
   line-height: 1.65;
 }
-.root summary {
-  cursor: pointer;
-  font-size: 12px;
-  color: rgb(var(--c-vi));
-  border-radius: 5px;
-}
-.root button:focus-visible,
-.root summary:focus-visible {
-  outline: 2px solid rgb(var(--c-vi));
-  outline-offset: 2px;
-}
 @media (max-width: 1023px) {
   .filters {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -295,15 +268,6 @@
   .pairs,
   .facts {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .root select,
-  .root input {
-    font-size: 16px;
-  }
-  .root button,
-  .root select,
-  .root input {
-    min-height: 44px;
   }
   .metric strong {
     font-size: 19px;
@@ -327,11 +291,6 @@
 .filterBar .field {
   gap: 4px;
 }
-.filterBar select,
-.filterBar input {
-  min-height: 36px;
-  padding: 6px 9px;
-}
 .filterFooter {
   display: flex;
   align-items: start;
@@ -343,13 +302,6 @@
   flex: 1;
   min-width: 0;
 }
-.moreFilters > summary {
-  width: fit-content;
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  padding: 6px 0;
-}
 .moreFilters > .filters {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -359,44 +311,8 @@
   gap: 6px;
   flex-shrink: 0;
 }
-.actions button,
-.actions select {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 6px 10px;
-  font-size: 12px;
-  border: 1px solid rgb(var(--c-line));
-  border-radius: 7px;
-  background: rgb(var(--c-s2));
-  color: rgb(var(--c-tx));
-}
-.actions select {
-  width: 65px;
-}
-.actions button:disabled {
-  opacity: 0.45;
-}
-.actions .reset {
-  background: transparent;
-  color: rgb(var(--c-mu));
-}
 .accountPicker {
   position: relative;
-}
-.root .accountPicker > summary {
-  display: block;
-  min-height: 36px;
-  padding: 8px 22px 8px 9px;
-  border: 1px solid rgb(var(--c-line));
-  border-radius: 7px;
-  background: rgb(var(--c-s2));
-  color: rgb(var(--c-tx));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .accountMenu {
   position: absolute;
@@ -411,7 +327,6 @@
   border-radius: 9px;
   padding: 12px;
   background: rgb(var(--c-s1));
-  box-shadow: 0 8px 24px #0006;
 }
 .accountMenu .accounts {
   margin: 0;
@@ -434,30 +349,11 @@
   .filterBar > .filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .filterBar select,
-  .filterBar input,
-  .actions button,
-  .actions select,
-  .moreFilters > summary,
-  .root .accountPicker > summary {
-    min-height: 44px;
-  }
-  .filterBar select,
-  .filterBar input {
-    font-size: 16px;
-  }
-  .root .accountPicker > summary {
-    padding-top: 12px;
-  }
   .moreFilters > .filters {
     grid-template-columns: minmax(0, 1fr);
   }
   .filterFooter {
     flex-wrap: wrap;
-  }
-  .moreFilters[open] {
-    flex-basis: 100%;
-    order: 2;
   }
   .actions {
     margin-left: auto;
@@ -471,55 +367,6 @@
   .accountMenu input {
     min-height: 20px;
   }
-}
-
-/* One chevron for every Reports select and disclosure, including the account picker and modal. */
-.root {
-  --reports-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a09eb2' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
-}
-.root select,
-.root summary,
-.root .accountPicker > summary {
-  background-image: var(--reports-chevron);
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 16px 16px;
-  padding-right: 34px;
-}
-.root select {
-  appearance: none;
-  color-scheme: dark;
-  cursor: pointer;
-}
-.root summary {
-  list-style: none;
-}
-.root summary::-webkit-details-marker {
-  display: none;
-}
-.root select:hover:not(:disabled),
-.root .accountPicker > summary:hover {
-  border-color: rgb(var(--c-vi) / 0.65);
-}
-.root select:focus-visible,
-.root summary:focus-visible {
-  outline: 2px solid rgb(var(--c-vi));
-  outline-offset: 2px;
-}
-.root select:disabled,
-.root summary[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.root .accountPicker > summary {
-  padding-right: 34px;
-}
-.root .actions select {
-  padding-right: 30px;
-  width: 68px;
-}
-.root .moreFilters > summary {
-  padding-right: 30px;
 }
 .backtests {
   display: grid;
@@ -562,12 +409,6 @@
   border-top: 1px solid rgb(var(--c-line));
   padding-top: 10px;
 }
-.backtestNote summary {
-  width: fit-content;
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-}
 .backtestNote p {
   max-width: 85ch;
   margin-top: 8px;
@@ -580,29 +421,90 @@
     min-height: 44px;
     max-width: 100%;
   }
-  .backtestNote summary {
+}
+
+/* ReportsUI owns select/disclosure/action visual states; layout stays here. */
+.field input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid rgb(var(--c-line));
+  border-radius: 7px;
+  background: rgb(var(--c-s2));
+  font-size: 12px;
+  color: rgb(var(--c-tx));
+  box-shadow: none;
+}
+.field input:focus-visible {
+  outline: 1px solid rgb(var(--c-vi));
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.root details:not(.accountPicker):not(.moreFilters) > summary:focus-visible {
+  outline: 1px solid rgb(var(--c-vi));
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.moreFilters > summary {
+  width: max-content;
+}
+.actions > select {
+  width: 68px;
+}
+.accountMenu input {
+  width: 16px;
+  min-height: 20px;
+}
+@media (max-width: 767px) {
+  .field input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .accountMenu input {
+    min-height: 20px;
+  }
+}
+
+.moreFilters {
+  min-width: 120px;
+}
+.filterFooter {
+  flex-wrap: wrap;
+}
+
+.moreFilters {
+  position: relative;
+}
+.moreFilters > .filters {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 25;
+  width: min(600px, calc(100vw - 32px));
+  max-height: 65vh;
+  overflow: auto;
+  padding: 12px;
+  margin: 0;
+  border: 1px solid rgb(var(--c-line));
+  border-radius: 8px;
+  background: rgb(var(--c-s1));
+}
+.accounts input {
+  accent-color: rgb(var(--c-vi));
+}
+
+@media (max-width: 767px) {
+  .root button {
+    min-height: 44px;
+  }
+  .accountMenu label {
     min-height: 44px;
   }
 }
 
-/* Match the account picker typography and vertical alignment to native select controls. */
-.root .accountPicker > summary {
-  display: flex;
-  align-items: center;
-  padding: 6px 34px 6px 9px;
-  line-height: 20px;
+.metric summary {
+  list-style: none;
 }
-.accountPicker > summary > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.root .backtestLink:focus-visible {
-  outline: 2px solid rgb(var(--c-vi));
-  outline-offset: 2px;
-}
-@media (max-width: 767px) {
-  .root .accountPicker > summary {
-    font-size: 16px;
-  }
+.metric summary::-webkit-details-marker {
+  display: none;
 }

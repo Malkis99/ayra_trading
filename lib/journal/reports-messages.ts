@@ -11,6 +11,11 @@ export const reportsRu = {
   filters: "Фильтры отчётов",
   moreFilters: "Ещё фильтры",
   exportShort: "Экспорт",
+  exportBacktests: "Результаты бэктестов CSV",
+  emptyFiltered: "В выбранном периоде и фильтрах нет подходящих закрытых сделок.",
+  emptyRecords: "Пока нет подходящих закрытых сделок с корректной датой закрытия.",
+  emptyBacktests:
+    "Нет сохранённых ручных исследований для этой выборки. Ограничения отбора описаны ниже.",
   all: "Все",
   reset: "Сбросить фильтры",
   search: "Поиск по сделкам",
@@ -193,6 +198,11 @@ export const reportsEn: Record<keyof typeof reportsRu, string> = {
   filters: "Report filters",
   moreFilters: "More filters",
   exportShort: "Export",
+  exportBacktests: "Backtest results CSV",
+  emptyFiltered: "No closed trades match the selected period and filters.",
+  emptyRecords: "There are no eligible closed trades with a valid close date yet.",
+  emptyBacktests:
+    "No saved manual studies match this selection. Selection limitations are explained below.",
   all: "All",
   reset: "Reset filters",
   search: "Search trades",

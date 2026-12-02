@@ -10,7 +10,6 @@ import {
   GitCompare,
   FlaskConical,
   ListChecks,
-  Download,
   RotateCcw,
 } from "lucide-react";
 import type { Account, Trade } from "@/lib/journal/types";
@@ -52,6 +51,13 @@ import {
   tone,
 } from "./ReportsElements";
 import styles from "./Reports.module.css";
+import {
+  ReportSelect,
+  ReportDisclosure,
+  ReportExportAction,
+  ReportEmpty,
+  reportActionClass,
+} from "./ReportsUI";
 import { ReportsHeatmap } from "./ReportsHeatmap";
 import { ReportsDrilldown } from "./ReportsDrilldown";
 
@@ -291,7 +297,7 @@ function ReportsWorkspace({
   ) => (
     <label className={styles.field}>
       {title}
-      <select
+      <ReportSelect
         aria-label={title}
         value={String(filters[key])}
         onChange={(e) => update(key, e.target.value)}
@@ -302,7 +308,7 @@ function ReportsWorkspace({
             {o.label}
           </option>
         ))}
-      </select>
+      </ReportSelect>
     </label>
   );
   const metrics = [
@@ -456,6 +462,48 @@ function ReportsWorkspace({
     </div>
   );
   const backtests = reportBacktests(isDemoMode ? [] : notes, filters, now, zone);
+  const exportBacktests = () =>
+    download(
+      "ayra-backtest-reports.csv",
+      reportsCSV(
+        [t.instrument, t.setup, t.from, t.to, t.setups, t.wins, t.losses, t.be, t.averageR],
+        backtests.map((b) => [
+          b.result.instrument,
+          b.result.setup,
+          b.result.periodFrom,
+          b.result.periodTo,
+          b.result.setups,
+          b.result.wins,
+          b.result.losses,
+          b.result.breakeven,
+          b.averageR,
+        ])
+      )
+    );
+  const resetFilters = () => {
+    setFilters(defaultReportFilters());
+    setSelected([]);
+    setDrill(null);
+  };
+  const hasFilters = activeFilters.length > 0 || filters.period !== "all";
+  const exportChoices =
+    section === "backtests"
+      ? [{ label: t.exportBacktests, disabled: !backtests.length, onClick: exportBacktests }]
+      : [
+          { label: t.exportTrades, disabled: !rows.length, onClick: exportTrades },
+          ...(!["overview", "process"].includes(section)
+            ? [
+                {
+                  label: t.exportTable,
+                  disabled:
+                    !rows.length ||
+                    !shownGroups.length ||
+                    (section === "comparison" && shownGroups.length < 2),
+                  onClick: exportGroups,
+                },
+              ]
+            : []),
+        ];
   return (
     <div className={styles.root} data-testid="reports-advanced" aria-busy={!ready}>
       {(!ready ||
@@ -470,7 +518,7 @@ function ReportsWorkspace({
         <div className={styles.filters}>
           <label className={styles.field}>
             {t.period}
-            <select
+            <ReportSelect
               aria-label={t.period}
               value={filters.period}
               onChange={(e) => update("period", e.target.value as ReportPeriod)}
@@ -493,25 +541,25 @@ function ReportsWorkspace({
                   {t[key]}
                 </option>
               ))}
-            </select>
+            </ReportSelect>
           </label>
           <div className={styles.field}>
             <span>{t.account}</span>
-            <details className={styles.accountPicker} data-testid="reports-account-picker">
-              <summary
-                aria-label={`${t.account}: ${filters.accounts.length ? filters.accounts.map((id) => names[id] || id).join(", ") : t.all}`}
-              >
+            <ReportDisclosure
+              className={styles.accountPicker}
+              data-testid="reports-account-picker"
+              triggerLabel={`${t.account}: ${filters.accounts.length ? filters.accounts.map((id) => names[id] || id).join(", ") : t.all}`}
+              label={
                 <span>
                   {filters.accounts.length
                     ? filters.accounts.map((id) => names[id] || id).join(", ")
                     : t.all}
                 </span>
-              </summary>
+              }
+            >
               <div className={styles.accountMenu}>
                 <fieldset className={styles.accounts}>
-                  <legend className={styles.muted}>
-                    {t.account} · {t.all}: {filters.accounts.length === 0 ? "✓" : "—"}
-                  </legend>
+                  <legend className={styles.muted}>{t.account}</legend>
                   {accounts
                     .filter((a) => !a.deletedAt)
                     .map((a) => (
@@ -533,7 +581,7 @@ function ReportsWorkspace({
                     ))}
                 </fieldset>
               </div>
-            </details>
+            </ReportDisclosure>
           </div>
           {field(
             "instrument",
@@ -585,11 +633,16 @@ function ReportsWorkspace({
         </div>
 
         <div className={styles.filterFooter}>
-          <details className={styles.moreFilters} data-testid="reports-more-filters">
-            <summary>
-              {t.moreFilters}
-              {filters.source || filters.verification || filters.search ? " •" : ""}
-            </summary>
+          <ReportDisclosure
+            className={styles.moreFilters}
+            data-testid="reports-more-filters"
+            label={
+              <>
+                {t.moreFilters}
+                {filters.source || filters.verification || filters.search ? " •" : ""}
+              </>
+            }
+          >
             <div className={styles.filters}>
               <label className={styles.field}>
                 {t.search}
@@ -614,11 +667,11 @@ function ReportsWorkspace({
                 t.verification
               )}
             </div>
-          </details>
+          </ReportDisclosure>
           <div className={styles.actions}>
             <button
               type="button"
-              className={styles.reset}
+              className={reportActionClass}
               aria-label={t.reset}
               title={t.reset}
               onClick={() => {
@@ -629,7 +682,7 @@ function ReportsWorkspace({
             >
               <RotateCcw size={14} aria-hidden="true" />
             </button>
-            <select
+            <ReportSelect
               aria-label={t.unit}
               title={t.unit}
               value={unit}
@@ -638,17 +691,8 @@ function ReportsWorkspace({
               <option value="R">R</option>
               <option value="money">$</option>
               <option value="percent">%</option>
-            </select>
-            <button
-              type="button"
-              disabled={!rows.length}
-              aria-label={t.exportTrades}
-              title={t.exportTrades}
-              onClick={exportTrades}
-            >
-              <Download size={14} aria-hidden="true" />
-              {t.exportShort}
-            </button>
+            </ReportSelect>
+            <ReportExportAction label={t.exportShort} choices={exportChoices} />
           </div>
         </div>
       </section>
@@ -691,12 +735,28 @@ function ReportsWorkspace({
           );
         })}
       </nav>
-      {summary.finance.reason !== "none" && summary.finance.reason !== "no-trades" && (
-        <p className={styles.warning}>
-          {t.financeWarning} · {t.coverage}: {summary.finance.known}/{rows.length}
-        </p>
+      {rows.length > 0 &&
+        summary.finance.reason !== "none" &&
+        summary.finance.reason !== "no-trades" && (
+          <p className={styles.warning}>
+            {t.financeWarning} · {t.coverage}: {summary.finance.known}/{rows.length}
+          </p>
+        )}
+      {!rows.length && section !== "backtests" && (
+        <ReportEmpty
+          title={t.empty}
+          description={hasFilters ? t.emptyFiltered : t.emptyRecords}
+          resetLabel={t.reset}
+          onReset={
+            hasFilters
+              ? () => {
+                  resetFilters();
+                  setFilters({ ...defaultReportFilters(), period: "all" });
+                }
+              : undefined
+          }
+        />
       )}
-      {!rows.length && section !== "backtests" && <p className={styles.warning}>{t.empty}</p>}
       {section === "overview" && rows.length > 0 && (
         <>
           <div className={styles.metrics}>
@@ -822,7 +882,7 @@ function ReportsWorkspace({
             )}
             <label className={styles.field}>
               {t.top}
-              <select
+              <ReportSelect
                 aria-label={t.top}
                 value={top}
                 onChange={(e) => setTop(Number(e.target.value))}
@@ -830,7 +890,7 @@ function ReportsWorkspace({
                 <option value={5}>{t.top5}</option>
                 <option value={10}>{t.top10}</option>
                 <option value={0}>{t.all}</option>
-              </select>
+              </ReportSelect>
             </label>
             <div className={styles.pairs}>
               {bars(t.net, top ? chartGroups.slice(0, top) : chartGroups, "net")}
@@ -843,7 +903,7 @@ function ReportsWorkspace({
         <>
           <label className={styles.field}>
             {t.compareKind}
-            <select
+            <ReportSelect
               aria-label={t.compareKind}
               value={comparisonGroup}
               onChange={(e) => {
@@ -866,7 +926,7 @@ function ReportsWorkspace({
                   {key === "period" ? t.periods : key === "month" ? t.months : word(key)}
                 </option>
               ))}
-            </select>
+            </ReportSelect>
           </label>
           <fieldset className={styles.accounts}>
             <legend>
@@ -915,50 +975,19 @@ function ReportsWorkspace({
               <a className={styles.backtestLink} href="/academy?tab=backtests">
                 {t.academy}
               </a>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!backtests.length}
-                onClick={() =>
-                  download(
-                    "ayra-backtest-reports.csv",
-                    reportsCSV(
-                      [
-                        t.instrument,
-                        t.setup,
-                        t.from,
-                        t.to,
-                        t.setups,
-                        t.wins,
-                        t.losses,
-                        t.be,
-                        t.averageR,
-                      ],
-                      backtests.map((b) => [
-                        b.result.instrument,
-                        b.result.setup,
-                        b.result.periodFrom,
-                        b.result.periodTo,
-                        b.result.setups,
-                        b.result.wins,
-                        b.result.losses,
-                        b.result.breakeven,
-                        b.averageR,
-                      ])
-                    )
-                  )
-                }
-              >
-                {t.exportTable}
-              </Button>
             </div>
           </div>
-          <details className={styles.backtestNote} data-testid="reports-backtest-note">
-            <summary>{t.backtestMethod}</summary>
+          <ReportDisclosure
+            className={styles.backtestNote}
+            data-testid="reports-backtest-note"
+            label={t.backtestMethod}
+            variant="plain"
+            closeOnOutside={false}
+          >
             <p className={styles.muted}>{t.backtestLimit}</p>
-          </details>
+          </ReportDisclosure>
           {!backtests.length ? (
-            <p className={styles.empty}>{t.empty}</p>
+            <ReportEmpty title={t.empty} description={t.emptyBacktests} />
           ) : (
             <div className={styles.scroll}>
               <table className={styles.table}>
@@ -1034,13 +1063,13 @@ function ReportsWorkspace({
           <ProcessMatrix trades={rows} dict={dict} />
         </>
       )}
-      {section !== "overview" && section !== "backtests" && section !== "process" && (
-        <Button variant="secondary" size="sm" disabled={!shownGroups.length} onClick={exportGroups}>
-          {t.exportTable}
-        </Button>
-      )}
-      <details className={styles.panel} data-testid="reports-methodology">
-        <summary>{t.method}</summary>
+      <ReportDisclosure
+        className={styles.panel}
+        data-testid="reports-methodology"
+        label={t.method}
+        variant="plain"
+        closeOnOutside={false}
+      >
         <p className={styles.muted} role="status" data-testid="reports-freshness">
           {t.profileTimezone}: {timeZoneLabel(zone, lang, now)} · {range.from || t.all} — {range.to}{" "}
           · {t.matches}: {rows.length} · {t.coverage}: {summary.finance.known}/{rows.length} · R{" "}
@@ -1058,7 +1087,7 @@ function ReportsWorkspace({
         <p className={styles.muted}>{t.durationHelp}</p>
         <p className={styles.muted}>{t.factorHelp}</p>
         <p className={styles.muted}>{t.ddHelp}</p>
-      </details>
+      </ReportDisclosure>
       {drill && (
         <ReportsDrilldown
           key={drill.title + drill.ids.join(",")}
