@@ -24,6 +24,8 @@ export function NotificationCenter({ onClose, anchor, trigger: suppliedTrigger, 
   const { dict, lang } = useApp();
   const { user } = useAuth();
   const t = dict.notifications;
+  const own = dict.market.calendar.own;
+  const locale = lang === "ru" ? "ru-RU" : "en-US";
   const [unread, setUnread] = useState(false);
   const [type, setType] = useState("");
   const panelRef = useRef<HTMLDivElement>(null);
@@ -100,9 +102,10 @@ export function NotificationCenter({ onClose, anchor, trigger: suppliedTrigger, 
             const href = safeNotificationHref(item.href);
             return <li key={item.id} className={`space-y-1.5 px-4 py-3 [overflow-wrap:anywhere] ${item.read_at ? "text-mu" : "bg-pri/[0.06] text-tx"}`} data-testid="notification-item">
               <div className="flex items-start gap-2"><span aria-hidden="true" className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${item.read_at ? "bg-transparent" : "bg-vi"}`} /><h3 className="text-xs font-semibold">{known ? t.types[item.type_code as keyof typeof TYPES] : t.generic}</h3>{!item.read_at && <span className="sr-only">{t.unread}</span>}</div>
-              {item.payload.subject && <p className="text-xs">{item.payload.subject}</p>}
+              {item.payload.subject && <p className="text-xs">{(item.payload.code && (own.events as Record<string, string>)[item.payload.code]) || item.payload.subject}</p>}
+              {item.payload.starts_at && <p className="text-xs">{t.startsAt}: <time dateTime={item.payload.starts_at}>{new Date(item.payload.starts_at).toLocaleString(locale, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time></p>}
               {(item.payload.actual || item.payload.previous) && <p className="text-xs">{item.payload.actual && <span>{t.actual}: {item.payload.actual}</span>}{item.payload.previous && <span className="ml-2 text-mu">{t.previous}: {item.payload.previous}</span>}</p>}
-              <div className="flex flex-wrap gap-x-2 text-[10px] text-mu">{item.payload.source && <span>{item.payload.source}</span>}<time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString(lang === "ru" ? "ru-RU" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time></div>
+              <div className="flex flex-wrap gap-x-2 text-[10px] text-mu">{item.payload.source && <span>{(own.sources as Record<string, string>)[item.payload.source] ?? item.payload.source}</span>}<time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time></div>
               {market && <p className="text-[10px] text-mu">{t.disclaimer}</p>}
               <div className="flex items-center gap-3 text-[11px]">
                 {href && <Link href={href} onClick={isPage ? undefined : onClose} className="py-1 text-mu hover:text-vi">{t.open}</Link>}

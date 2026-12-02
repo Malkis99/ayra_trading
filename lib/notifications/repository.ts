@@ -39,6 +39,9 @@ export const notificationRepository = {
       for (const key of ["subject", "actual", "previous", "source"] as const) {
         if (typeof row.payload?.[key] === "string") payload[key] = row.payload[key];
       }
+      // NOTIF-02A: the event's calendar code (its name in the dictionaries) and its start, only when well formed
+      if (typeof row.payload?.code === "string" && /^[a-z0-9_]{2,40}$/.test(row.payload.code)) payload.code = row.payload.code;
+      if (typeof row.payload?.starts_at === "string" && Number.isFinite(Date.parse(row.payload.starts_at))) payload.starts_at = row.payload.starts_at;
       return { ...row, payload } as NotificationItem;
     });
   },

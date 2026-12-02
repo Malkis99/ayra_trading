@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Info } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { Tabs } from "@/components/ui";
@@ -17,6 +18,16 @@ import { useWatchlistPriorities } from "@/lib/market/use-watchlist-priorities";
 const MARKET_TABS = ["overview", "chart", "calendar", "news", "economy", "watchlist"] as const;
 type MarketTab = (typeof MARKET_TABS)[number];
 const isMarketTab = (v: string | null): v is MarketTab => !!v && (MARKET_TABS as readonly string[]).includes(v);
+
+/**
+ * A link to another section while the Market is open (a notification's «Open» → ?tab=calendar) changes only the address:
+ * the page stays mounted. Its own Suspense boundary keeps the rest of the page rendered on the server as before.
+ */
+function TabFromAddress({ onTab }: { onTab: (tab: MarketTab) => void }) {
+  const fromUrl = useSearchParams().get("tab");
+  useEffect(() => { if (isMarketTab(fromUrl)) onTab(fromUrl); }, [fromUrl, onTab]);
+  return null;
+}
 
 export default function MarketPage() {
   const { dict } = useApp();
@@ -72,6 +83,7 @@ export default function MarketPage() {
         <span>{t.disclaimer}</span>
       </p>
 
+      <Suspense fallback={null}><TabFromAddress onTab={setTabState} /></Suspense>
       <Tabs<MarketTab> items={MARKET_TABS.map((id) => ({ id, label: t.tabs[id] }))} value={tab} onChange={(next) => setTab(next)} label={t.tabsLabel} idPrefix="market" />
 
       <div role="tabpanel" id={`market-panel-${tab}`} aria-labelledby={`market-tab-${tab}`} className="space-y-4" data-testid={`market-panel-${tab}`}>
