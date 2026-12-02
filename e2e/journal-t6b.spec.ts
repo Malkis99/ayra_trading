@@ -89,15 +89,17 @@ test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
 
     // 4. Reports Tab & Process x Outcome Matrix
     await openJournalTab(page, "Отчёты");
+    await page.getByTestId("reports-section-process").click();
     await expect(page.locator("text=Матрица «Процесс × Результат»")).toBeVisible();
     await expect(page.locator("text=Правильно")).toBeVisible();
 
-    // Switch slice chip
-    await page.click("button:has-text('Сессия')");
-    await expect(page.locator("table")).toBeVisible();
+    // The same financial slice now lives in Date & Time → Sessions.
+    await page.getByTestId("reports-section-time").click();
+    await page.getByRole("button", {name: "Сессии", exact: true}).click();
+    await expect(page.getByTestId("reports-table")).toBeVisible();
     const londonR = sumR(recent.filter(trade => trade.session === "london"));
-    const london = page.getByRole("row").filter({ has: page.getByRole("cell", { name: /^Лондон(?:\s|$)/ }) });
-    await expect(london.locator("td").nth(4)).toHaveText(`${londonR > 0 ? "+" : ""}${londonR} R`);
+    const london = page.getByTestId("reports-table").getByRole("row").filter({ has: page.getByRole("cell", { name: /^Лондон(?:\s|$)/ }) });
+    await expect(london.locator('[data-report="totalR"]')).toHaveText(`${londonR > 0 ? "+" : ""}${londonR.toFixed(2)} R`);
 
     // 5. Exit Demo Mode
     await openJournalTab(page, "Дешборд");

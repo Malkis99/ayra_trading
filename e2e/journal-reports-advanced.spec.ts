@@ -1,0 +1,228 @@
+import { test, expect, type Page } from "@playwright/test";
+import { seedJournalV2 } from "./helpers/journal-v2";
+import { ru } from "../lib/i18n/dictionaries/ru";
+import { en } from "../lib/i18n/dictionaries/en";
+import { mkdirSync, readFileSync } from "node:fs";
+
+async function seed(page: Page, lang = "ru") {
+  await seedJournalV2(page, lang);
+  await page.clock.setFixedTime(new Date("2026-12-01T12:00:00Z"));
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("reports-seeded")) return;
+    sessionStorage.setItem("reports-seeded", "1");
+    const raw = JSON.parse(localStorage.getItem("ayra_journal_v1")!);
+    raw.trades.forEach((t: Record<string, unknown>, i: number) => {
+      t.riskPercent = [0.25, 1, undefined, 2.01][i];
+      t.session = ["london", "newyork", "other", "asia"][i];
+      if (i < 2) {
+        t.strategyId = "strategy";
+        t.strategyVersion = i + 1;
+      }
+      t.openedAt = new Date(Date.parse(t.closedAt as string) - 3600000).toISOString();
+    });
+    raw.notes = [
+      {
+        id: "backtest",
+        title: "Synthetic EURUSD study",
+        body: "Synthetic historical study, with manual observations rather than any live trading signal.",
+        templateKey: "backtest",
+        tags: [],
+        pinned: false,
+        createdAt: "2026-11-28T12:00:00Z",
+        updatedAt: "2026-11-28T12:00:00Z",
+        backtest: {
+          instrument: "EURUSD",
+          timeframe: "H1",
+          setup: "Synthetic setup",
+          periodFrom: "2026-11-10",
+          periodTo: "2026-11-27",
+          setups: 10,
+          wins: 6,
+          losses: 3,
+          breakeven: 1,
+          avgWinR: 2,
+          avgLossR: -1,
+        },
+      },
+    ];
+    localStorage.setItem("ayra_journal_v1", JSON.stringify(raw));
+  });
+}
+for (const lang of ["ru", "en"] as const)
+  for (const width of [360, 390, 768, 1024, 1440])
+    test(`Reports ${lang} ${width}: every section is functional, read-only and responsive`, async ({
+      page,
+    }) => {
+      const d = lang === "ru" ? ru : en,
+        t = d.journal.reports2,
+        errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await seed(page, lang);
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto("/journal?tab=reports");
+      await expect(page.getByTestId("reports-metric-net")).toContainText("+3.25 R");
+      await expect(page.getByRole("heading", { name: t.title, exact: true })).toHaveCount(0);
+      await expect(page.getByTestId("reports-freshness")).toBeHidden();
+      await expect(page.getByText(t.sample, { exact: true })).toBeHidden();
+      for (const name of [t.period, t.instrument, t.strategy, t.direction, t.session]) {
+        await expect(page.getByLabel(name, { exact: true })).toBeVisible();
+      }
+      await expect(page.getByTestId("reports-account-picker").locator("summary")).toBeVisible();
+      await expect(page.getByRole("button", { name: t.exportTrades, exact: true })).toHaveText(
+        t.exportShort
+      );
+      const before = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem("ayra_journal_v1")!)
+      );
+      for (const id of [
+        "overview",
+        "time",
+        "symbols",
+        "risk",
+        "strategies",
+        "comparison",
+        "backtests",
+        "process",
+      ]) {
+        await page.getByTestId("reports-section-" + id).click();
+        if (id === "time")
+          await expect(page.getByRole("heading", { name: t.heatmap })).toBeVisible();
+        if (id === "backtests")
+          await expect(
+            page.getByRole("cell", { name: "Synthetic setup", exact: true })
+          ).toBeVisible();
+        if (id === "process") await expect(page.getByTestId("process-matrix")).toBeVisible();
+        if (id === "comparison") {
+          await page.getByLabel(t.compareKind, { exact: true }).selectOption("direction");
+          await page.getByRole("checkbox", { name: t.long, exact: true }).check();
+          await page.getByRole("checkbox", { name: t.short, exact: true }).check();
+          await expect(page.getByTestId("reports-table")).toBeVisible();
+        }
+        if (["symbols", "risk", "strategies"].includes(id))
+          await expect(page.getByTestId("reports-table")).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true
+        );
+        if (
+          process.env.AYRA_REPORTS_SCREENS &&
+          ["overview", "time", "symbols", "risk", "comparison"].includes(id) &&
+          ((lang === "ru" && width === 390) ||
+            (lang === "en" && width === 1440) ||
+            (id === "overview" && (width === 390 || width === 1440)))
+        ) {
+          mkdirSync(process.env.AYRA_REPORTS_SCREENS, { recursive: true });
+          await page.screenshot({
+            path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-${id}.png`,
+            fullPage: true,
+          });
+          if (id === "overview") {
+            await page.screenshot({
+              path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-toolbar.png`,
+            });
+            await page
+              .getByRole("heading", { name: t.daily, exact: true })
+              .scrollIntoViewIfNeeded();
+            await page.screenshot({
+              path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-curves.png`,
+            });
+            await page.getByTestId("reports-advanced").scrollIntoViewIfNeeded();
+          }
+        }
+      }
+      expect(
+        await page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!))
+      ).toEqual(before);
+      expect(errors).toEqual([]);
+    });
+
+test("Reports: intersection, comparable units, recovery after reload, drill-down and raw CSV", async ({
+  page,
+  context,
+}) => {
+  await seed(page);
+  await page.goto("/journal?tab=reports");
+  const t = ru.journal.reports2;
+  await expect(page.getByTestId("reports-metric-net")).toContainText("+3.25 R");
+  await expect(page.getByTestId("reports-filters")).toBeVisible();
+  await page.getByLabel(t.unit, { exact: true }).selectOption("money");
+  await expect(page.getByTestId("reports-metric-net")).toContainText("—");
+  await page.getByTestId("reports-account-picker").locator("summary").click();
+  await page.getByRole("checkbox", { name: "Main USD · USD", exact: true }).check();
+  await page.getByTestId("reports-account-picker").locator("summary").click();
+  await page.getByTestId("reports-more-filters").locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel(t.search, { exact: true })).toBeVisible();
+  await expect(page.getByTestId("reports-metric-net")).toContainText("250");
+  await page.getByLabel(t.search, { exact: true }).fill("EURUSD");
+  await page.getByLabel(t.session, { exact: true }).selectOption("london");
+  await expect(page.getByTestId("reports-metric-net")).toContainText("200");
+  await page.getByTestId("reports-section-symbols").click();
+  await expect(page.getByTestId("reports-table")).toContainText("EURUSD");
+  await expect(page.getByLabel(t.search, { exact: true })).toHaveValue("EURUSD");
+  await page.getByLabel(t.source, { exact: true }).selectOption("import");
+  await expect(
+    page.getByTestId("reports-advanced").getByText(t.empty, { exact: true })
+  ).toBeVisible();
+  await page.getByLabel(t.source, { exact: true }).selectOption("manual");
+  const dl = page.waitForEvent("download");
+  await page.getByRole("button", { name: t.exportTrades, exact: true }).click();
+  const download = await dl,
+    csv = readFileSync((await download.path())!, "utf8");
+  expect(csv).toContain("EURUSD");
+  expect(csv).not.toContain("XAUUSD");
+  expect(csv).toContain('"200"');
+  await page.getByTestId("reports-section-overview").click();
+  await page.getByTestId("reports-metric-net").click();
+  const drill = page.getByTestId("reports-drilldown");
+  await expect(drill).toBeVisible();
+  await drill
+    .getByRole("row")
+    .filter({ has: page.getByRole("cell", { name: "EURUSD", exact: true }) })
+    .getByRole("button", { name: t.open, exact: true })
+    .click();
+  await expect(page.getByTestId("trade-quick-view")).toBeVisible();
+  await expect(drill).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("trade-quick-view")).toHaveCount(0);
+  await expect(page.getByLabel(t.search, { exact: true })).toHaveValue("EURUSD");
+  await expect(page.getByTestId("reports-metric-net")).toBeFocused();
+  await page.getByRole("button", { name: t.reset, exact: true }).click();
+  await context.setOffline(true);
+  await page.getByTestId("reports-section-risk").click();
+  await expect(page.getByTestId("reports-table")).toBeVisible();
+  await context.setOffline(false);
+  await page.reload();
+  await expect(page.getByTestId("reports-metric-net")).toContainText("+3.25 R");
+});
+
+test("Reports: time views, heatmap observations, strategy revisions and comparison", async ({
+  page,
+}) => {
+  await seed(page, "en");
+  await page.goto("/journal?tab=reports");
+  const t = en.journal.reports2;
+  await page.getByTestId("reports-section-time").click();
+  for (const title of [t.weekday, t.months, t.hours, t.duration, t.sessions]) {
+    await page.getByRole("button", { name: title, exact: true }).click();
+    await expect(page.getByTestId("reports-table")).toBeVisible();
+  }
+  await page.getByLabel(t.heatmap, { exact: true }).selectOption("count");
+  const cell = page.getByRole("button", { name: /Saturday 02:00 · 2$/ });
+  await expect(cell).toBeEnabled();
+  await cell.click();
+  await expect(page.getByTestId("reports-drilldown")).toContainText("EURUSD");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("reports-section-strategies").click();
+  await expect(page.getByTestId("reports-table")).toContainText("Version 1");
+  await expect(page.getByTestId("reports-table")).toContainText("Version 2");
+  await page.getByTestId("reports-section-comparison").click();
+  await page.getByLabel(t.compareKind, { exact: true }).selectOption("direction");
+  await page.getByRole("checkbox", { name: "Long", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Short", exact: true }).check();
+  await expect(page.getByTestId("reports-table")).toBeVisible();
+  const dl = page.waitForEvent("download");
+  await page.getByRole("button", { name: t.exportTable, exact: true }).click();
+  const csv = readFileSync((await (await dl).path())!, "utf8");
+  expect(csv).toContain("Long");
+  expect(csv).toContain("Short");
+});
