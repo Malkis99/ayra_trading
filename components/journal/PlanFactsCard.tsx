@@ -34,7 +34,7 @@ export function PlanFactsCard({data,dict,lang='en'}:{data:ReturnType<typeof plan
     </dl>
     <p className={styles.secondary}>{t.riskUnknown}</p>
     <details className={styles.sources}><summary>{t.provenance}</summary>
-     <dl>{facts.trades.sourceIds.length?facts.trades.sourceIds.map(id=><div key={id}><dt>{id}</dt><dd>{facts.trades.sourceVersions[id]??'—'}</dd></div>):<div><dt>—</dt><dd>—</dd></div>}</dl>
+     <dl>{facts.savedBeforeFirstTrade.sourceIds.length?facts.savedBeforeFirstTrade.sourceIds.map(id=><div key={id}><dt>{id}</dt><dd>{facts.savedBeforeFirstTrade.sourceVersions[id]??'—'}</dd></div>):<div><dt>—</dt><dd>—</dd></div>}</dl>
     </details>
    </li>)}</ul>}
   </details>
