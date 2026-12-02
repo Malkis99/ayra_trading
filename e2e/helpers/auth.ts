@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 
 /** Password every e2e account is registered with (test-only, fake server or auth mock). */
 export const TEST_PASSWORD = "test-password-123";
-const FAKE_SUPABASE = "http://127.0.0.1:54329";
+const FAKE_SUPABASE = `http://127.0.0.1:${process.env.FAKE_SUPABASE_PORT || "54329"}`;
 
 /** /login → «Регистрация»: e-mail, password, consent, submit. The code screen comes next. */
 export async function submitRegistration(page: Page, email: string, password = TEST_PASSWORD) {

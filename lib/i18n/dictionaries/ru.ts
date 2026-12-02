@@ -1,3 +1,4 @@
+import { reportsRu } from "@/lib/journal/reports-messages";
 import { financeRu } from "@/lib/journal/dashboard-finance-messages";
 import { dashboardRu } from "@/lib/journal/dashboard-messages";
 import { riskRu } from "@/lib/journal/risk/messages";
@@ -662,6 +663,7 @@ export const ru = {
     firstActionToast: "Впервые: {what}! +{coins} Coins, +{xp} XP",
   },
   journal: {
+    reports2: reportsRu,
     polish: {
   "ruleStates": { "yes": "Да", "no": "Нет", "na": "Н/П" },
   "weight": "вес",
