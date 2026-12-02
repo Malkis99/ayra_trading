@@ -10,7 +10,7 @@ import { validEditorNumber } from "@/lib/journal/editor-number";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { calculatePnlPercent, parseNumberInput } from "@/lib/journal/calc";
 import { exportProfileDataJSON, calculateJournalStats } from "@/lib/stats";
-import { AddTradeModal } from "@/components/AddTradeModal";
+import { useLazyModal } from "@/components/lazy-modals";
 import { DashboardTab } from "@/components/journal/DashboardTab";
 import { StrategiesTab } from "@/components/journal/StrategiesTab";
 import { NoTradeTab } from "@/components/journal/NoTradeTab";
@@ -145,6 +145,9 @@ export default function JournalPage() {
   const [selectedTrade, setSelectedTrade] = useState<Trade | null>(null);
   const [editingTrade, setEditingTrade] = useState<Trade | null>(null);
   const [addTradeInitialDate, setAddTradeInitialDate] = useState<string | undefined>(undefined);
+  // the trade editor's code (and the Temporal polyfill it brings) is not part of the Journal's first load: the same chunk
+  // the Shell warms up when the page is idle, fetched at once if the editor is opened before that (components/lazy-modals)
+  const AddTradeModal = useLazyModal("AddTradeModal", Boolean(editingTrade || addTradeInitialDate));
 
   // Account Form & Prop Rules Modal state
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
@@ -888,7 +891,7 @@ export default function JournalPage() {
       />
 
       {/* EDIT / ADD TRADE MODAL */}
-      {(editingTrade || addTradeInitialDate) && (
+      {(editingTrade || addTradeInitialDate) && AddTradeModal && (
         <AddTradeModal
           isOpen={true}
           initialTrade={editingTrade || undefined}
