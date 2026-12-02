@@ -27,6 +27,7 @@ import { OwnerDiagnosticsBlock } from "@/components/OwnerDiagnosticsBlock";
 import { UserCheck } from "lucide-react";
 import { UniverseLoader } from "@/components/universe/UniverseBackdrop";
 import { useLazyModal as useModal, useModalWarmUp, useOpenedOnce } from "@/components/lazy-modals";
+import { MARKET_WARM_UP_DELAY_MS } from "@/components/lazy-load";
 
 
 function ShellSkeleton() {
@@ -79,7 +80,8 @@ function ShellContent({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { isLoaded, syncCloudNickname } = useGame();
   const { dict, isAddModalOpen, isSearchOpen, isAddTradeModalOpen, setAddTradeModalOpen, isNoteModalOpen, setNoteModalOpen, noteModalLinks } = useApp();
-  useModalWarmUp();
+  // on the Market the modals wait with its sections until the page has settled (components/lazy-load.ts)
+  useModalWarmUp(pathname?.startsWith("/market") ? MARKET_WARM_UP_DELAY_MS : 0);
   const AddModal = useModal("AddModal", useOpenedOnce(isAddModalOpen));
   const AddTradeModal = useModal("AddTradeModal", useOpenedOnce(isAddTradeModalOpen));
   const NoteModal = useModal("NoteModal", useOpenedOnce(isNoteModalOpen));
