@@ -5,6 +5,7 @@ import {
   reportRange,
   reportSummary,
   reportGroups,
+  reportRankings,
   reportGroupKey,
   riskBucket,
   reportsCSV,
@@ -252,5 +253,70 @@ describe("Reports selection, timezone and exports", () => {
         "UTC"
       )[0].averageR
     ).toBeNull();
+  });
+});
+
+describe("Reports rankings use every reliable observation", () => {
+  it.each([1, 4, 12, 20])("ranks complete groups with %i trades without a minimum", (count) => {
+    const rows = Array.from({ length: count }, (_, i) => trade(String(i), 100));
+    const groups = reportGroups(rows, [a], "instrument", "money", "UTC");
+    const ranks = reportRankings(groups, "money");
+    for (const row of Object.values(ranks)) expect(row?.trades.length).toBe(count);
+    expect(ranks.best?.summary.finance.result).toBe(count * 100);
+    expect(ranks.bestWR?.summary.outcomes.winRate).toBe(1);
+  });
+  it.each([1, 4, 12, 20])(
+    "keeps count but never ranks incomplete metrics at %i trades",
+    (count) => {
+      const rows = Array.from({ length: count }, (_, i) =>
+        trade(String(i), 100, {
+          instrument: "AAA",
+          ...(i === count - 1
+            ? { pnlMoney: undefined, rMultiple: undefined, result: undefined }
+            : {}),
+        })
+      );
+      rows.push(trade("known", 50, { instrument: "BBB" }));
+      for (const unit of ["money", "R"] as const) {
+        const ranks = reportRankings(reportGroups(rows, [a], "instrument", unit, "UTC"), unit);
+        expect(ranks.best?.key).toBe("BBB");
+        expect(ranks.worst?.key).toBe("BBB");
+        expect(ranks.bestWR?.key).toBe("BBB");
+        expect(ranks.active?.key).toBe("AAA");
+        expect(ranks.active?.trades.length).toBe(count);
+        expect(ranks.active?.summary.finance.known).toBe(count - 1);
+      }
+    }
+  );
+  it.each([1, 4, 12, 20])(
+    "does not compare currencies at %i trades; count and win rate remain valid",
+    (count) => {
+      const rows = Array.from({ length: count }, (_, i) => trade(String(i), 100));
+      rows.push(trade("eur", 200, { accountId: "b" }));
+      const accounts: Account[] = [a, { ...a, id: "b", currency: "EUR" }];
+      const ranks = reportRankings(
+        reportGroups(rows, accounts, "account", "money", "UTC"),
+        "money"
+      );
+      expect(ranks.best).toBeUndefined();
+      expect(ranks.worst).toBeUndefined();
+      expect(ranks.active?.trades.length).toBe(count);
+      expect(ranks.bestWR?.summary.outcomes.winRate).toBe(1);
+      const r = reportRankings(reportGroups(rows, accounts, "account", "R", "UTC"), "R");
+      expect(r.best?.summary.finance.result).toBe(Math.max(count, 2));
+      expect(r.worst?.summary.finance.result).toBe(Math.min(count, 2));
+    }
+  );
+  it("keeps mathematically defined zero win rate and zero result", () => {
+    const ranks = reportRankings(
+      reportGroups([trade("a", 0)], [a], "instrument", "money", "UTC"),
+      "money"
+    );
+    expect(ranks.best?.summary.finance.result).toBe(0);
+    expect(ranks.bestWR?.summary.outcomes.winRate).toBe(0);
+  });
+  it("returns no rankings for genuinely empty prefilled groups", () => {
+    const ranks = reportRankings(reportGroups([], [a], "weekday", "R", "UTC"), "R");
+    expect(Object.values(ranks).every((row) => row === undefined)).toBe(true);
   });
 });

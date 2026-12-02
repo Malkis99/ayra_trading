@@ -226,3 +226,91 @@ test("Reports: time views, heatmap observations, strategy revisions and comparis
   expect(csv).toContain("Long");
   expect(csv).toContain("Short");
 });
+
+for (const count of [1, 4, 12, 20])
+  test(`Reports rankings: ${count} trades, coverage, currencies and empty state`, async ({
+    page,
+  }) => {
+    await seed(page);
+    await page.goto("/journal?tab=reports");
+    const t = ru.journal.reports2;
+    const install = async (kind: "complete" | "partial" | "unknown" | "mixed" | "empty") => {
+      await page.evaluate(
+        ({ count, kind }) => {
+          const raw = JSON.parse(localStorage.getItem("ayra_journal_v1")!);
+          const base = raw.trades[0];
+          raw.trades =
+            kind === "empty"
+              ? []
+              : Array.from({ length: count }, (_, i) => ({
+                  ...base,
+                  id: `ranking-${i}`,
+                  instrument: "AAA",
+                  accountId: "usd",
+                  pnlMoney: 100,
+                  rMultiple: 1,
+                  result: "win",
+                }));
+          if (kind === "partial") {
+            delete raw.trades[count - 1].pnlMoney;
+            delete raw.trades[count - 1].rMultiple;
+          }
+          if (kind === "unknown") {
+            delete raw.trades[count - 1].result;
+          }
+          if (kind === "mixed")
+            raw.trades.push({
+              ...base,
+              id: "ranking-eur",
+              instrument: "BBB",
+              accountId: "eur",
+              pnlMoney: 200,
+              rMultiple: 2,
+              result: "win",
+            });
+          localStorage.setItem("ayra_journal_v1", JSON.stringify(raw));
+        },
+        { count, kind }
+      );
+      await page.reload();
+      await page.getByTestId("reports-section-symbols").click();
+      await page.getByLabel(t.unit, { exact: true }).selectOption("money");
+    };
+    const rank = (id: string) => page.getByTestId(`reports-ranking-${id}`);
+    await install("complete");
+    for (const id of ["best", "worst", "active", "winRate"]) {
+      await expect(rank(id)).toBeEnabled();
+      await expect(rank(id)).toContainText("AAA");
+      await expect(rank(id)).toContainText(
+        `${count} ${count === 1 ? t.tradeOne : count === 4 ? t.tradeFew : t.tradeMany}`
+      );
+    }
+    await expect(rank("best")).toContainText(`${t.coverage}: ${count}/${count}`);
+    await expect(rank("winRate")).toContainText(
+      new Intl.NumberFormat("ru", { style: "percent", maximumFractionDigits: 1 }).format(1)
+    );
+    await install("partial");
+    await expect(rank("best")).toBeDisabled();
+    await expect(rank("worst")).toBeDisabled();
+    await expect(rank("best")).toContainText(t.unknown);
+    await expect(rank("active")).toBeEnabled();
+    await expect(rank("winRate")).toBeEnabled();
+    await install("unknown");
+    await expect(rank("best")).toBeEnabled();
+    await expect(rank("winRate")).toBeDisabled();
+    await expect(rank("winRate")).toContainText(t.unknown);
+    await install("mixed");
+    await expect(rank("best")).toBeDisabled();
+    await expect(rank("worst")).toBeDisabled();
+    await expect(rank("active")).toBeEnabled();
+    await expect(rank("winRate")).toContainText("AAA");
+    await page.getByLabel(t.unit, { exact: true }).selectOption("R");
+    await expect(rank("best")).toBeEnabled();
+    await expect(rank("worst")).toBeEnabled();
+    await expect(rank("best")).toContainText(count === 1 ? "BBB" : "AAA");
+    await install("empty");
+    await expect(page.getByTestId("reports-rankings")).toHaveCount(0);
+    await expect(
+      page.getByTestId("reports-advanced").getByText(t.empty, { exact: true })
+    ).toBeVisible();
+  });

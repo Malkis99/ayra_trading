@@ -54,6 +54,9 @@ export const reportsRu = {
     "Открытые, удалённые, будущие сделки и закрытые без корректной даты закрытия исключены.",
   net: "Чистый результат",
   trades: "Сделки",
+  tradeOne: "сделка",
+  tradeFew: "сделки",
+  tradeMany: "сделок",
   wins: "Прибыльные",
   losses: "Убыточные",
   be: "Безубыточные",
@@ -93,7 +96,7 @@ export const reportsRu = {
   rHelp: "Среднее и сумма только конечных сохранённых R; указано число известных из всех сделок.",
   ddHelp:
     "Падение от предшествующего пика накопленного закрытого денежный результат. Только полные сопоставимые значения и однозначная последовательность закрытий; это не просадка полной стоимости счёта.",
-  sample: "Малая выборка: менее 20 сделок. Ранжирование не означает устойчивого преимущества.",
+  sample: "Рейтинги описывают сохранённые наблюдения и не доказывают устойчивого преимущества.",
   daily: "Дневной результат",
   curve: "Накопленный закрытый результат",
   distribution: "Распределение результатов",
@@ -172,7 +175,7 @@ export const reportsRu = {
   activeGroup: "Самая активная группа",
   bestWin: "Наибольший винрейт",
   rankingHelp:
-    "Ранжирование только групп с не менее 20 сделками, полным покрытием выбранной метрики и сопоставимыми единицами.",
+    "Рейтинги используют все наблюдения с полным покрытием выбранной метрики и сопоставимыми единицами.",
 };
 export const reportsEn: Record<keyof typeof reportsRu, string> = {
   title: "Trading reports",
@@ -230,6 +233,9 @@ export const reportsEn: Record<keyof typeof reportsRu, string> = {
     "Open, deleted, future and closed trades without a valid close timestamp are excluded.",
   net: "Net result",
   trades: "Trades",
+  tradeOne: "trade",
+  tradeFew: "trades",
+  tradeMany: "trades",
   wins: "Wins",
   losses: "Losses",
   be: "Breakeven",
@@ -269,7 +275,7 @@ export const reportsEn: Record<keyof typeof reportsRu, string> = {
   rHelp: "Average and sum of finite saved R only; known/total coverage is shown.",
   ddHelp:
     "Decline from a prior peak of cumulative closed P&L. Requires complete comparable values and an unambiguous closing sequence. This is not account equity drawdown.",
-  sample: "Small sample: fewer than 20 trades. Ranking does not imply a persistent edge.",
+  sample: "Rankings describe saved observations and do not prove a persistent edge.",
   daily: "Daily result",
   curve: "Cumulative closed result",
   distribution: "Outcome distribution",
@@ -348,5 +354,5 @@ export const reportsEn: Record<keyof typeof reportsRu, string> = {
   activeGroup: "Most active group",
   bestWin: "Highest win rate",
   rankingHelp:
-    "Rankings require at least 20 trades, complete coverage of the selected metric and comparable units.",
+    "Rankings use all observations with complete coverage of the selected metric and comparable units.",
 };

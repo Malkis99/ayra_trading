@@ -19,7 +19,6 @@ import { useJournal } from "@/lib/journal/context";
 import { useGame } from "@/lib/game-context";
 import { AppStorage } from "@/lib/storage";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
-import { GAME_CONFIG } from "@/lib/game-config";
 import { reportInstrument as normalizeInstrument } from "@/lib/journal/reports";
 import {
   defaultReportFilters,
@@ -29,6 +28,7 @@ import {
   reportGroupKey,
   reportGroups,
   reportRange,
+  reportRankings,
   reportSummary,
   reportTimezone,
   reportTrades,
@@ -413,54 +413,46 @@ function ReportsWorkspace({
       (b.summary.finance.result ?? -Infinity) - (a.summary.finance.result ?? -Infinity) ||
       b.trades.length - a.trades.length
   );
-  const ranked = groups.filter(
-    (r) => r.trades.length >= GAME_CONFIG.JOURNAL_MIN_SAMPLE_SIZE && r.summary.complete
-  );
-  const comparable =
-    new Set(ranked.map((r) => r.summary.finance.basis.currency)).size <= 1 || unit === "R";
-  const best = comparable
-    ? [...ranked].sort((a, b) => b.summary.finance.result! - a.summary.finance.result!)[0]
-    : undefined;
-  const worst = comparable
-    ? [...ranked].sort((a, b) => a.summary.finance.result! - b.summary.finance.result!)[0]
-    : undefined;
-  const active = groups
-    .filter((r) => r.trades.length >= GAME_CONFIG.JOURNAL_MIN_SAMPLE_SIZE)
-    .sort((a, b) => b.trades.length - a.trades.length)[0];
-  const bestWR = groups
-    .filter(
-      (r) =>
-        r.trades.length >= GAME_CONFIG.JOURNAL_MIN_SAMPLE_SIZE &&
-        r.summary.outcomes.winRate !== null
-    )
-    .sort((a, b) => b.summary.outcomes.winRate! - a.summary.outcomes.winRate!)[0];
-  const rankedMetrics = !(best || worst || active || bestWR) ? null : (
-    <>
-      <div className={styles.metrics}>
-        {[
-          [t.bestGroup, best],
-          [t.worstGroup, worst],
-          [t.activeGroup, active],
-          [t.bestWin, bestWR],
-        ].map(([title, row]) => {
-          const r = row as ReportRow | undefined;
-          return (
-            <button
-              className={styles.metric}
-              key={title as string}
-              onClick={() => r && openGroup(r)}
-              disabled={!r}
-            >
-              <span>{title as string}</span>
-              <strong>{r ? label(r) : "—"}</strong>
-              <small>
-                {r ? `${r.trades.length} · ${reportCellText(r, "net", lang, t)}` : t.unknown}
-              </small>
-            </button>
-          );
-        })}
-      </div>
-    </>
+  const { best, worst, active, bestWR } = reportRankings(groups, unit);
+  const tradeCount = (count: number) => {
+    const plural = new Intl.PluralRules(lang).select(count);
+    return `${count} ${plural === "one" ? t.tradeOne : plural === "few" ? t.tradeFew : t.tradeMany}`;
+  };
+  const rankedMetrics = (
+    <div className={styles.metrics} data-testid="reports-rankings">
+      {(
+        [
+          ["best", t.bestGroup, best],
+          ["worst", t.worstGroup, worst],
+          ["active", t.activeGroup, active],
+          ["winRate", t.bestWin, bestWR],
+        ] as const
+      ).map(([id, title, row]) => (
+        <button
+          className={styles.metric}
+          key={id}
+          data-testid={`reports-ranking-${id}`}
+          onClick={() => row && openGroup(row)}
+          disabled={!row}
+        >
+          <span>{title}</span>
+          <strong>{row ? label(row) : "—"}</strong>
+          <small>{row ? tradeCount(row.trades.length) : t.unknown}</small>
+          {row && id !== "active" && (
+            <small>
+              {id === "winRate"
+                ? percent(row.summary.outcomes.winRate)
+                : reportCellText(row, "net", lang, t)}{" "}
+              · {t.coverage}:{" "}
+              {id === "winRate"
+                ? row.summary.outcomes.total - row.summary.outcomes.unknown
+                : row.summary.finance.known}
+              /{row.trades.length}
+            </small>
+          )}
+        </button>
+      ))}
+    </div>
   );
   const backtests = reportBacktests(isDemoMode ? [] : notes, filters, now, zone);
   return (

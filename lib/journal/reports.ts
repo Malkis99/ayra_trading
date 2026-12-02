@@ -332,6 +332,24 @@ export function reportGroups(
     }));
 }
 export type ReportRow = ReturnType<typeof reportGroups>[number];
+/** Rank every observed group; coverage and compatible units, never sample size, determine eligibility. */
+export function reportRankings(groups: ReportRow[], unit: DashboardUnit) {
+  const observed = groups.filter((row) => row.trades.length > 0);
+  const complete = observed.filter(
+    (row) => row.summary.complete && finite(row.summary.finance.result)
+  );
+  const comparable =
+    unit === "R" || new Set(complete.map((row) => row.summary.finance.basis.currency)).size <= 1;
+  const financial = comparable ? complete : [];
+  return {
+    best: [...financial].sort((a, b) => b.summary.finance.result! - a.summary.finance.result!)[0],
+    worst: [...financial].sort((a, b) => a.summary.finance.result! - b.summary.finance.result!)[0],
+    active: [...observed].sort((a, b) => b.trades.length - a.trades.length)[0],
+    bestWR: observed
+      .filter((row) => finite(row.summary.outcomes.winRate))
+      .sort((a, b) => b.summary.outcomes.winRate! - a.summary.outcomes.winRate!)[0],
+  };
+}
 /** RFC4180, lossless raw numbers, empty unknowns; formula-like text is escaped for spreadsheet consumers. */
 export function reportsCSV(
   headers: string[],
