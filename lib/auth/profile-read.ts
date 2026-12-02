@@ -7,8 +7,9 @@
  * way, or that was answered successfully less than PROFILE_SHARE_MS ago.
  *
  * Never shared: another account, a sign-out or a new sign-in (another generation); a failed read once it has ended; a
- * read without a generation (an explicit refresh, the read after a save), which also drops what was kept so no older
- * answer is handed out after it. Nothing outlives the provider that holds it.
+ * read without a generation — a refreshed token, an updated user, another tab's sign-in, an explicit refresh or the read
+ * after a save (lib/auth/auth-context.tsx gives a generation only for the three restoring events) —, which also drops
+ * what was kept so no older answer is handed out after it. Nothing outlives the provider that holds it.
  */
 
 export type ProfileAnswer = {

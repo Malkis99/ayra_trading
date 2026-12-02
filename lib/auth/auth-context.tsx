@@ -307,11 +307,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // generation: the session this sign-in was seen in (observeSession). The profile read is awaited; if the session ended
     // meanwhile (a sign-out, another account, a new sign-in), its answer must not bring the account back: a late
     // "authenticated" after the sign-out left the app signed in with no user (no redirect to /login, the old profile shown).
-    const updateToAuthenticated = async (u: AuthUser, generation?: number) => {
+    // restoring: the page load re-announcing the stored session (getSession, INITIAL_SESSION, SIGNED_IN); only these share
+    // one profile read (lib/auth/profile-read.ts). A refreshed token or updated user reads the profile again, as before.
+    const updateToAuthenticated = async (u: AuthUser, generation?: number, restoring = false) => {
       const current = () => generation === undefined || authGenerationRef.current.isCurrent(generation);
       if (!isMounted || !current()) return;
       setUser(u);
-      const loadedProfile = await loadProfile(u.id, current, generation);
+      const loadedProfile = await loadProfile(u.id, current, restoring ? generation : undefined);
 
       if (!isMounted || !current()) return;
 
@@ -360,7 +362,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const u = toAuthUser(session.user);
             // every reading is joined to what is known (an older one never takes a mark back: mergeSessionEconomy)
             setSessionEconomy((prev) => mergeSessionEconomy(prev, sessionEconomyOf(session, "cached")));
-            updateToAuthenticated(u, generation);
+            updateToAuthenticated(u, generation, true);
             // The stored session may hold old user data (a password set on another device, the owner role just given) and,
             // when its token is old, an old economy mark (the mark lives only in tokens, Q4.5-2). A token older than
             // SESSION_MARK_MAX_AGE_S is refreshed: the auth server issues one now (its hook reads the state). A younger one
@@ -418,7 +420,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const u = toAuthUser(session.user);
             const fresh = event === "TOKEN_REFRESHED" || event === "SIGNED_IN" || event === "USER_UPDATED";
             setSessionEconomy((prev) => mergeSessionEconomy(prev, sessionEconomyOf(session, fresh ? "verified" : "cached")));
-            updateToAuthenticated(u, generation);
+            updateToAuthenticated(u, generation, event === "INITIAL_SESSION" || event === "SIGNED_IN");
           } else {
             setSessionEconomy(null);
             updateToGuest();
@@ -462,7 +464,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 const u = toAuthUser(session.user);
                 setSessionEconomy((prev) => mergeSessionEconomy(prev, sessionEconomyOf(session, "cached")));
                 setUser(u);
-                loadProfile(session.user.id, () => authGenerationRef.current.isCurrent(generation), generation);
+                loadProfile(session.user.id, () => authGenerationRef.current.isCurrent(generation));
                 setAuthState("authenticated");
               }
             });
