@@ -7,6 +7,7 @@ import { isE2EMockEnabled, getSupabaseEnv } from "@/lib/supabase/config";
 import { mapSupabaseError, type SanitizedErrorInfo } from "./error-sanitizer";
 import { authTabChannel } from "./tab-channel";
 import { AuthGeneration } from "./auth-generation";
+import { SharedProfileRead, type ProfileAnswer } from "./profile-read";
 import { spaceTabChannel } from "./space-channel";
 import { AppStorage, GUEST_SPACE_ID } from "@/lib/storage";
 import { SESSION_MARK_MAX_AGE_S, joinVerifiedReading, mergeSessionEconomy, sessionEconomyOf, tokenClaims, type SessionEconomy } from "@/lib/economy-mode";
@@ -242,10 +243,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   }, []);
 
+  // the sign-in's first moments share one profile read (lib/auth/profile-read.ts)
+  const profileReadRef = useRef(new SharedProfileRead());
   const loadProfile = useCallback(
     // stillCurrent: whether the sign-in this read was started for is still the current one (a late answer after a
-    // sign-out or another sign-in changes nothing)
-    async (userId: string, stillCurrent: () => boolean = () => true) => {
+    // sign-out or another sign-in changes nothing). generation: the sign-in it belongs to; reads of the same account in the
+    // same generation share one request (none given: an explicit refresh or the read after a save, always a new request).
+    async (userId: string, stillCurrent: () => boolean = () => true, generation?: number) => {
       if (mockMode) {
         const { profile: mProfile } = getMockState();
         setProfile(mProfile);
@@ -266,7 +270,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfileStatus((s) => (s === "loaded" ? s : "loading"));
       try {
         // No row is a normal state (new account, nickname not chosen yet), not an error.
-        const { data, error, status } = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
+        const { data, error, status } = await profileReadRef.current.read(userId, generation, async (): Promise<ProfileAnswer> => {
+          const answer = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
+          return { data: answer.data, error: answer.error, status: answer.status ?? null };
+        });
         if (!stillCurrent()) return null;
         if (error) return fail({ status: status ?? null, code: error.code ?? null, message: error.message ?? "" });
         setProfileError(null);
@@ -300,11 +307,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // generation: the session this sign-in was seen in (observeSession). The profile read is awaited; if the session ended
     // meanwhile (a sign-out, another account, a new sign-in), its answer must not bring the account back: a late
     // "authenticated" after the sign-out left the app signed in with no user (no redirect to /login, the old profile shown).
-    const updateToAuthenticated = async (u: AuthUser, generation?: number) => {
+    // restoring: the page load re-announcing the stored session (getSession, INITIAL_SESSION, SIGNED_IN); only these share
+    // one profile read (lib/auth/profile-read.ts). A refreshed token or updated user reads the profile again, as before.
+    const updateToAuthenticated = async (u: AuthUser, generation?: number, restoring = false) => {
       const current = () => generation === undefined || authGenerationRef.current.isCurrent(generation);
       if (!isMounted || !current()) return;
       setUser(u);
-      const loadedProfile = await loadProfile(u.id, current);
+      const loadedProfile = await loadProfile(u.id, current, restoring ? generation : undefined);
 
       if (!isMounted || !current()) return;
 
@@ -353,7 +362,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const u = toAuthUser(session.user);
             // every reading is joined to what is known (an older one never takes a mark back: mergeSessionEconomy)
             setSessionEconomy((prev) => mergeSessionEconomy(prev, sessionEconomyOf(session, "cached")));
-            updateToAuthenticated(u, generation);
+            updateToAuthenticated(u, generation, true);
             // The stored session may hold old user data (a password set on another device, the owner role just given) and,
             // when its token is old, an old economy mark (the mark lives only in tokens, Q4.5-2). A token older than
             // SESSION_MARK_MAX_AGE_S is refreshed: the auth server issues one now (its hook reads the state). A younger one
@@ -411,7 +420,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const u = toAuthUser(session.user);
             const fresh = event === "TOKEN_REFRESHED" || event === "SIGNED_IN" || event === "USER_UPDATED";
             setSessionEconomy((prev) => mergeSessionEconomy(prev, sessionEconomyOf(session, fresh ? "verified" : "cached")));
-            updateToAuthenticated(u, generation);
+            updateToAuthenticated(u, generation, event === "INITIAL_SESSION" || event === "SIGNED_IN");
           } else {
             setSessionEconomy(null);
             updateToGuest();
