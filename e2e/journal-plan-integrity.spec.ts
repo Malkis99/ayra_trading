@@ -7,6 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 const date='2026-12-01';
 const records=(page:Page)=>page.evaluate(()=>JSON.parse(localStorage.getItem('ayra_journal_v1')!));
+// XP, Coins and achievements as saved; GameProvider writes the loaded state back once it has loaded (lib/game-context.tsx
+// reloadGameState) — the seed has none of them, so they exist only from then on.
+const wealthOf=(page:Page)=>page.evaluate(()=>{const g=JSON.parse(localStorage.getItem('ayra_demo_v1')!);return [g.xp,g.coins,g.achievements]});
 const save=(page:Page)=>expect(page.getByTestId('plan-save-status')).toHaveText(ru.journal.planWorkspace.saved);
 async function seed(page:Page,lang='ru'){
  await page.clock.setFixedTime(new Date(date+'T12:00:00Z'));await seedJournalV2(page,lang);
@@ -35,12 +38,14 @@ test('failed local storage write recovers the durable draft after reload',async(
  await page.reload();await page.getByRole('button',{name:ru.journal.planWorkspace.recover+' · '+date,exact:true}).click();await save(page);await page.reload();await expect(page.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder)).toHaveValue('Durable recovery');
 });
 test('Plan backup adds only new dates, retains conflicts/tombstones and never awards',async({page})=>{
- await seed(page);await page.goto('/journal?tab=plan');const before=migrateJournalData(await records(page)),wealth=await page.evaluate(()=>{const g=JSON.parse(localStorage.getItem('ayra_demo_v1')!);return [g.xp,g.coins,g.achievements]});
+ await seed(page);await page.goto('/journal?tab=plan');const before=migrateJournalData(await records(page));
+ // the starting XP/Coins are read once the game state has loaded, not before (it used to read the seed: undefined)
+ await expect.poll(async()=>(await wealthOf(page)).slice(0,2).map(v=>typeof v)).toEqual(['number','number']);const wealth=await wealthOf(page);
  await page.getByText(ru.journal.planBackup.title,{exact:true}).click();const p=before.plans[0],backup={app:'ayra',kind:'planBackup',version:1,exportedAt:date+'T12:00:00Z',plans:[{...p,note:'Do not overwrite'},{...p,date:'2026-11-30'},{...p,date:'2026-11-29',deletedAt:p.updatedAt}],weekPlans:[]};
  await page.getByLabel(ru.journal.planBackup.import).setInputFiles({name:'plans.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))});
  await expect(page.getByText(ru.journal.planBackup.conflict,{exact:false})).toBeVisible();await page.getByRole('button',{name:ru.journal.planBackup.restore,exact:true}).click();await expect(page.getByText(ru.journal.planBackup.saved,{exact:true})).toBeVisible();
  const after=await records(page);expect(after.plans).toHaveLength(2);expect(after.plans.find((p:{date:string})=>p.date===date)).toEqual(before.plans[0]);expect(after.trades).toEqual(before.trades);
- expect(await page.evaluate(()=>{const g=JSON.parse(localStorage.getItem('ayra_demo_v1')!);return [g.xp,g.coins,g.achievements]})).toEqual(wealth);
+ expect(await wealthOf(page)).toEqual(wealth);
 });
 for(const lang of ['ru','en']as const)for(const width of [360,390,768,1024,1440])test(`plan evidence ${lang} ${width}: keyboard, no overflow, shared source`,async({page})=>{
  await seed(page,lang);await page.setViewportSize({width,height:1000});await page.goto('/journal?tab=plan');const d=lang==='ru'?ru:en;
