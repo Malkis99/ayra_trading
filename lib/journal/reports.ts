@@ -44,7 +44,7 @@ export interface ReportFilters {
 }
 export const defaultReportFilters = (): ReportFilters => ({
   accounts: [],
-  period: "30d",
+  period: "all",
   from: "",
   to: "",
   instrument: "",
@@ -105,6 +105,21 @@ export function reportRange(f: ReportFilters, now: Date, timezone: string) {
   return { from, to: f.period === "yesterday" ? from : today, valid: true };
 }
 /** Missing closedAt never becomes openedAt. Filtering is a read-only intersection; no stored row changes. */
+export function reportTradeMatches(t: Trade, f: ReportFilters, names: Record<string, string> = {}) {
+  const query = f.search.trim().toLowerCase();
+  return (
+    (!f.accounts.length || f.accounts.includes(t.accountId)) &&
+    (!f.instrument || reportInstrument(t.instrument) === normalizeInstrument(f.instrument)) &&
+    (!f.strategy || (t.strategyId || "unknown") === f.strategy) &&
+    (!f.session || (t.session || "unknown") === f.session) &&
+    (!f.direction || t.direction === f.direction) &&
+    (!f.source || t.source === f.source) &&
+    (!f.verification || t.verification === f.verification) &&
+    (!query || [t.instrument, t.entryReason, t.notes, t.externalId, names[t.accountId],
+      names[t.strategyId || ""], ...(t.mistakes || []), ...(t.emotions || [])]
+      .filter(Boolean).join(" ").toLowerCase().includes(query))
+  );
+}
 export function reportTrades(
   trades: Trade[],
   f: ReportFilters,
@@ -113,8 +128,7 @@ export function reportTrades(
   names: Record<string, string> = {}
 ) {
   const zone = reportTimezone(timezone),
-    range = reportRange(f, now, zone),
-    query = f.search.trim().toLowerCase();
+    range = reportRange(f, now, zone);
   if (!range.valid) return [];
   return trades
     .filter((t) => {
@@ -124,28 +138,7 @@ export function reportTrades(
       return (
         (!range.from || day >= range.from) &&
         day <= range.to &&
-        (!f.accounts.length || f.accounts.includes(t.accountId)) &&
-        (!f.instrument || reportInstrument(t.instrument) === normalizeInstrument(f.instrument)) &&
-        (!f.strategy || (t.strategyId || "unknown") === f.strategy) &&
-        (!f.session || (t.session || "unknown") === f.session) &&
-        (!f.direction || t.direction === f.direction) &&
-        (!f.source || t.source === f.source) &&
-        (!f.verification || t.verification === f.verification) &&
-        (!query ||
-          [
-            t.instrument,
-            t.entryReason,
-            t.notes,
-            t.externalId,
-            names[t.accountId],
-            names[t.strategyId || ""],
-            ...(t.mistakes || []),
-            ...(t.emotions || []),
-          ]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase()
-            .includes(query))
+        reportTradeMatches(t, f, names)
       );
     })
     .sort((a, b) => Date.parse(a.closedAt!) - Date.parse(b.closedAt!) || a.id.localeCompare(b.id));

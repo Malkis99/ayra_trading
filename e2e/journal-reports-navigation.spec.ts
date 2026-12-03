@@ -202,6 +202,8 @@ for (const lang of ["ru", "en"] as const)
           await expect(
             panel.getByRole("cell", { name: "Navigation study", exact: true })
           ).toBeVisible();
+        } else if (id === "process") {
+          await expect(panel.getByTestId("reports-plan-actual")).toContainText((lang === "ru" ? ru : en).journal.planActual.empty);
         } else {
           await expect(panel.getByTestId("reports-empty")).toContainText(
             t[(id + "Empty") as keyof typeof t]
@@ -221,6 +223,12 @@ for (const lang of ["ru", "en"] as const)
         if (index) await page.keyboard.press("ArrowRight");
         await assertSelected(id);
         await expect(tab(id)).toBeFocused();
+        if (id === "process") {
+          const evidence = panel.getByTestId("reports-plan-actual");
+          await expect(evidence).toContainText((lang === "ru" ? ru : en).journal.planActual.empty);
+          messages.add(await evidence.innerText());
+          continue;
+        }
         await expect(panel.getByTestId("reports-empty")).toHaveCount(1);
         await expect(panel.getByTestId("reports-empty")).toContainText(
           id === "backtests" ? t.emptyBacktests : t[(id + "Empty") as keyof typeof t]

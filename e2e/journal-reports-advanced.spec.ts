@@ -568,8 +568,13 @@ for (const [lang, width] of [
       "process",
     ]) {
       await page.getByTestId("reports-section-" + section).click();
-      await expect(page.getByTestId("reports-empty")).toHaveCount(1);
-      await expect(page.getByTestId("reports-empty")).toContainText(t[section as keyof typeof t]);
+      if (section === "process") {
+        await expect(page.getByTestId("reports-plan-actual")).toHaveAttribute("data-state", "local");
+        await expect(page.getByTestId("reports-plan-actual")).toContainText((lang === "ru" ? ru : en).journal.planActual.empty);
+      } else {
+        await expect(page.getByTestId("reports-empty")).toHaveCount(1);
+        await expect(page.getByTestId("reports-empty")).toContainText(t[section as keyof typeof t]);
+      }
       await expect(
         page.getByTestId("reports-export").getByRole("button", { name: t.exportShort, exact: true })
       ).toBeDisabled();

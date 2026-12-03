@@ -33,6 +33,8 @@ import { formatString } from "@/lib/i18n";
 import type { FirstActionKind } from "@/lib/game";
 import { listImportBatches } from "./import/batches";
 import { hasRecordsOfKind } from "./first-actions";
+import { useOptionalAuth } from "@/lib/auth/auth-context";
+import type { JournalEvidenceSnapshot } from "./evidence-context";
 
 export interface CloudStatusView {
   state: "local" | "waitingInitialSync" | "syncing" | "synced" | "offline" | "error" | "manual";
@@ -54,6 +56,9 @@ export function withLiveScreenshots(trades: Trade[], deleted: Set<string>): Trad
 const LOCAL_STATUS: CloudStatusView = { state: "local", pending: 0, blocked: 0, conflicts: 0 };
 
 interface JournalContextType {
+  /** Synchronous confirmed repository read, tagged at acquisition; never an editor draft. */
+  evidenceSnapshot: JournalEvidenceSnapshot | null;
+  evidenceSourceScope: { owner: string; generation: number } | null;
   primaryPropAccountId: string | null | undefined;
   setPrimaryPropAccountId: (id: string | null | undefined) => void;
   /** Journal settings of the account: default unit, main account, default session (synced like the rest). */
@@ -182,6 +187,12 @@ export function JournalProvider({
   children: React.ReactNode;
   repository?: JournalRepository;
 }) {
+  const auth = useOptionalAuth();
+  const authGeneration = auth?.authGeneration ?? 0;
+  const generationRef = React.useRef(authGeneration);
+  generationRef.current = authGeneration;
+  const [evidenceSnapshot, setEvidenceSnapshot] = useState<JournalEvidenceSnapshot | null>(null);
+  const [evidenceSourceScope, setEvidenceSourceScope] = useState<{ owner: string; generation: number } | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [strategies, setStrategies] = useState<Strategy[]>([]);
@@ -209,16 +220,20 @@ export function JournalProvider({
   const [cloudSettled, setCloudSettled] = useState(() => (typeof window === "undefined" ? false : repository.isCloudSettledSince?.(openedAtRef.current) ?? true));
 
   const refresh = useCallback(() => {
+    const owner = AppStorage.getActiveSpaceId(), generation = generationRef.current;
     setPrimaryPropAccountIdState(repository.getPrimaryPropAccountId());
     setPreferencesState(repository.getPreferences());
     setAccounts(repository.getAccounts());
     // A trade lists its screenshots; a screenshot deleted elsewhere may arrive before (or without) the new version of
     // the trade (its update waits: a conflict, an interrupted exchange). Count and show only live screenshots.
     const shotRows = repository.getAttachmentRecords?.(true) ?? [];
-    setTrades(withLiveScreenshots(repository.getTrades(), new Set(shotRows.filter((a) => a.deletedAt).map((a) => a.id))));
+    const readTrades = withLiveScreenshots(repository.getTrades(), new Set(shotRows.filter((a) => a.deletedAt).map((a) => a.id)));
+    setTrades(readTrades);
     setStrategies(repository.getStrategies());
     setNoTrades(repository.getNoTrades());
-    setPlans(repository.getTradingPlans());
+    const readPlans = repository.getTradingPlans();
+    setPlans(readPlans);
+    setEvidenceSnapshot({ owner, generation, trades: readTrades, plans: readPlans });
     setWeekPlans(repository.getWeekPlans());
     setNotes(repository.getNotes());
     const shots = shotRows;
@@ -229,6 +244,15 @@ export function JournalProvider({
     setCloudSettled(repository.isCloudSettledSince?.(openedAtRef.current) ?? true);
     setReady(true);
   }, [repository]);
+
+  // Initial mount already reads below; only a new sign-in generation needs another read.
+  const seenGeneration = React.useRef(authGeneration);
+  useEffect(() => {
+    if (seenGeneration.current !== authGeneration) {
+      seenGeneration.current = authGeneration;
+      refresh();
+    }
+  }, [authGeneration, refresh]);
 
   // Files of deleted screenshots leave this browser after the «Undo» pause (guests and the local journal too)
   useEffect(() => {
@@ -374,6 +398,7 @@ export function JournalProvider({
   const [cloudFlagKnown, setCloudFlagKnown] = useState(false);
   const [conflictDialogRequest, setConflictDialogRequest] = useState(0);
   const refreshSync = useCallback(() => {
+    setEvidenceSourceScope({ owner: AppStorage.getActiveSpaceId(), generation: generationRef.current });
     setScreenshotsCloud(repository.getScreenshotsCloudStatus?.() ?? null);
     const status = repository.getCloudStatus?.();
     setCloudStatus(status ? { ...status, blocked: status.blocked.length } : LOCAL_STATUS);
@@ -818,6 +843,8 @@ export function JournalProvider({
   return (
     <JournalContext.Provider
       value={{
+        evidenceSnapshot,
+        evidenceSourceScope,
         getAllRecords: () => repository.getAllRecords(),
         restorePlanRecords: records => { if (!repository.restorePlanRecords) throw new Error("Restore unavailable"); const added = repository.restorePlanRecords(records); refresh(); return added; },
         initialSync,
