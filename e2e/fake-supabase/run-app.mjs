@@ -21,6 +21,8 @@ const env = {
   // fake server answers like the real Supabase without 0014–0016 unless a test installs its stand-in
   NEXT_PUBLIC_AYRA_SERVER_ECONOMY: "1",
   NEXT_PUBLIC_AYRA_ACCOUNT_DELETION: "1",
+  // NOTIF-02A: the «upcoming important event» switch in the settings (production keeps it off until 0011 is confirmed)
+  NEXT_PUBLIC_MARKET_NOTIFICATIONS: "1",
   SUPABASE_SERVICE_ROLE_KEY: "fake-service-key",
 };
 delete env.AYRA_E2E_AUTH_MOCK;

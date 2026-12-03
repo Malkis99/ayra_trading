@@ -952,6 +952,34 @@ r5_own=$(q "SET ROLE service_role; SELECT CASE WHEN public.account_deletion_chal
   && ok "R5: after the new challenge was tried, the old try's use is refused; only the new id spends it" \
   || bad "R5: old=$r5_old mid=$r5_mid own=$r5_own"
 
+# N. NOTIF-02A (0011): the producer's insert — the statement PostgREST runs for upsert(ignoreDuplicates) — from many
+# sessions at once, and 0023's refusal for an account being deleted (production order: 0011 came before 0023, so its
+# guard covers notifications; here 0023 ran first, so the same trigger is added as 0023's loop would have)
+psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/migrations/0011_notifications.sql >/dev/null 2>"$TMP/m11.err" \
+  && q "CREATE TRIGGER tr_notifications_account_deletion BEFORE INSERT OR UPDATE ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.account_deletion_guard('user_id');" >/dev/null 2>>"$TMP/m11.err" \
+  && ok "N0: 0011 on PostgreSQL, with 0023's guard on notifications" || bad "N0: $(cat "$TMP/m11.err")"
+nu() { printf '00000000-0000-0000-0000-0000000a0e%02d' "$1"; }
+for n in 1 2 3; do q "INSERT INTO auth.users (id, email) VALUES ('$(nu $n)', 'n$n@example.com');" >/dev/null; done
+nrow() { printf "('%s', '%s', 'market_upcoming', '{\"subject\":\"Consumer Price Index\",\"code\":\"us_cpi\",\"starts_at\":\"2026-12-10T13:30:00.000Z\",\"source\":\"bls\"}', '/market?tab=calendar')" "$(nu "$1")" "$2"; }
+ninsert() { echo "INSERT INTO public.notifications (user_id, event_key, type_code, payload, href) VALUES $1 ON CONFLICT (user_id, event_key, type_code) DO NOTHING RETURNING user_id;"; }
+K1='upcoming:bls:us_cpi:2026-12-10@2026-12-10T13:30:00.000Z'
+for k in $(seq 1 12); do ninsert "$(nrow 1 "$K1"), $(nrow 2 "$K1")"; done | parallel
+rows=$(q "SELECT count(*) FROM public.notifications WHERE event_key = '$K1'")
+[ "$rows" = 2 ] && [ "$(count_out "$(nu 1)")" = 1 ] && [ "$(count_out "$(nu 2)")" = 1 ] && [ "$(other_errors '^$')" = 0 ] \
+  && ok "N1: the same notifications from 12 sessions at once → one row per account, each reported new exactly once" \
+  || bad "N1: rows=$rows new1=$(count_out "$(nu 1)") new2=$(count_out "$(nu 2)") errs=$(cat "$TMP"/out/*.err)"
+q "INSERT INTO public.account_deletions (user_id) VALUES ('$(nu 3)');" >/dev/null
+K2='upcoming:fed:fomc:2026-12-16:decision@2026-12-16T19:00:00.000Z'
+n2=$(q "SET ROLE service_role; $(ninsert "$(nrow 1 "$K2"), $(nrow 3 "$K2")")" 2>&1)
+n2rows=$(q "SELECT count(*) FROM public.notifications WHERE event_key = '$K2'")
+n2one=$(q "SET ROLE service_role; $(ninsert "$(nrow 1 "$K2")")" 2>&1)
+[[ "$n2" == *account_deletion_in_progress* ]] && [ "$n2rows" = 0 ] && [ "$n2one" = "$(nu 1)" ] \
+  && ok "N2: a batch with an account being deleted is refused whole (0023); without that account the row goes in" \
+  || bad "N2: batch=$n2 rows=$n2rows single=$n2one"
+n3=$(q "SET ROLE authenticated; $(ninsert "$(nrow 2 forged)")" 2>&1)
+[[ "$n3" == *"permission denied"* ]] && [ "$(q "SELECT count(*) FROM public.notifications WHERE event_key = 'forged'")" = 0 ] \
+  && ok "N3: a signed-in client cannot write a notification" || bad "N3: $n3"
+
 psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $DB" >/dev/null
 rm -rf "$TMP"
 [ "$FAILED" = 0 ] && echo "ALL CONCURRENCY TESTS PASSED" || echo "SOME CONCURRENCY TESTS FAILED"
