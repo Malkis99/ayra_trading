@@ -4,7 +4,7 @@ import { sources } from "./sources";
 
 export const material: Material = {
   topic: "topic_discipline",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   outcomes: [
     l("Составить торговый план из конкретных, проверяемых правил", "Build a trading plan from specific, checkable rules"),
@@ -24,8 +24,8 @@ export const material: Material = {
           "Планы, сформулированные как «если ситуация X — я делаю Y», в среднем заметно повышают достижение целей (мета-анализ 94 независимых проверок, 2006).",
           "Plans phrased as «if situation X, then I do Y» noticeably improve goal attainment on average (a meta-analysis of 94 independent tests, 2006).") },
         { kind: "callout", tone: "note", text: l(
-          "План не гарантирует прибыль. Он делает результаты сопоставимыми: только при одинаковых правилах можно понять, работает ли подход.",
-          "A plan does not guarantee profit. It makes results comparable: only with consistent rules can you tell whether an approach works.") },
+          "План не гарантирует прибыль. Он делает результаты сопоставимыми: только при одинаковых правилах можно понять, работает ли подход. Мета-анализ изучал достижение целей в разных областях, а не трейдинг.",
+          "A plan does not guarantee profit. It makes results comparable: only with consistent rules can you tell whether an approach works. The meta-analysis studied goal attainment in various fields, not trading.") },
       ],
     },
     {

@@ -4,7 +4,7 @@ import { sources } from "./sources";
 
 export const material: Material = {
   topic: "topic_market_participants",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   outcomes: [
     l("Объяснить, как на рынке встречаются покупатели и продавцы и что такое bid и ask", "Explain how buyers and sellers meet in a market and what bid and ask mean"),
@@ -23,9 +23,12 @@ export const material: Material = {
         { kind: "definition", term: l("Bid и ask", "Bid and ask"), text: l(
           "**Bid** — лучшая цена, по которой сейчас готовы купить. **Ask** (offer) — лучшая цена, по которой сейчас готовы продать. Разница между ними — **спред**.",
           "**Bid** is the best price someone is willing to pay right now. **Ask** (offer) is the best price someone is willing to sell at. The difference between them is the **spread**.") },
-        { kind: "claim", claim: "fact", sources: ["secBidAsk"], text: l(
-          "Покупка «по рынку» исполняется по цене продавцов (ask), продажа — по цене покупателей (bid). Поэтому сразу после входа позиция обычно показывает небольшой минус на размер спреда.",
-          "Buying «at market» fills at the sellers' price (ask), selling fills at the buyers' price (bid). That is why a position usually shows a small loss the size of the spread right after entry.") },
+        { kind: "claim", claim: "fact", sources: ["secOrderTypes"], text: l(
+          "Покупка «по рынку» обычно исполняется по цене продавцов (ask) или около неё, продажа — по цене покупателей (bid) или около неё.",
+          "Buying «at market» generally fills at or near the sellers' price (ask), selling at or near the buyers' price (bid).") },
+        { kind: "p", text: l(
+          "Поэтому сразу после входа позиция обычно показывает небольшой минус на размер спреда: закрыть покупку можно только продажей по bid.",
+          "That is why a position usually shows a small loss the size of the spread right after entry: a long can only be closed by selling at the bid.") },
       ],
     },
     {
@@ -33,12 +36,18 @@ export const material: Material = {
       title: l("Биржа и внебиржевой рынок", "Exchange and over-the-counter"),
       blocks: [
         { kind: "table", head: [l("", ""), l("Биржевой рынок", "Exchange"), l("Внебиржевой рынок (OTC)", "Over-the-counter (OTC)")], rows: [
-          [l("Где сделки", "Where trades happen"), l("В едином стакане заявок биржи", "In the exchange's single order book"), l("Напрямую между банками, дилерами и их клиентами", "Directly between banks, dealers and their clients")],
-          [l("Цена", "Price"), l("Одна публичная котировка для всех", "One public quote for everyone"), l("У каждого поставщика своя котировка", "Each provider quotes its own price")],
-          [l("Объём сделок", "Traded volume"), l("Публикуется биржей", "Published by the exchange"), l("Единого публичного объёма нет", "No single public volume")],
-          [l("Примеры", "Examples"), l("Акции, биржевые фьючерсы", "Stocks, exchange-traded futures"), l("Спот-рынок валют (Forex), многие деривативы", "Spot foreign exchange (Forex), many derivatives")],
+          [l("Где сделки", "Where trades happen"), l("В книге заявок (стакане) конкретной биржи", "In the order book of a particular exchange"), l("Напрямую между банками, дилерами и их клиентами", "Directly between banks, dealers and their clients")],
+          [l("Цена", "Price"), l("Котировки и сделки площадки публичны; у одного инструмента может быть несколько площадок", "The venue's quotes and trades are public; one instrument can trade on several venues"), l("У каждого поставщика своя котировка", "Each provider quotes its own price")],
+          [l("Объём сделок", "Traded volume"), l("Публикуют площадки", "Published by the venues"), l("Единого публичного объёма нет", "No single public volume")],
+          [l("Примеры", "Examples"), l("Биржевой фьючерс — обычно на бирже, где он обращается; акции — часто на нескольких площадках", "An exchange-traded future — usually on the exchange that lists it; stocks — often on several venues"), l("Спот-рынок валют (Forex), многие деривативы", "Spot foreign exchange (Forex), many derivatives")],
         ] },
-        { kind: "claim", claim: "fact", sources: ["bisFx2025"], text: l(
+        { kind: "claim", claim: "fact", sources: ["secMarketStructure2014"], text: l(
+          "Рынок акций не сводится к одному стакану. В 2014 году председатель SEC отмечала, что торговля акциями, допущенными к биржевым торгам в США, распределена между 11 биржами, более чем 40 альтернативными торговыми системами и более чем 250 брокерами-дилерами.",
+          "The stock market is not one order book. In 2014 the SEC Chair noted that order flow in US exchange-listed equities was divided among 11 exchanges, more than 40 alternative trading systems and more than 250 broker-dealers.") },
+        { kind: "p", text: l(
+          "Поэтому «одна цена для всех» — упрощение даже для акций: у каждой площадки своя книга заявок, а цена вашего исполнения зависит от того, куда брокер направил заявку.",
+          "So «one price for everyone» is a simplification even for stocks: each venue has its own order book, and your fill depends on where your broker routed the order.") },
+        { kind: "claim", claim: "fact", sources: ["bisFx2025", "bisTriennial2025"], text: l(
           "Валютный рынок — внебиржевой и крупнейший в мире. По предварительным данным обзора Банка международных расчётов (BIS), в апреле 2025 года средний дневной оборот составил около 9,6 трлн долларов, и больше всего приходилось на валютные свопы.",
           "The foreign exchange market is over-the-counter and the largest in the world. According to the preliminary results of the Bank for International Settlements (BIS) survey, average daily turnover in April 2025 was about $9.6 trillion, with FX swaps the most traded instrument.") },
         { kind: "callout", tone: "note", text: l(
@@ -58,7 +67,7 @@ export const material: Material = {
           [l("Хедж-фонды и проп-компании", "Hedge funds and prop firms"), l("Активно торгуют своими стратегиями", "Trade their strategies actively"), l("Спекулятивная прибыль", "Speculative profit")],
           [l("Частные трейдеры", "Retail traders"), l("Торгуют через брокера", "Trade through a broker"), l("Спекулятивная прибыль, обучение", "Speculative profit, learning")],
         ] },
-        { kind: "claim", claim: "fact", sources: ["bisFx2025"], text: l(
+        { kind: "claim", claim: "fact", sources: ["bisFxCommentary2025"], text: l(
           "BIS делит оборот валютного рынка по контрагентам: сделки между дилерами, с другими финансовыми организациями (фонды, небанковские организации) и с нефинансовыми клиентами (компании).",
           "BIS splits FX turnover by counterparty: trades between dealers, with other financial institutions (funds, non-bank firms) and with non-financial customers (companies).") },
         { kind: "p", text: l(
@@ -71,8 +80,8 @@ export const material: Material = {
       title: l("Почему цена движется", "Why the price moves"),
       blocks: [
         { kind: "definition", term: l("Ликвидность", "Liquidity"), text: l(
-          "Возможность быстро совершить сделку нужного объёма без заметного сдвига цены. Узкий спред и много заявок рядом с текущей ценой — признаки высокой ликвидности.",
-          "The ability to trade the size you need quickly without moving the price much. A narrow spread and many orders near the current price are signs of high liquidity.") },
+          "Возможность быстро совершить сделку нужного объёма без заметного сдвига цены. У неё два разных признака: узкий спред и большой объём заявок рядом с ценой (глубина). Один не гарантирует другой.",
+          "The ability to trade the size you need quickly without moving the price much. It has two different signs: a narrow spread and a large size of orders near the price (depth). One does not guarantee the other.") },
         { kind: "example", title: l("Как покупки сдвигают цену", "How buying moves the price"),
           steps: [
             l("Котировка: bid 1,1000 / ask 1,1002. По 1,1002 продают 2 лота, по 1,1003 — ещё 3.", "Quote: bid 1.1000 / ask 1.1002. 2 lots are offered at 1.1002 and 3 more at 1.1003."),
@@ -112,9 +121,9 @@ export const material: Material = {
   ],
   takeaways: [
     l("Сделка — встреча заявок; покупка по рынку идёт по ask, продажа — по bid.", "A trade is orders meeting; a market buy fills at the ask, a sale at the bid."),
-    l("Биржа даёт единую цену и объём, внебиржевой рынок (Forex) — нет.", "An exchange gives one price and volume; an OTC market (Forex) does not."),
+    l("У биржевой площадки публичные котировки и объём, но одна акция может торговаться на многих площадках; у внебиржевого Forex нет единой котировки и единого объёма.", "An exchange venue has public quotes and volume, but one stock can trade on many venues; OTC Forex has no single quote and no single volume."),
     l("У участников разные цели, поэтому движение цены не всегда несёт «скрытый смысл».", "Participants have different goals, so a price move does not always carry «hidden meaning»."),
     l("Цена растёт, когда покупатели забирают все предложения на текущем уровне.", "Price rises when buyers take every offer at the current level."),
   ],
-  sources: sources("bisFx2025", "secBidAsk"),
+  sources: sources("secOrderTypes", "secMarketStructure2014", "bisFx2025", "bisTriennial2025", "bisFxCommentary2025"),
 };

@@ -86,7 +86,9 @@ function LiquiditySweep({ lang }: Props) {
   return (
     <svg viewBox="0 0 420 190" role="img" aria-label={T(lang, F.liquiditySweep1)}>
       <line x1="40" y1="70" x2="300" y2="70" className="stroke-mu" strokeDasharray="5 4" />
-      <text x="304" y="74" className={label}>{T(lang, F.liquiditySweep2)}</text>
+      {/* two short lines so the label stays inside the 420-wide view box in both languages */}
+      <text x="306" y="68" className={label}>{T(lang, F.liquiditySweep2)}</text>
+      <text x="306" y="82" className={label}>1{lang === "ru" ? "," : "."}1050</text>
       {candles.map((k) => {
         const up = k.c < k.o;
         return (

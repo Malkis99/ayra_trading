@@ -34,6 +34,24 @@ export function readingMinutes(m: Material, lang: Language): number {
   return Math.max(1, Math.round(words / 180));
 }
 
+/** Source id → its number in the material's list, so a claim can point at the exact source that backs it. */
+const SourceNumbers = React.createContext<Map<string, { n: number; title: string }>>(new Map());
+
+function SourceRefs({ ids }: { ids?: readonly string[] }) {
+  const { dict } = useApp();
+  const numbers = React.useContext(SourceNumbers);
+  const refs = (ids ?? []).map((id) => ({ id, ...numbers.get(id) })).filter((r): r is { id: string; n: number; title: string } => r.n !== undefined);
+  if (!refs.length) return null;
+  return (
+    <span className="ml-1 whitespace-nowrap" data-testid="academy-claim-sources">
+      {refs.map((r) => (
+        <a key={r.id} href={`#source-${r.id}`} title={r.title} aria-label={formatString(dict.academy.material.sourceRef, { n: r.n, title: r.title })}
+          className="ml-0.5 align-super text-[11px] font-semibold text-vi hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">[{r.n}]</a>
+      ))}
+    </span>
+  );
+}
+
 function BlockView({ block }: { block: Block }) {
   const { dict, lang } = useApp();
   const t = dict.academy.material;
@@ -53,7 +71,7 @@ function BlockView({ block }: { block: Block }) {
           <span title={t.claimHint[block.claim]} className={cn("inline-flex items-center rounded-full border px-2 py-px text-[11px] font-semibold", CLAIM_TONE[block.claim])}>
             {t.claims[block.claim]}<span className="sr-only">: {t.claimHint[block.claim]}</span>
           </span>
-          <p className="text-[15px] leading-relaxed text-tx/90"><Rich text={block.text[lang]} /></p>
+          <p className="text-[15px] leading-relaxed text-tx/90"><Rich text={block.text[lang]} /><SourceRefs ids={block.sources} /></p>
         </div>
       );
     case "list": {
@@ -177,8 +195,10 @@ export function MaterialView({ material, after }: { material: Material; after?: 
   const t = dict.academy.material;
   const date = (d: string) => formatDate(lang, new Date(`${d}T12:00:00Z`), { day: "2-digit", month: "2-digit", year: "numeric" });
   const heading = "scroll-mt-20 font-serif text-xl font-bold leading-tight text-tx";
+  const numbers = React.useMemo(() => new Map(material.sources.map((s, i) => [s.id, { n: i + 1, title: s.title }])), [material]);
 
   return (
+    <SourceNumbers.Provider value={numbers}>
     <div className="grid items-start gap-6 lg:grid-cols-[200px_minmax(0,1fr)]" data-testid="academy-material">
       <Toc material={material} />
       <div className="min-w-0 max-w-3xl space-y-6">
@@ -218,12 +238,15 @@ export function MaterialView({ material, after }: { material: Material; after?: 
           <h2 id="sources-title" className={heading}>{t.sources}</h2>
           {material.sources.length ? (
             <ol className="space-y-2 text-[13px]">
-              {material.sources.map((s) => (
-                <li key={s.id} className="rounded-md bg-s2/40 px-3 py-2">
+              {material.sources.map((s, i) => (
+                <li key={s.id} id={`source-${s.id}`} className="flex scroll-mt-20 gap-2 rounded-md bg-s2/40 px-3 py-2 target:ring-2 target:ring-vi">
+                  <span className="shrink-0 font-semibold tabular-nums text-vi">[{i + 1}]</span>
+                  <div className="min-w-0">
                   <a href={s.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-start gap-1 text-tx hover:text-vi hover:underline">
                     <span>{s.title}</span><ExternalLink size={12} className="mt-1 shrink-0" aria-hidden="true" />
                   </a>
                   <p className="text-xs text-mu">{s.publisher} · {formatString(t.checked, { date: date(s.checkedAt) })}</p>
+                  </div>
                 </li>
               ))}
             </ol>
@@ -234,5 +257,6 @@ export function MaterialView({ material, after }: { material: Material; after?: 
         {after}
       </div>
     </div>
+    </SourceNumbers.Provider>
   );
 }

@@ -4,12 +4,12 @@ import { sources } from "./sources";
 
 export const material: Material = {
   topic: "topic_psychology",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   outcomes: [
     l("Узнавать FOMO, страх убытка и импульс по их признакам до сделки", "Recognise FOMO, fear of loss and impulse by their signs before a trade"),
     l("Понимать, как они меняют вход, размер позиции и выход", "Understand how they change entry, size and exit"),
-    l("Использовать паузу и правило «если — то» вместо силы воли", "Use a pause and an «if–then» rule instead of willpower"),
+    l("Использовать паузу и заранее записанное правило «если — то», а не полагаться только на силу воли", "Use a pause and an «if–then» rule written in advance rather than relying on willpower alone"),
   ],
   sections: [
     {
@@ -32,10 +32,13 @@ export const material: Material = {
       title: l("Страх убытка", "Fear of loss"),
       blocks: [
         { kind: "claim", claim: "fact", sources: ["kt1979"], text: l(
-          "Потери ощущаются сильнее равных выигрышей (теория перспектив, 1979). Отсюда два противоположных поведения: страх войти по сигналу и нежелание закрыть убыток.",
-          "Losses feel larger than equal gains (prospect theory, 1979). This leads to two opposite behaviours: being afraid to enter on a signal and being reluctant to close a loss.") },
+          "В теории перспектив (Канеман и Тверски, 1979) потери весят в оценке сильнее равных по размеру выигрышей.",
+          "In prospect theory (Kahneman and Tversky, 1979) losses weigh more in evaluation than gains of the same size.") },
+        { kind: "claim", claim: "interpretation", text: l(
+          "В трейдинге это часто связывают с двумя противоположными поведениями: страхом войти по сигналу после убытков и нежеланием закрыть убыток. Это перенос идеи на торговлю, а не результат самой теории: торговые сигналы в ней не изучались.",
+          "In trading this is often linked to two opposite behaviours: fear of entering on a signal after losses and reluctance to close a loss. This applies the idea to trading; it is not a result of the theory itself, which did not study trading signals.") },
         { kind: "table", head: [l("Как проявляется", "How it shows"), l("Что происходит", "What happens")], rows: [
-          [l("Пропуск сигнала после серии убытков", "Skipping a signal after a losing streak"), l("Статистика системы искажается: пропущены именно сделки, которые могли её восстановить", "The system's statistics get distorted: the very trades that could recover it are missed")],
+          [l("Пропуск сигнала после серии убытков", "Skipping a signal after a losing streak"), l("Результаты перестают соответствовать правилам системы: пропущенные сделки могли быть и прибыльными, и убыточными, и по ним уже не понять, как работает система", "Results stop matching the system's rules: the skipped trades could have won or lost, and you can no longer tell how the system performs")],
           [l("Перенос стопа дальше", "Moving the stop further away"), l("Риск сделки растёт сверх плана", "The trade's risk grows beyond the plan")],
           [l("Ранняя фиксация прибыли", "Taking profit too early"), l("Средний выигрыш падает, соотношение риска к прибыли ухудшается", "The average win falls, risk/reward gets worse")],
         ] },
@@ -52,8 +55,8 @@ export const material: Material = {
           l("Сделка сразу после убытка или после пропущенного движения.", "The trade comes right after a loss or a missed move."),
         ] },
         { kind: "callout", tone: "warning", text: l(
-          "Желание «отыграться» после убытка — одна из самых дорогих причин сделок. Если вы это заметили, лучшее действие — пауза.",
-          "The urge to «win it back» after a loss is one of the most expensive reasons to trade. If you notice it, the best action is a pause.") },
+          "Желание «отыграться» после убытка толкает к сделке вне плана и с большим объёмом. Если вы это заметили, сделайте паузу по правилу из своего плана.",
+          "The urge to «win it back» after a loss pushes towards an off-plan trade with a bigger size. If you notice it, take a pause by your plan's rule.") },
       ],
     },
     {
@@ -63,6 +66,9 @@ export const material: Material = {
         { kind: "claim", claim: "fact", sources: ["gollwitzerSheeran2006"], text: l(
           "Мета-анализ Голлвитцера и Шиирана (2006, 94 независимых проверки) показал, что заранее сформулированные планы вида «если ситуация X — я делаю Y» в среднем заметно повышают достижение целей.",
           "A meta-analysis by Gollwitzer and Sheeran (2006, 94 independent tests) found that plans formed in advance as «if situation X, then I do Y» noticeably improve goal attainment on average.") },
+        { kind: "claim", claim: "method", text: l(
+          "Применение к трейдингу — методика, а не доказанный эффект: мета-анализ не изучал торговлю и не показывает, что такие правила улучшают торговый результат. Проверяйте по своему журналу, соблюдаете ли вы правило и что оно меняет.",
+          "Using it in trading is a method, not a proven effect: the meta-analysis did not study trading and does not show that such rules improve trading results. Check in your journal whether you keep the rule and what it changes.") },
         { kind: "example", title: l("Правила, которые можно записать сегодня", "Rules you can write down today"),
           steps: [
             l("Если хочу войти вне плана — жду закрытия текущей свечи и проверяю чек-лист.", "If I want to enter outside the plan — I wait for the current candle to close and check the checklist."),
@@ -88,14 +94,14 @@ export const material: Material = {
       instead: l("Размер позиции считается от риска, а не от желания вернуть деньги.", "Position size comes from risk, not from wanting the money back.") },
     { mistake: l("Пропускать сигналы после серии убытков", "Skipping signals after a losing streak"),
       instead: l("Если система верна, пропуски искажают её результат. Если доверия нет — уменьшите риск по плану, а не выбирайте сделки на эмоции.", "If the system is sound, skipping distorts its results. If trust is gone — reduce risk by plan rather than picking trades on emotion.") },
-    { mistake: l("Бороться с импульсом силой воли", "Fighting impulse with willpower"),
-      instead: l("Используйте заранее записанные правила «если — то» и паузу.", "Use pre-written «if–then» rules and a pause.") },
+    { mistake: l("Полагаться только на силу воли в момент импульса", "Relying on willpower alone in the moment of impulse"),
+      instead: l("Добавьте заранее записанные правила «если — то» и паузу: решение принимается до эмоции.", "Add pre-written «if–then» rules and a pause: the decision is made before the emotion.") },
   ],
   takeaways: [
     l("FOMO и страх убытка меняют вход, объём и выход.", "FOMO and fear of loss change entry, size and exit."),
     l("Внимание к движению и новостям — не сигнал.", "Attention on a move or the news is not a signal."),
-    l("Правило «если — то», записанное заранее, работает лучше силы воли.", "An «if–then» rule written in advance works better than willpower."),
-    l("После убытка лучший шаг часто — пауза.", "After a loss the best step is often a pause."),
+    l("Правило «если — то», записанное заранее, переносит решение из момента эмоции; для трейдинга это методика, а не доказанный эффект.", "An «if–then» rule written in advance moves the decision out of the emotional moment; for trading it is a method, not a proven effect."),
+    l("Многие планы предусматривают паузу после убытка.", "Many plans include a pause after a loss."),
   ],
   sources: sources("barberOdean2008", "kt1979", "gollwitzerSheeran2006"),
 };

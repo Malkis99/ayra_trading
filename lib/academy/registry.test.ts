@@ -7,6 +7,8 @@ import {
   BACKTEST_HREF, dependentsOf, directionBySlugParam, directions, LEGACY_TOPIC_IDS, levelCounts, normalize, prerequisitesOf, relatedOf, searchTopics,
   topicById, topicBySlugs, topicHref, topics, topicsOf, validateRegistry,
 } from "./registry";
+import ac1Paths from "./ac1-topic-paths.json";
+import movedTopics from "@/content/academy/moved-topics.json";
 
 describe("Academy registry (AC-1)", () => {
   it("is consistent: unique ids and slugs, known sections, links that exist, no prerequisite cycle, RU and EN", () => {
@@ -25,6 +27,32 @@ describe("Academy registry (AC-1)", () => {
     expect(topics).toHaveLength(78);
   });
 
+
+  it("keeps every AC-1 address working: the same topic opens there, or a moved topic redirects to its new address", () => {
+    const resolve = (path: string) => {
+      const [, , direction, slug] = path.split("/");
+      return topicBySlugs(direction, slug);
+    };
+    const moved = new Map(movedTopics.map((m) => [m.from, m]));
+    expect(ac1Paths).toHaveLength(77);
+    for (const { id, path } of ac1Paths) {
+      expect(topicById(id), id).toBeDefined();
+      const redirect = moved.get(path);
+      if (redirect) {
+        // the old address must not be taken by another topic, and the new one must be this topic's current page
+        expect(resolve(path), path).toBeUndefined();
+        expect(redirect.id).toBe(id);
+        expect(redirect.to).toBe(topicHref(topicById(id)!));
+      } else {
+        expect(resolve(path)?.id, path).toBe(id);
+      }
+    }
+    expect(moved.get("/academy/basics/trade-journal")?.to).toBe("/academy/discipline/trade-journal");
+    // next.config.mjs turns the same list into permanent redirects
+    const config = readFileSync(join(process.cwd(), "next.config.mjs"), "utf8");
+    expect(config).toContain("content/academy/moved-topics.json");
+    expect(config).toContain("movedTopics.map(({ from, to }) => ({ source: from, destination: to, permanent: true }))");
+  });
 
   it("keeps the seven pre-AC-1 ids, in their old order, with a summary for Home's «Topic of the day»", () => {
     expect([...LEGACY_TOPIC_IDS]).toEqual(["topic_journal", "topic_market_structure", "topic_price_action", "topic_risk_mgmt", "topic_basics", "topic_psychology", "topic_discipline"]);

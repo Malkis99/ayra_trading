@@ -13,7 +13,7 @@ export const FIGURE_LABELS = {
   marketStructure2: l("слом", "break"),
   marketStructure3: l("HH — более высокий максимум, HL — более высокий минимум", "HH — higher high, HL — higher low"),
   liquiditySweep1: l("Цена вышла выше прошлого максимума 1,1050 до 1,1062 и вернулась ниже", "Price went above the previous high of 1.1050 to 1.1062 and came back below"),
-  liquiditySweep2: l("прошлый максимум 1,1050", "previous high 1.1050"),
+  liquiditySweep2: l("прошлый максимум", "previous high"),
   liquiditySweep3: l("Наблюдаемо", "Observable"),
   liquiditySweep4: l("выше максимума и возврат", "above the high and back"),
   liquiditySweep5: l("Интерпретация", "Interpretation"),

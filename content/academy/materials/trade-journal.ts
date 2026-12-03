@@ -4,7 +4,7 @@ import { sources } from "./sources";
 
 export const material: Material = {
   topic: "topic_journal",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   outcomes: [
     l("Записывать сделку так, чтобы её можно было разобрать через месяц", "Record a trade so that it can be reviewed a month later"),
@@ -17,11 +17,14 @@ export const material: Material = {
       title: l("Зачем журнал", "Why a journal"),
       blocks: [
         { kind: "p", text: l(
-          "Память запоминает яркие сделки и подстраивает причины под результат. Журнал сохраняет, **что вы знали и думали в момент решения**, — без этого честный разбор невозможен.",
-          "Memory keeps the vivid trades and fits the reasons to the outcome. A journal preserves **what you knew and thought at the moment of decision** — without it an honest review is impossible.") },
+          "Вспоминая сделку после результата, легко подстроить причины под него. Журнал сохраняет, **что вы знали и думали в момент решения**, — на это и опирается разбор.",
+          "Recalling a trade after the outcome, it is easy to fit the reasons to it. A journal preserves **what you knew and thought at the moment of decision** — and that is what a review relies on.") },
         { kind: "claim", claim: "fact", sources: ["baronHershey1988"], text: l(
-          "Люди склонны оценивать одно и то же решение лучше, если оно закончилось хорошо (Бэрон и Херши, 1988). Запись до результата защищает от этой ошибки.",
-          "People tend to rate the same decision better when it ended well (Baron and Hershey, 1988). Writing it down before the outcome protects against this error.") },
+          "Люди склонны оценивать одно и то же решение лучше, если оно закончилось хорошо (Бэрон и Херши, 1988).",
+          "People tend to rate the same decision better when it ended well (Baron and Hershey, 1988).") },
+        { kind: "claim", claim: "method", text: l(
+          "Поэтому причину и план записывают до результата: при разборе видно, что было известно в момент решения. Это практический приём; исследование Бэрона и Херши не проверяло ведение журнала.",
+          "That is why the reason and the plan are written down before the outcome: the review then shows what was known at the moment of decision. It is a practical technique; Baron and Hershey's study did not test journaling.") },
       ],
     },
     {
@@ -44,12 +47,15 @@ export const material: Material = {
       title: l("Решение и результат — разные оценки", "Decision and outcome are separate grades"),
       blocks: [
         { kind: "table", head: [l("", ""), l("Результат: прибыль", "Outcome: profit"), l("Результат: убыток", "Outcome: loss")], rows: [
-          [l("Решение по плану", "Decision by plan"), l("Заслуженный результат", "Earned result"), l("Нормальный убыток — часть системы", "A normal loss — part of the system")],
-          [l("Решение вне плана", "Decision off plan"), l("Удача — опасная, закрепляет ошибку", "Luck — dangerous, it reinforces the mistake"), l("Урок — ошибка процесса", "A lesson — a process mistake")],
+          [l("Решение по плану", "Decision by plan"), l("План соблюдён, результат положительный. Одна сделка не доказывает, что план хорош", "Plan followed, positive result. One trade does not prove the plan is good"), l("План соблюдён, результат отрицательный. Одна сделка не доказывает, что план плох", "Plan followed, negative result. One trade does not prove the plan is bad")],
+          [l("Решение вне плана", "Decision off plan"), l("План нарушен, результат положительный. Прибыль может закрепить нарушение", "Plan broken, positive result. The profit can reinforce the breach"), l("План нарушен, результат отрицательный. Ошибка процесса", "Plan broken, negative result. A process mistake")],
         ] },
         { kind: "claim", claim: "method", text: l(
           "Оценивайте каждую сделку по двум вопросам: «соблюдён ли план?» и «каким был результат?». Улучшать нужно прежде всего строку «вне плана», даже если там прибыль.",
           "Grade every trade on two questions: «was the plan followed?» and «what was the result?». Improve the «off plan» row first, even where it shows a profit.") },
+        { kind: "p", text: l(
+          "Соблюдение плана говорит о процессе, а не о качестве самого плана. Хорош ли план, видно только по серии сделок: даже план с отрицательным ожиданием иногда даёт прибыль.",
+          "Following the plan speaks about the process, not about the quality of the plan itself. Whether the plan is good shows only over a series of trades: even a plan with negative expectancy sometimes makes a profit.") },
       ],
     },
     {

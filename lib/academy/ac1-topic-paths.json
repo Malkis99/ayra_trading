@@ -1,0 +1,310 @@
+[
+  {
+    "id": "topic_market_participants",
+    "path": "/academy/basics/market-participants"
+  },
+  {
+    "id": "topic_exchange_otc",
+    "path": "/academy/basics/exchange-and-otc"
+  },
+  {
+    "id": "topic_order_types",
+    "path": "/academy/basics/order-types"
+  },
+  {
+    "id": "topic_spread_costs",
+    "path": "/academy/basics/spread-commission-slippage"
+  },
+  {
+    "id": "topic_liquidity_sessions",
+    "path": "/academy/basics/liquidity-and-sessions"
+  },
+  {
+    "id": "topic_stocks_indices",
+    "path": "/academy/basics/stocks-and-indices"
+  },
+  {
+    "id": "topic_forex_pairs",
+    "path": "/academy/basics/currency-pairs"
+  },
+  {
+    "id": "topic_crypto_market",
+    "path": "/academy/basics/crypto-market"
+  },
+  {
+    "id": "topic_futures_cfd",
+    "path": "/academy/basics/futures-and-cfd"
+  },
+  {
+    "id": "topic_pip_value",
+    "path": "/academy/basics/pip-value"
+  },
+  {
+    "id": "topic_margin_leverage",
+    "path": "/academy/basics/margin-and-leverage"
+  },
+  {
+    "id": "topic_swaps",
+    "path": "/academy/basics/swaps-and-rollover"
+  },
+  {
+    "id": "topic_trading_styles",
+    "path": "/academy/basics/styles-and-timeframes"
+  },
+  {
+    "id": "topic_journal",
+    "path": "/academy/basics/trade-journal"
+  },
+  {
+    "id": "topic_account_types",
+    "path": "/academy/basics/demo-prop-live"
+  },
+  {
+    "id": "topic_chart_types",
+    "path": "/academy/technical/chart-types"
+  },
+  {
+    "id": "topic_candles",
+    "path": "/academy/technical/candles"
+  },
+  {
+    "id": "topic_market_structure",
+    "path": "/academy/technical/trend-and-range"
+  },
+  {
+    "id": "topic_structure_break",
+    "path": "/academy/technical/swings-and-structure-break"
+  },
+  {
+    "id": "topic_multi_timeframe",
+    "path": "/academy/technical/multiple-timeframes"
+  },
+  {
+    "id": "topic_support_resistance",
+    "path": "/academy/technical/support-and-resistance"
+  },
+  {
+    "id": "topic_breakouts",
+    "path": "/academy/technical/breakouts-and-false-breakouts"
+  },
+  {
+    "id": "topic_atr",
+    "path": "/academy/technical/atr-and-range"
+  },
+  {
+    "id": "topic_volume",
+    "path": "/academy/technical/volume"
+  },
+  {
+    "id": "topic_moving_averages",
+    "path": "/academy/technical/moving-averages"
+  },
+  {
+    "id": "topic_oscillators",
+    "path": "/academy/technical/rsi-and-oscillators"
+  },
+  {
+    "id": "topic_indicator_limits",
+    "path": "/academy/technical/indicator-limits-and-overfitting"
+  },
+  {
+    "id": "topic_price_action",
+    "path": "/academy/technical/price-action"
+  },
+  {
+    "id": "topic_fibonacci_waves",
+    "path": "/academy/technical/fibonacci-and-waves"
+  },
+  {
+    "id": "topic_method_testing",
+    "path": "/academy/technical/testing-a-method"
+  },
+  {
+    "id": "topic_macro_indicators",
+    "path": "/academy/fundamental/gdp-inflation-employment"
+  },
+  {
+    "id": "topic_reading_release",
+    "path": "/academy/fundamental/reading-a-release"
+  },
+  {
+    "id": "topic_mom_yoy",
+    "path": "/academy/fundamental/mom-yoy-seasonal"
+  },
+  {
+    "id": "topic_leading_lagging",
+    "path": "/academy/fundamental/leading-and-lagging"
+  },
+  {
+    "id": "topic_policy_rate",
+    "path": "/academy/fundamental/policy-rate"
+  },
+  {
+    "id": "topic_cb_meeting",
+    "path": "/academy/fundamental/central-bank-meeting"
+  },
+  {
+    "id": "topic_market_expectations",
+    "path": "/academy/fundamental/expectations-and-surprise"
+  },
+  {
+    "id": "topic_yields_fx",
+    "path": "/academy/fundamental/yields-and-currencies"
+  },
+  {
+    "id": "topic_risk_on_off",
+    "path": "/academy/fundamental/risk-on-risk-off"
+  },
+  {
+    "id": "topic_commodity_fx",
+    "path": "/academy/fundamental/commodities-and-currencies"
+  },
+  {
+    "id": "topic_event_calendar",
+    "path": "/academy/fundamental/event-calendar"
+  },
+  {
+    "id": "topic_release_volatility",
+    "path": "/academy/fundamental/spreads-at-release"
+  },
+  {
+    "id": "topic_earnings",
+    "path": "/academy/fundamental/company-earnings"
+  },
+  {
+    "id": "topic_probabilistic_thinking",
+    "path": "/academy/psychology/probabilistic-thinking"
+  },
+  {
+    "id": "topic_streaks_randomness",
+    "path": "/academy/psychology/streaks-and-randomness"
+  },
+  {
+    "id": "topic_outcome_vs_decision",
+    "path": "/academy/psychology/outcome-and-decision-quality"
+  },
+  {
+    "id": "topic_biases",
+    "path": "/academy/psychology/confirmation-anchoring-survivorship"
+  },
+  {
+    "id": "topic_loss_aversion",
+    "path": "/academy/psychology/loss-aversion"
+  },
+  {
+    "id": "topic_overconfidence",
+    "path": "/academy/psychology/overconfidence"
+  },
+  {
+    "id": "topic_psychology",
+    "path": "/academy/psychology/fomo-and-impulse"
+  },
+  {
+    "id": "topic_tilt",
+    "path": "/academy/psychology/tilt-after-losses"
+  },
+  {
+    "id": "topic_fatigue",
+    "path": "/academy/psychology/fatigue-and-decisions"
+  },
+  {
+    "id": "topic_trade_review",
+    "path": "/academy/psychology/reviewing-a-trade"
+  },
+  {
+    "id": "topic_recurring_mistakes",
+    "path": "/academy/psychology/recurring-mistakes"
+  },
+  {
+    "id": "topic_risk_mgmt",
+    "path": "/academy/risk/risk-in-money-and-percent"
+  },
+  {
+    "id": "topic_position_size",
+    "path": "/academy/risk/position-size"
+  },
+  {
+    "id": "topic_stop_placement",
+    "path": "/academy/risk/stop-placement"
+  },
+  {
+    "id": "topic_risk_reward",
+    "path": "/academy/risk/risk-reward"
+  },
+  {
+    "id": "topic_expectancy",
+    "path": "/academy/risk/expectancy"
+  },
+  {
+    "id": "topic_drawdown",
+    "path": "/academy/risk/drawdown-and-recovery"
+  },
+  {
+    "id": "topic_loss_limits",
+    "path": "/academy/risk/daily-and-weekly-limits"
+  },
+  {
+    "id": "topic_correlation",
+    "path": "/academy/risk/correlated-positions"
+  },
+  {
+    "id": "topic_risk_of_ruin",
+    "path": "/academy/risk/risk-of-ruin"
+  },
+  {
+    "id": "topic_gaps",
+    "path": "/academy/risk/gaps-and-weekends"
+  },
+  {
+    "id": "topic_prop_rules",
+    "path": "/academy/risk/prop-firm-limits"
+  },
+  {
+    "id": "topic_leverage_risk",
+    "path": "/academy/risk/leverage-as-risk"
+  },
+  {
+    "id": "topic_discipline",
+    "path": "/academy/discipline/trading-plan"
+  },
+  {
+    "id": "topic_entry_exit_rules",
+    "path": "/academy/discipline/entry-and-exit-checklist"
+  },
+  {
+    "id": "topic_bad_day_rules",
+    "path": "/academy/discipline/bad-day-rules"
+  },
+  {
+    "id": "topic_pre_session",
+    "path": "/academy/discipline/pre-session"
+  },
+  {
+    "id": "topic_post_session",
+    "path": "/academy/discipline/post-session"
+  },
+  {
+    "id": "topic_weekly_review",
+    "path": "/academy/discipline/weekly-review"
+  },
+  {
+    "id": "topic_plan_deviations",
+    "path": "/academy/discipline/plan-deviations"
+  },
+  {
+    "id": "topic_pause_after_limit",
+    "path": "/academy/discipline/pause-after-a-limit"
+  },
+  {
+    "id": "topic_basics",
+    "path": "/academy/discipline/systematic-approach"
+  },
+  {
+    "id": "topic_rule_changes",
+    "path": "/academy/discipline/changing-rules-without-overfitting"
+  },
+  {
+    "id": "topic_backtest_rules",
+    "path": "/academy/discipline/backtest-as-a-rule-check"
+  }
+]

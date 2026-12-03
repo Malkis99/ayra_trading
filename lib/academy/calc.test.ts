@@ -31,6 +31,21 @@ describe("calculations behind the materials", () => {
     both("topic_risk_mgmt", "30 × 10 × 0.33 = $99", "30 × 10 × 0,33 = 99 $");
     both("topic_risk_mgmt", "35 × 10 × 0.33 = $115.50", "35 × 10 × 0,33 = 115,50 $");
     both("topic_risk_mgmt", "$16.50", "16,50 $");
+    // 1R is the risk of the size actually chosen ($99), not the $100 budget
+    expect((115.5 / 99).toFixed(2)).toBe("1.17");
+    expect((0.33 * 30 * 10) / 10_000).toBeCloseTo(0.0099, 10);
+    both("topic_risk_mgmt", "≈ −1.17R", "≈ −1,17R");
+    both("topic_risk_mgmt", "0.99% of the account", "0,99% счёта");
+  });
+
+  it("the spread counted once: fill-to-fill and bid-chart-plus-entry-spread both give 10 pips", () => {
+    const pip = 0.0001;
+    const fills = Math.round((1.1001 - 1.0991) / pip);
+    const chart = Math.round((1.1 - 1.0991) / pip) + Math.round((1.1001 - 1.1) / pip);
+    expect(fills).toBe(10);
+    expect(chart).toBe(10);
+    both("topic_order_types", "1.1001 − 1.0991 = 10 pips", "1,1001 − 1,0991 = 10 пунктов");
+    both("topic_order_types", "9 pips, plus 1 pip of entry spread = 10 pips", "9 пунктов, плюс спред на входе 1 пункт = 10 пунктов");
   });
 
   it("break-even win rate 1/(1+R) and expectancy of 40% winners at 2R", () => {

@@ -4,7 +4,7 @@ import { sources } from "./sources";
 
 export const material: Material = {
   topic: "topic_risk_mgmt",
-  version: "1.1",
+  version: "1.2",
   reviewedAt: "2026-12-03",
   outcomes: [
     l("Выразить риск сделки в деньгах и в процентах от счёта", "Express a trade's risk in money and as a percent of the account"),
@@ -31,7 +31,7 @@ export const material: Material = {
             l("Позиция 0,33 лота, стоп 30 пунктов, стоимость пункта 10 $ на лот: плановый убыток 30 × 10 × 0,33 = 99 $.", "A 0.33-lot position, a 30-pip stop, pip value $10 per lot: planned loss 30 × 10 × 0.33 = $99."),
             l("На новости цена проскочила стоп, выход на 5 пунктов дальше: 35 × 10 × 0,33 = 115,50 $.", "On a news release the price jumped the stop and the exit came 5 pips further: 35 × 10 × 0.33 = $115.50."),
           ],
-          result: l("Фактический убыток на 16,50 $ больше планового. Числа условные; на гэпе разница может быть намного больше.", "The actual loss is $16.50 more than planned. Hypothetical numbers; on a gap the difference can be much larger.") },
+          result: l("Фактический убыток на 16,50 $ больше планового. В R: 1R = 99 $ (риск выбранного объёма), убыток 115,50 $ ≈ −1,17R. Числа условные; на гэпе разница может быть намного больше.", "The actual loss is $16.50 more than planned. In R: 1R = $99 (the risk of the chosen size), the $115.50 loss ≈ −1.17R. Hypothetical numbers; on a gap the difference can be much larger.") },
         { kind: "callout", tone: "note", text: l(
           "Какой процент риска выбрать — решение вашего плана. Многие ограничивают его небольшой долей счёта, чтобы серия убытков не была разрушительной (см. тему о просадке), и оставляют запас на возможное проскальзывание.",
           "Which risk percent to choose is your plan's decision. Many keep it to a small share of the account so that a losing streak is not destructive (see the drawdown topic), and leave room for possible slippage.") },
@@ -50,7 +50,7 @@ export const material: Material = {
             l("100 ÷ 250 = 0,40 лота.", "100 ÷ 250 = 0.40 lot."),
             l("Если стоп 30 пунктов: 100 ÷ 300 = 0,333… → вниз до шага 0,01 = 0,33 лота.", "If the stop is 30 pips: 100 ÷ 300 = 0.333… → down to the 0.01 step = 0.33 lot."),
           ],
-          result: l("Шире стоп — меньше позиция; плановый риск в деньгах остаётся тем же. 0,34 лота при стопе 30 пунктов дали бы плановый риск 102 $.", "A wider stop means a smaller position; the planned money at risk stays the same. 0.34 lot with a 30-pip stop would put $102 at planned risk.") },
+          result: l("Шире стоп — меньше позиция, а плановый риск не превышает бюджет: 0,40 лота × 25 × 10 = 100 $; 0,33 лота × 30 × 10 = 99 $ (0,99% счёта). 0,34 лота дали бы 102 $ — больше бюджета.", "A wider stop means a smaller position, and the planned risk stays within the budget: 0.40 lot × 25 × 10 = $100; 0.33 lot × 30 × 10 = $99 (0.99% of the account). 0.34 lot would mean $102 — over the budget.") },
         { kind: "claim", claim: "method", text: l(
           "Для валютной пары, где доллар — вторая валюта (EUR/USD, GBP/USD), при счёте в долларах один пункт на стандартный лот считается так: 0,0001 × 100 000 = 10 $. Для других пар и валют счёта стоимость пункта другая — смотрите спецификацию у брокера.",
           "For a pair quoted in US dollars (EUR/USD, GBP/USD) and a dollar account, one pip on a standard lot works out as 0.0001 × 100,000 = $10. For other pairs and account currencies the pip value differs — check your broker's specification.") },
@@ -64,7 +64,7 @@ export const material: Material = {
           "**1R** — плановый риск сделки. Если цель в два раза дальше стопа, сделка «на 2R»: при успехе прибыль равна двум рискам.",
           "**1R** is the trade's planned risk. If the target is twice as far as the stop, the trade is «2R»: when it works, the profit equals two risks.") },
         { kind: "formula", text: l("Безубыточная доля прибыльных = 1 ÷ (1 + R)", "Break-even win rate = 1 ÷ (1 + R)"),
-          note: l("Без учёта спреда, комиссий и проскальзывания; они поднимают нужную долю.", "Spread, fees and slippage excluded; they raise the required win rate.") },
+          note: l("Модель: выигрыш +R, проигрыш −1R; без спреда, комиссий и проскальзывания — они поднимают нужную долю.", "Model: a win is +R, a loss is −1R; spread, fees and slippage excluded — they raise the required win rate.") },
         { kind: "figure", figure: "breakeven-winrate", caption: l(
           "Сколько процентов сделок должны быть прибыльными, чтобы выйти в ноль при разном R.",
           "What share of trades must win to break even at different R.") },
@@ -87,7 +87,7 @@ export const material: Material = {
           steps: [
             l("Выигрыш 200 $, проигрыш 100 $.", "Win $200, loss $100."),
             l("0,4 × 200 − 0,6 × 100 = 80 − 60 = +20 $ на сделку в среднем.", "0.4 × 200 − 0.6 × 100 = 80 − 60 = +$20 per trade on average."),
-            l("Издержки 5 $ на сделку (спред, комиссия) → около +15 $.", "Costs of $5 per trade (spread, fee) → about +$15."),
+            l("Если 200 $ и 100 $ посчитаны без издержек, а издержки 5 $ на сделку (спред, комиссия) → около +15 $. Если результаты взяты по ценам исполнения, спред в них уже есть — второй раз его не вычитают.", "If the $200 and $100 exclude costs and costs are $5 per trade (spread, fee) → about +$15. If the results come from fill prices, the spread is already in them — do not subtract it again."),
           ],
           result: l("Положительное ожидание — это среднее по многим сделкам, а не обещание по каждой. Проскальзывание на стопах увеличивает средний проигрыш, поэтому для своих сделок берите фактические результаты из журнала. Числа условные.", "Positive expectancy is an average over many trades, not a promise for each one. Slippage on stops raises the average loss, so for your own trades use the actual results from your journal. Hypothetical numbers.") },
         { kind: "callout", tone: "warning", text: l(
@@ -98,7 +98,7 @@ export const material: Material = {
   ],
   mistakes: [
     { mistake: l("Выбирать объём «на глаз», а стоп — под объём", "Choosing size «by eye» and fitting the stop to it"),
-      instead: l("Стоп — из анализа, объём — из формулы. Риск в деньгах одинаков в каждой сделке по плану.", "The stop comes from analysis, size from the formula. The money at risk is the same in every planned trade.") },
+      instead: l("Стоп — из анализа, объём — из формулы. Риск каждой сделки не превышает долю счёта по плану.", "The stop comes from analysis, size from the formula. Each trade's risk stays within the plan's share of the account.") },
     { mistake: l("Округлять лот вверх", "Rounding the lot up"),
       instead: l("Округление вверх превышает риск. Всегда вниз до шага.", "Rounding up exceeds the risk. Always round down to the step.") },
     { mistake: l("Думать, что 1:3 всегда лучше 1:1", "Thinking 1:3 is always better than 1:1"),

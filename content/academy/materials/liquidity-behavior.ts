@@ -4,7 +4,7 @@ import { sources } from "./sources";
 
 export const material: Material = {
   topic: "topic_liquidity_behavior",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   outcomes: [
     l("Объяснить, что такое ликвидность, через спред и заявки у цены", "Explain liquidity through the spread and the orders near the price"),
@@ -20,12 +20,21 @@ export const material: Material = {
         { kind: "definition", term: l("Ликвидность", "Liquidity"), text: l(
           "Возможность купить или продать нужный объём быстро и без заметного сдвига цены. На практике её видно по **спреду** и по **объёму заявок** рядом с текущей ценой.",
           "The ability to buy or sell the size you need quickly without moving the price much. In practice it shows in the **spread** and in the **size of orders** near the current price.") },
-        { kind: "claim", claim: "fact", sources: ["secBidAsk"], text: l(
-          "Спред — разница между лучшей ценой покупки (bid) и лучшей ценой продажи (ask). Узкий спред обычно означает активный рынок с большим числом заявок.",
-          "The spread is the difference between the best bid and the best ask. A narrow spread usually means an active market with many orders.") },
+        { kind: "p", text: l(
+          "Это два разных измерения. **Спред** — разница между лучшим ask и лучшим bid — показывает цену немедленной сделки небольшого объёма. **Глубина** — сколько заявок стоит у цены — показывает, какой объём пройдёт без заметного сдвига. Узкий спред не гарантирует глубины: за лучшей ценой может стоять мало заявок (см. пример в теме об ордерах).",
+          "These are two different measures. The **spread** — the gap between the best ask and the best bid — shows the cost of an immediate small trade. **Depth** — how many orders sit near the price — shows how much size goes through without a noticeable move. A narrow spread does not guarantee depth: there may be few orders behind the best price (see the example in the order types topic).") },
         { kind: "claim", claim: "fact", sources: ["secStopOrders"], text: l(
-          "Стоп-ордер при достижении стоп-цены становится рыночным. Поэтому если много стоп-ордеров стоит у одного уровня, его пробой может вызвать серию рыночных сделок и ускорить движение.",
-          "A stop order becomes a market order when the stop price is reached. So if many stop orders sit near one level, breaking it can set off a series of market trades and speed up the move.") },
+          "Стоп-ордер при достижении стоп-цены становится рыночным.",
+          "A stop order becomes a market order when the stop price is reached.") },
+        { kind: "claim", claim: "fact", sources: ["osler2001"], text: l(
+          "По данным крупного валютного дилера заявки стоп-лосс и тейк-профит заметно скапливаются у круглых чисел (Ослер, ФРБ Нью-Йорка, 2001).",
+          "In data from a large foreign exchange dealer, stop-loss and take-profit orders clustered strongly at round numbers (Osler, New York Fed, 2001).") },
+        { kind: "claim", claim: "fact", sources: ["osler2002"], text: l(
+          "Ослер (2002) нашла на валютном рынке свидетельства, что стоп-лосс ордера способствуют быстрым самоусиливающимся движениям — «ценовым каскадам» — у уровней, где такие ордера скапливаются. Результаты значимы на горизонте часов, но не дней.",
+          "Osler (2002) found evidence in currency markets that stop-loss orders contribute to rapid, self-reinforcing moves — «price cascades» — at levels where such orders cluster. The results are significant over hours, not days.") },
+        { kind: "claim", claim: "interpretation", text: l(
+          "Это не значит, что каждый пробой максимума — «сбор стопов»: где стоят чужие ордера, на графике не видно.",
+          "This does not mean every break of a high is a «stop hunt»: the chart does not show where other people's orders sit.") },
       ],
     },
     {
@@ -38,9 +47,12 @@ export const material: Material = {
           [l("Объём — на биржевых рынках", "Volume — on exchange markets"), l("Намерения «крупного игрока»", "A «big player's» intentions")],
           [l("Обновление максимума и возврат цены", "A new high followed by a return"), l("Был ли это «сбор стопов» или просто сделки", "Whether it was a «stop hunt» or just trading")],
         ] },
-        { kind: "claim", claim: "fact", sources: ["bisFx2025"], text: l(
-          "Спот-рынок валют внебиржевой: у него нет единого стакана и единого публичного объёма. Индикаторы «объёма» в Forex-терминале показывают данные одного поставщика или число тиков.",
-          "The spot FX market is over-the-counter: it has no single order book and no single public volume. «Volume» indicators in a Forex terminal show one provider's data or a tick count.") },
+        { kind: "claim", claim: "fact", sources: ["bisFxCommentary2025"], text: l(
+          "Банк международных расчётов описывает валютный рынок как внебиржевой (OTC) и измеряет его оборот опросом банков и дилеров раз в три года.",
+          "The Bank for International Settlements describes the foreign exchange market as over-the-counter (OTC) and measures its turnover by a survey of banks and dealers every three years.") },
+        { kind: "claim", claim: "interpretation", text: l(
+          "Поэтому у Forex нет единого публичного объёма в реальном времени. Индикатор «объёма» в терминале обычно показывает данные вашего поставщика или число изменений цены (тиков) — что именно, уточните у брокера.",
+          "So Forex has no single public real-time volume. A «volume» indicator in a terminal usually shows your provider's data or the number of price changes (ticks) — check with your broker which.") },
       ],
     },
     {
@@ -62,8 +74,8 @@ export const material: Material = {
           "Концепции ICT и Smart Money (SMC) — «сбор ликвидности», «ордер-блоки», «крупный игрок» — авторские торговые подходы. Они объясняют график через намерения, которые на графике не видны.",
           "ICT and Smart Money Concepts (SMC) — «liquidity grabs», «order blocks», «the big player» — are authors' trading approaches. They explain the chart through intentions the chart does not show.") },
         { kind: "callout", tone: "warning", text: l(
-          "Ни одна торговая школа — ICT, SMC, классический Price Action — не является научно доказанным способом получать прибыль. Подход можно изучать и проверять на своих данных с учётом издержек, но не принимать на веру.",
-          "No trading school — ICT, SMC, classic Price Action — is a scientifically proven way to make a profit. An approach can be studied and tested on your own data including costs, but not taken on faith.") },
+          "Ни одна торговая школа — ICT, SMC, классический Price Action — не гарантирует прибыли. Отдельные механизмы изучались (например, скопление ордеров у круглых чисел), но это не доказывает, что школа целиком прибыльна после издержек. Конкретные правила подхода можно проверять на своих данных, в том числе на периоде, на котором они не подбирались, — но не принимать на веру.",
+          "No trading school — ICT, SMC, classic Price Action — guarantees a profit. Individual mechanisms have been studied (for example, orders clustering at round numbers), but that does not show a whole school is profitable after costs. A school's specific rules can be tested on your own data, including a period they were not fitted on — but not taken on faith.") },
       ],
     },
     {
@@ -99,5 +111,5 @@ export const material: Material = {
     l("ICT, SMC и Price Action — подходы, а не доказанные законы рынка.", "ICT, SMC and Price Action are approaches, not proven market laws."),
     l("Честный анализ: наблюдение → гипотеза → условие опровержения → проверка.", "Honest analysis: observation → hypothesis → refutation condition → test."),
   ],
-  sources: sources("secBidAsk", "secStopOrders", "bisFx2025"),
+  sources: sources("secStopOrders", "osler2001", "osler2002", "bisFxCommentary2025"),
 };

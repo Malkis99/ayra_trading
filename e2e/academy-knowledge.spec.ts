@@ -39,7 +39,7 @@ test("RU 1440: from the map to a published material, its contents, examples, sou
   const topic = page.getByTestId("academy-topic");
   await expect(topic).toHaveAttribute("data-state", "published");
   await expect(topic.getByRole("heading", { level: 1 })).toHaveText("Риск на сделку, размер позиции и соотношение риска к прибыли");
-  await expect(topic.getByTestId("academy-material-meta")).toContainText("Версия 1.1 · редакционная проверка 03.12.2026");
+  await expect(topic.getByTestId("academy-material-meta")).toContainText("Версия 1.2 · редакционная проверка 03.12.2026");
   await expect(topic.getByTestId("academy-planned")).toHaveCount(0);
   await expect(topic.getByRole("heading", { name: "Вы научитесь" })).toBeVisible();
 
@@ -59,6 +59,12 @@ test("RU 1440: from the map to a published material, its contents, examples, sou
   await expect(topic).toContainText("35 × 10 × 0,33 = 115,50 $.");
   await expect(page.locator("#sources").getByRole("link")).toHaveAttribute("href", /^https:\/\/www\.investor\.gov\//);
   await expect(page.locator("#sources")).toContainText("проверено 03.12.2026");
+  // the fact points at its own source: [1] leads to that entry of the list
+  const ref = topic.locator("[data-claim=fact]").first().getByRole("link", { name: /^Источник 1: Investor Bulletin: Stop, Stop-Limit/ });
+  await expect(ref).toHaveText("[1]");
+  await ref.click();
+  await expect(page).toHaveURL(/#source-secStopOrders$/);
+  await expect(page.locator("#source-secStopOrders")).toBeInViewport();
   await expect(topic).toContainText("Не является финансовой рекомендацией");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   if (shots) {
@@ -82,9 +88,9 @@ test("sources open the primary documents in a new tab, with the date they were c
   await page.goto("/academy/fundamental/policy-rate");
   const sources = page.locator("#sources");
   const links = sources.getByRole("link");
-  await expect(links).toHaveCount(5);
+  await expect(links).toHaveCount(9);
   for (const link of await links.all()) {
-    await expect(link).toHaveAttribute("href", /^https:\/\/www\.(federalreserve\.gov|ecb\.europa\.eu)\//);
+    await expect(link).toHaveAttribute("href", /^https:\/\/www\.(federalreserve\.gov|newyorkfed\.org|ecb\.europa\.eu)\//);
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", /noopener/);
   }
@@ -92,6 +98,26 @@ test("sources open the primary documents in a new tab, with the date they were c
   // facts point at a source kind label; the interpretations are marked as such
   await expect(page.locator("[data-claim=fact]").first()).toContainText("Факт");
   await expect(page.locator("[data-claim=interpretation]").first()).toContainText("Интерпретация");
+  // every fact names the exact source behind it; the target range, the actual rate and the tool rates are separate
+  const facts = page.locator("[data-claim=fact]");
+  for (const fact of await facts.all()) await expect(fact.getByTestId("academy-claim-sources").getByRole("link").first()).toHaveAttribute("href", /^#source-/);
+  await expect(page.locator("#which-rate")).toContainText("Эффективная ставка (EFFR)");
+  await expect(facts.filter({ hasText: "медиана, взвешенная по объёму" }).getByRole("link", { name: /Effective Federal Funds Rate/ })).toHaveCount(1);
+});
+
+test("the AC-1 address of the trade journal topic still works: it redirects to the topic's new place", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await visitor(page, "ru");
+  const response = await page.goto("/academy/basics/trade-journal");
+  await expect(page).toHaveURL(/\/academy\/discipline\/trade-journal$/);
+  expect(response?.request().redirectedFrom()?.url()).toMatch(/\/academy\/basics\/trade-journal$/);
+  const topic = page.getByTestId("academy-topic");
+  await expect(topic).toHaveAttribute("data-topic-id", "topic_journal");
+  await expect(topic).toHaveAttribute("data-state", "published");
+  await expect(topic.getByRole("heading", { level: 1 })).toHaveText("Ведение журнала и объективный разбор торговых решений");
+  // the review table judges process and outcome separately, without calling a profit «earned»
+  await expect(topic).not.toContainText("Заслуженный");
+  await expect(topic).toContainText("Одна сделка не доказывает, что план хорош");
 });
 
 test("keyboard: an expandable note opens with Enter; the liquidity topic keeps ICT/SMC as an approach", async ({ page }) => {
@@ -109,7 +135,8 @@ test("keyboard: an expandable note opens with Enter; the liquidity topic keeps I
   const approach = page.locator("[data-claim=approach]");
   await expect(approach).toContainText("Торговый подход");
   await expect(approach).toContainText("ICT и Smart Money (SMC)");
-  await expect(page.getByText("Ни одна торговая школа — ICT, SMC, классический Price Action — не является научно доказанным способом получать прибыль.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Ни одна торговая школа — ICT, SMC, классический Price Action — не гарантирует прибыли.", { exact: false })).toBeVisible();
+  await expect(page.locator("[data-claim=fact]").filter({ hasText: "ценовым каскадам" }).getByRole("link", { name: /Stop-Loss Orders and Price Cascades/ })).toHaveCount(1);
   await expect(page.locator("[data-claim=fact]").filter({ hasText: /ICT|SMC/ })).toHaveCount(0);
 });
 
@@ -133,10 +160,18 @@ test("EN 360: a material reads on a phone — folded contents, no Russian, no si
   if (shots) { await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: `${shots}/material-en-360.png` }); }
 });
 
-for (const lang of ["ru", "en"] as const) {
-  test(`${lang.toUpperCase()} 360: all twelve published materials open, fit the phone and are in one language`, async ({ page }) => {
+// every label of every figure stays inside its view box (the page not overflowing does not prove that)
+const clippedFigureText = (page: Page) => page.locator("[data-testid=academy-material] svg").evaluateAll((svgs) => svgs.flatMap((svg) => {
+  const box = (svg as SVGSVGElement).viewBox.baseVal;
+  return [...svg.querySelectorAll("text")].map((t) => ({ text: t.textContent, b: (t as SVGTextElement).getBBox() }))
+    .filter(({ b }) => b.x < box.x - 0.5 || b.y < box.y - 0.5 || b.x + b.width > box.x + box.width + 0.5 || b.y + b.height > box.y + box.height + 0.5)
+    .map(({ text }) => text);
+}));
+
+for (const [lang, width] of [["ru", 360], ["en", 360], ["ru", 1440], ["en", 1440]] as const) {
+  test(`${lang.toUpperCase()} ${width}: all twelve published materials open, fit the screen, keep figure labels whole and are in one language`, async ({ page }) => {
     test.setTimeout(120_000);
-    await page.setViewportSize({ width: 360, height: 780 });
+    await page.setViewportSize({ width, height: width === 360 ? 780 : 900 });
     await visitor(page, lang);
     for (const url of PUBLISHED) {
       await page.goto(url);
@@ -144,11 +179,12 @@ for (const lang of ["ru", "en"] as const) {
       await expect(topic, url).toHaveAttribute("data-state", "published");
       await expect(page.getByTestId("academy-material").locator("section").first(), url).toBeVisible();
       expect(await overflow(page), url).toBeLessThanOrEqual(0);
+      expect(await clippedFigureText(page), url).toEqual([]);
       // sources keep their original (English) titles; everything else must be in the reader's language
       const text = (await page.locator("[data-testid=academy-material] section:not(#sources)").allInnerTexts()).join("\n");
       if (lang === "en") expect(text, url).not.toMatch(/[А-Яа-яЁё]/);
       else expect(text, url).not.toMatch(/\b(the|and|with|you)\b/);
-      if (shots && url.endsWith("trade-journal")) await page.screenshot({ path: `${shots}/journal-${lang}-360.png` });
+      if (shots && url.endsWith("trade-journal")) await page.screenshot({ path: `${shots}/journal-${lang}-${width}.png` });
     }
   });
 }

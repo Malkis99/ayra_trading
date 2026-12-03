@@ -4,7 +4,7 @@ import { sources } from "./sources";
 
 export const material: Material = {
   topic: "topic_biases",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   outcomes: [
     l("Объяснить, почему решения в условиях неопределённости систематически отклоняются от расчёта", "Explain why decisions under uncertainty systematically deviate from calculation"),
@@ -23,8 +23,8 @@ export const material: Material = {
           "Тверски и Канеман (1974) описали эвристики, которыми люди оценивают вероятности и величины, и показали, что они ведут к предсказуемым ошибкам.",
           "Tversky and Kahneman (1974) described the heuristics people use to judge probabilities and values and showed that they lead to predictable errors.") },
         { kind: "callout", tone: "note", text: l(
-          "Знание об искажении само по себе мало защищает. Работают правила, записанные заранее, и разбор решений после.",
-          "Knowing about a bias protects little on its own. What works is rules written in advance and reviewing decisions afterwards.") },
+          "Знание об искажении само по себе не гарантирует защиты. Этот урок предлагает практическую методику: правила, записанные заранее, и разбор решений после.",
+          "Knowing about a bias does not by itself guarantee protection. This lesson offers a practical method: rules written in advance and reviewing decisions afterwards.") },
       ],
     },
     {
@@ -93,8 +93,8 @@ export const material: Material = {
       title: l("Что помогает на практике", "What helps in practice"),
       blocks: [
         { kind: "claim", claim: "method", text: l(
-          "Защита от искажений — не сила воли, а процедура: решения принимаются по записанным правилам, а разбираются по процессу, а не по прибыли.",
-          "Defence against biases is not willpower but procedure: decisions follow written rules and are reviewed on process, not profit.") },
+          "Не полагаться только на силу воли, а опираться на процедуру: решения принимаются по записанным правилам и разбираются по процессу, а не по прибыли. Это способ организовать работу, а не доказанное средство от искажений.",
+          "Do not rely on willpower alone; lean on a procedure: decisions follow written rules and are reviewed on process, not profit. It is a way to organise the work, not a proven cure for biases.") },
         { kind: "list", items: [
           l("Чек-лист входа и условие, при котором идея неверна, — до сделки.", "An entry checklist and the condition that makes the idea wrong — before the trade."),
           l("Стоп и размер позиции задаются до входа и не сдвигаются против себя.", "Stop and size are set before entry and never moved against you."),
@@ -106,11 +106,11 @@ export const material: Material = {
   ],
   mistakes: [
     { mistake: l("Считать, что знание об искажениях делает вас неуязвимым", "Thinking that knowing about biases makes you immune"),
-      instead: l("Искажения действуют и на тех, кто о них знает. Опирайтесь на правила и разбор.", "Biases affect those who know about them too. Rely on rules and review.") },
+      instead: l("Само знание не гарантирует, что искажение не повлияет на решение. Опирайтесь на правила и разбор.", "Knowing alone does not guarantee a bias will not affect the decision. Rely on rules and review.") },
     { mistake: l("Держать убыток, потому что «цена вернётся к входу»", "Holding a loss because «price will return to entry»"),
       instead: l("Цена входа — якорь, а не ориентир. Выход определяет стоп из плана.", "Entry price is an anchor, not a guide. The plan's stop decides the exit.") },
     { mistake: l("Хвалить себя за прибыльную сделку, нарушившую план", "Praising yourself for a winning trade that broke the plan"),
-      instead: l("Это удачный результат плохого решения. Отмечайте нарушение в журнале.", "That is a lucky outcome of a bad decision. Mark the breach in the journal.") },
+      instead: l("Прибыль не подтверждает решение, нарушившее план. Отмечайте нарушение в журнале.", "A profit does not validate a decision that broke the plan. Mark the breach in the journal.") },
     { mistake: l("Искать только подтверждения своей позиции", "Looking only for confirmation of your position"),
       instead: l("Заранее запишите, что опровергнет идею, и проверяйте это первым.", "Write down in advance what would refute the idea and check it first.") },
   ],
@@ -118,7 +118,7 @@ export const material: Material = {
     l("Искажения — систематические ошибки, эмоции их усиливают.", "Biases are systematic errors; emotions amplify them."),
     l("Подтверждение, якорение и неприятие потерь прямо влияют на вход и выход.", "Confirmation, anchoring and loss aversion directly affect entries and exits."),
     l("Оценивайте решение по процессу, а не по результату одной сделки.", "Judge a decision by process, not by the result of one trade."),
-    l("Работают правила до сделки и разбор после, а не сила воли.", "Rules before the trade and review after work — willpower does not."),
+    l("Практическая методика — правила до сделки и разбор после; знание об искажениях само по себе их не устраняет.", "The practical method is rules before the trade and review after; knowing about biases does not remove them by itself."),
   ],
   sources: sources("tk1974", "nickerson1998", "kt1979", "odean1998", "baronHershey1988"),
 };
