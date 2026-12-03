@@ -540,7 +540,7 @@ function ReportsWorkspace({
                 ] as const
               ).map((key) => (
                 <option key={key} value={key}>
-                  {t[key]}
+                  {key === "all" ? t.allTime : t[key]}
                 </option>
               ))}
             </ReportSelect>

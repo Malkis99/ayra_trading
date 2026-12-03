@@ -89,12 +89,17 @@ test.describe("T6b Journal Dashboard, Calendar & Reports E2E Flow", () => {
 
     // 4. Reports Tab & Process x Outcome Matrix
     await openJournalTab(page, "Отчёты");
+    // Match the Dashboard's 30-day slice explicitly; Reports now defaults to all history.
+    const reportsPeriod = page.getByLabel("Период", { exact: true });
+    await expect(reportsPeriod).toHaveValue("all");
+    await reportsPeriod.selectOption("30d");
     await page.getByTestId("reports-section-process").click();
     await expect(page.locator("text=Матрица «Процесс × Результат»")).toBeVisible();
     await expect(page.locator("text=Правильно")).toBeVisible();
 
     // The same financial slice now lives in Date & Time → Sessions.
     await page.getByTestId("reports-section-time").click();
+    await expect(reportsPeriod).toHaveValue("30d");
     await page.getByRole("button", {name: "Сессии", exact: true}).click();
     await expect(page.getByTestId("reports-table")).toBeVisible();
     const londonR = sumR(recent.filter(trade => trade.session === "london"));
