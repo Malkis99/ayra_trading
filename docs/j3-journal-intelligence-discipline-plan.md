@@ -1,5 +1,9 @@
 # J3 — Journal Intelligence & Discipline Integration
 
+## Обновление J3-B — 3 декабря 2026
+
+На базе `c1d449f2bc01b30f2efd682893af2f4c214af2a6` (J3-A merged) реализован ограниченный read-only adapter и Plan vs Actual в существующем Reports → Process. Evidence 1.1, сохранённый Process Score и финансовые проекции переиспользованы. [Аудит, контракт, проверки и ограничения J3-B](j3b-plan-actual-process-implementation.md). J3-C и любые новые оценки/награды не реализуются. Ниже сохраняется исходный исторический план.
+
 Статус: **исходный архитектурный план; ограниченный Evidence Foundation J3-A реализуется отдельно. J3-B/J3-C не начаты**.
 Дата: 2 декабря 2026. Проверенная база main: `ccda0edbd7b995256411843e28ddad901d3a60f7` (PERF-05). Reports: `30a58435cd60946ef2834f3cddfd33efaf7023d1`, Draft PR #251.
 

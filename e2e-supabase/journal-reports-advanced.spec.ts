@@ -85,6 +85,18 @@ test("Reports uses the synced financial records on two devices, stays readable o
       await page.getByLabel(t.period, { exact: true }).selectOption("all");
       await page.getByLabel(t.unit, { exact: true }).selectOption("money");
       await expect(page.getByTestId("reports-metric-net")).toContainText("1 000");
+      await page.getByTestId("reports-section-process").click();
+      const evidence = page.getByTestId("reports-plan-actual");
+      await expect(evidence).toHaveAttribute("data-state", "cloud_confirmed");
+      await evidence.getByLabel(ru.journal.planActual.day).selectOption("2026-11-02");
+      const day = evidence.getByTestId("evidence-day-2026-11-02");
+      await day.getByText(ru.journal.planActual.details, { exact: true }).click();
+      for (const group of ["plan", "review", "risk"])
+        await day.getByTestId(`evidence-group-${group}`).locator(":scope > summary").click();
+      await expect(day.getByTestId("evidence-opens").locator("dd").first()).toHaveText("2");
+      await expect(day.getByTestId("evidence-score").locator("dd").first()).toHaveText("0");
+      await expect(day.getByTestId("evidence-risk").locator("dd").first()).toHaveText(ru.journal.planActual.unknown);
+      await page.getByTestId("reports-section-overview").click();
     };
     const checkAccount = async (page: typeof p) => {
       for (let cycle = 0; cycle < 1; cycle++) {
@@ -110,6 +122,13 @@ test("Reports uses the synced financial records on two devices, stays readable o
     await check(p);
     await checkAccount(p);
     await a.setOffline(true);
+    await p.getByTestId("reports-section-process").click();
+    const partialEvidence = p.getByTestId("reports-plan-actual");
+    await expect(partialEvidence).toHaveAttribute("data-state", "partial");
+    await partialEvidence.getByLabel(ru.journal.planActual.day).selectOption("2026-11-02");
+    await partialEvidence.getByTestId("evidence-day-2026-11-02").getByText(ru.journal.planActual.details, { exact: true }).click();
+    await partialEvidence.getByTestId("evidence-group-plan").locator(":scope > summary").click();
+    await expect(partialEvidence.getByTestId("evidence-day-2026-11-02").getByTestId("evidence-owner").locator("dd")).toHaveText(ru.journal.planActual.unknown);
     await p.getByTestId("reports-section-risk").click();
     await expect(p.getByTestId("reports-table")).toBeVisible();
     await expect(p.getByText(t.incomplete, { exact: true })).toBeVisible();
