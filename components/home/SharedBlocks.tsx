@@ -8,7 +8,7 @@ import { useApp } from "@/lib/context";
 import { formatString, formatNumber } from "@/lib/i18n";
 import { Sparkline } from "@/components/Sparkline";
 import { DEMO_MARKETS, DEMO_EVENTS } from "@/lib/demo-data";
-import { ACADEMY_TOPICS } from "@/lib/academy-topics";
+import { LEGACY_TOPIC_IDS, loc, topicById, topicHref } from "@/lib/academy/registry";
 import { getDeterministicDailyQuests } from "@/lib/quests";
 import { deviceDayKey } from "@/lib/day-key";
 
@@ -86,7 +86,8 @@ export function CalendarMiniCard() {
 
 export function TopicOfDayCard() {
   const { dict, lang } = useApp();
-  const topics = Object.values(ACADEMY_TOPICS).filter((t) => t.minorSafe);
+  // the same seven topics in the same order as before AC-1 (all of them were safe for 16–17): the day's pick is unchanged
+  const topics = LEGACY_TOPIC_IDS.map((id) => topicById(id)!);
   const dayNumber = Math.floor(Date.parse(todayIso()) / 86_400_000);
   const topic = topics[dayNumber % topics.length];
   if (!topic) return null;
@@ -96,9 +97,9 @@ export function TopicOfDayCard() {
         <BookOpen size={16} className="text-vi" aria-hidden="true" />
         <span>{dict.publicHome.topicTitle}</span>
       </h4>
-      <div className="text-sm font-semibold text-tx">{lang === "ru" ? topic.fallbackTitleRu : topic.fallbackTitleEn}</div>
-      <p className="text-xs text-mu">{lang === "ru" ? topic.fallbackDescRu : topic.fallbackDescEn}</p>
-      <Link href="/academy" className="inline-block text-xs font-semibold text-vi hover:underline">
+      <div className="text-sm font-semibold text-tx">{loc(topic.title, lang)}</div>
+      <p className="text-xs text-mu">{topic.summary && loc(topic.summary, lang)}</p>
+      <Link href={topicHref(topic)} className="inline-block text-xs font-semibold text-vi hover:underline">
         {dict.publicHome.topicLink}
       </Link>
     </div>
