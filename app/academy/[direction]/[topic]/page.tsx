@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { TopicView } from "@/components/academy/TopicView";
 import { directionOf, topicBySlugs, topics } from "@/lib/academy/registry";
+import { materialOf } from "@/lib/academy/materials";
 
 /**
  * One page per topic of the map, built at deploy. Any other address reaches the page and gets the Academy's own
@@ -9,6 +10,8 @@ import { directionOf, topicBySlugs, topics } from "@/lib/academy/registry";
 export const generateStaticParams = () => topics.map((t) => ({ direction: directionOf(t.direction).slug, topic: t.slug }));
 
 export default function AcademyTopicPage({ params }: { params: { direction: string; topic: string } }) {
-  if (!topicBySlugs(params.direction, params.topic)) notFound();
-  return <TopicView directionSlug={params.direction} topicSlug={params.topic} />;
+  const topic = topicBySlugs(params.direction, params.topic);
+  if (!topic) notFound();
+  // only this topic's material goes to the browser
+  return <TopicView directionSlug={params.direction} topicSlug={params.topic} material={materialOf(topic.id)} />;
 }
