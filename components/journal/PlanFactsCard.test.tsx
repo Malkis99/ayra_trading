@@ -23,7 +23,7 @@ describe('Plan-only facts presentation',()=>{
   expect(screen.getByText(dict.journal.planIdentity.unknown)).toBeTruthy();
   expect(screen.getByText('0 / 0')).toBeTruthy();
   expect(screen.getByText('plan:2026-12-01')).toBeTruthy();
-  expect(screen.getByText('plan:2026-12-01').nextElementSibling?.textContent).toBe(data.daily[0].facts.trades.sourceVersions['plan:2026-12-01']);
+  expect(screen.getByText('plan:2026-12-01').nextElementSibling?.textContent).toBe(data.daily[0].facts.savedBeforeFirstTrade.sourceVersions['plan:2026-12-01']);
   const methodology=screen.getByText(dict.journal.planIdentity.methodology).closest('details')!;
   expect(methodology.open).toBe(false);
   expect(methodology.textContent).toContain(dict.journal.planIdentity.definition);
