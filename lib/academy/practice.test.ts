@@ -1,0 +1,168 @@
+import { describe, expect, it } from "vitest";
+import { PRACTICE_SETS } from "@/content/academy/practice";
+import { PRACTICE_CATALOG } from "@/content/academy/practice/catalog";
+import { PUBLISHED_TOPIC_IDS } from "@/content/academy/published";
+import type { ChoiceTask, Localized, NumericTask, PracticeTask, TaskKind } from "@/content/academy/types";
+import { materialOf } from "./materials";
+import { topicById } from "./registry";
+import { answered, check, checkChoice, checkNumeric, formatNumber, parseNumber, summarize, takesMany } from "./practice";
+
+// AC-3 editorial checks of the practice sets: what a reviewer would otherwise verify by hand in every task.
+
+const isLocalized = (v: unknown): v is Localized =>
+  !!v && typeof v === "object" && Object.keys(v as object).sort().join() === "en,ru";
+function texts(value: unknown, out: Localized[] = []): Localized[] {
+  if (isLocalized(value)) out.push(value);
+  else if (Array.isArray(value)) value.forEach((v) => texts(v, out));
+  else if (value && typeof value === "object") Object.values(value).forEach((v) => texts(v, out));
+  return out;
+}
+const CYRILLIC = /[А-Яа-яЁё]/;
+const allTasks = PRACTICE_SETS.flatMap((s) => s.tasks);
+const choiceTasks = allTasks.filter((t): t is ChoiceTask => t.kind !== "numeric");
+const numericTasks = allTasks.filter((t): t is NumericTask => t.kind === "numeric");
+const idPrefix = (topic: string) => `pr-${topic.replace(/^topic_/, "").replace(/_/g, "-")}-`;
+
+describe("Academy practice sets (AC-3)", () => {
+  it("has one set for each of the twelve published materials, and the light catalog matches the files", () => {
+    expect(PRACTICE_SETS.map((s) => s.topic).sort()).toEqual([...PUBLISHED_TOPIC_IDS].sort());
+    expect(PRACTICE_CATALOG.map((c) => c.topic).sort()).toEqual([...PUBLISHED_TOPIC_IDS].sort());
+    for (const c of PRACTICE_CATALOG) expect(PRACTICE_SETS.find((s) => s.topic === c.topic)?.tasks.length, c.topic).toBe(c.tasks);
+    const perDirection = new Map<string, number>();
+    for (const s of PRACTICE_SETS) perDirection.set(topicById(s.topic)!.direction, (perDirection.get(topicById(s.topic)!.direction) ?? 0) + s.tasks.length);
+    expect(perDirection.size).toBe(6);
+    for (const [d, n] of perDirection) expect(n, d).toBeGreaterThanOrEqual(10);
+  });
+
+  it("uses all five task kinds, several kinds in every set, and right answers are not always in the same place", () => {
+    const kinds = new Set<TaskKind>(allTasks.map((t) => t.kind));
+    expect([...kinds].sort()).toEqual(["mistake", "multiple", "numeric", "scenario", "single"]);
+    for (const s of PRACTICE_SETS) expect(new Set(s.tasks.map((t) => t.kind)).size, s.topic).toBeGreaterThanOrEqual(3);
+    // single-answer tasks: no position holds more than half of the right answers
+    const positions = new Map<number, number>();
+    const singles = choiceTasks.filter((t) => !takesMany(t));
+    for (const t of singles) {
+      const i = t.choices.findIndex((c) => c.id === t.correct[0]);
+      positions.set(i, (positions.get(i) ?? 0) + 1);
+    }
+    for (const [i, n] of positions) expect(n, `position ${i}`).toBeLessThanOrEqual(singles.length / 2);
+  });
+
+  it("gives every task a stable, unique id in its topic's sequence", () => {
+    const ids = allTasks.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const s of PRACTICE_SETS) s.tasks.forEach((t, i) => expect(t.id).toBe(`${idPrefix(s.topic)}${String(i + 1).padStart(2, "0")}`));
+  });
+
+  for (const s of PRACTICE_SETS) describe(s.topic, () => {
+    const material = materialOf(s.topic)!;
+
+    it("has 5–8 tasks, a version and a review date, and every task points at a real section of the material", () => {
+      expect(s.tasks.length).toBeGreaterThanOrEqual(5);
+      expect(s.tasks.length).toBeLessThanOrEqual(8);
+      expect(s.version).toMatch(/^\d+\.\d+$/);
+      expect(s.reviewedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      const sections = material.sections.map((x) => x.id);
+      for (const t of s.tasks) expect(sections, t.id).toContain(t.section);
+    });
+
+    it("says everything in both languages: Russian in RU, no Cyrillic in EN", () => {
+      for (const t of texts(s)) {
+        expect(t.ru.trim() === "" && t.en.trim() === "" || (t.ru.trim() !== "" && t.en.trim() !== ""), JSON.stringify(t)).toBe(true);
+        expect(t.en, t.en).not.toMatch(CYRILLIC);
+        if (/[a-z]{4,}/.test(t.en)) expect(t.ru, t.en).toMatch(CYRILLIC);
+      }
+    });
+
+    it("explains every task, and promises no profit", () => {
+      for (const t of s.tasks) {
+        expect(t.prompt.ru.length, t.id).toBeGreaterThan(10);
+        expect(t.explanation.ru.length, t.id).toBeGreaterThan(40);
+      }
+      const all = texts(s).flatMap((t) => [t.ru, t.en]).join("\n");
+      expect(all).not.toMatch(/гарантированн\S* (прибыл|доход)|без риска|guaranteed (profit|return)|risk-free/i);
+    });
+  });
+
+  it("choice tasks: unique choices with feedback, right answers among them, the right number of them", () => {
+    for (const t of choiceTasks) {
+      const ids = t.choices.map((c) => c.id);
+      expect(ids, t.id).toEqual("abcdef".slice(0, ids.length).split(""));
+      expect(ids.length, t.id).toBeGreaterThanOrEqual(3);
+      for (const c of t.choices) expect(c.feedback.ru.length, `${t.id}/${c.id}`).toBeGreaterThan(3);
+      for (const id of t.correct) expect(ids, t.id).toContain(id);
+      expect(new Set(t.correct).size, t.id).toBe(t.correct.length);
+      if (t.kind === "single" || t.kind === "scenario") expect(t.correct, t.id).toHaveLength(1);
+      if (t.kind === "multiple") expect(t.correct.length, t.id).toBeGreaterThanOrEqual(2);
+      // never «all of the above»: at least one choice is wrong
+      expect(t.correct.length, t.id).toBeLessThan(ids.length);
+      // a mistake-finding task lists the record it refers to
+      if (t.kind === "mistake") expect(t.context?.length, t.id).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("numeric tasks: the shown answer appears in the worked solution in both languages; traps are really wrong", () => {
+    for (const t of numericTasks) {
+      expect(Number.isFinite(t.answer), t.id).toBe(true);
+      expect(t.tolerance, t.id).toBeGreaterThanOrEqual(0);
+      expect(t.solution.length, t.id).toBeGreaterThan(0);
+      const en = formatNumber(Math.abs(t.answer), t.decimals, "en");
+      const ru = formatNumber(Math.abs(t.answer), t.decimals, "ru");
+      expect(t.solution.map((x) => x.en).join(" "), `${t.id} ${en}`).toContain(en);
+      expect(t.solution.map((x) => x.ru).join(" "), `${t.id} ${ru}`).toContain(ru);
+      for (const trap of t.traps ?? []) expect(Math.abs(trap.value - t.answer), `${t.id} trap ${trap.value}`).toBeGreaterThan(t.tolerance);
+      // the right answer itself is accepted, and every trap gets its own explanation
+      expect(checkNumeric(t, formatNumber(t.answer, t.decimals, "ru")).correct, t.id).toBe(true);
+      expect(checkNumeric(t, formatNumber(t.answer, t.decimals, "en")).correct, t.id).toBe(true);
+      for (const trap of t.traps ?? []) expect(checkNumeric(t, String(trap.value)).trap, `${t.id} ${trap.value}`).toBe(trap.feedback);
+    }
+  });
+});
+
+describe("checking answers", () => {
+  it("reads numbers the way people type them", () => {
+    expect(parseNumber("0,34")).toBe(0.34);
+    expect(parseNumber(" 0.34 ")).toBe(0.34);
+    expect(parseNumber("1 234,5")).toBe(1234.5);
+    expect(parseNumber("−0,86")).toBe(-0.86);
+    expect(parseNumber("+15 $")).toBe(15);
+    expect(parseNumber("40%")).toBe(40);
+    expect(parseNumber("1.17R")).toBe(1.17);
+    expect(parseNumber("abc")).toBeNull();
+    expect(parseNumber("")).toBeNull();
+    expect(parseNumber("1,2,3")).toBeNull();
+  });
+
+  it("accepts a choice only when the chosen set equals the right one", () => {
+    const t = choiceTasks.find((x) => x.id === "pr-market-participants-03")!;
+    expect(checkChoice(t, ["a", "c"]).correct).toBe(true);
+    expect(checkChoice(t, ["c", "a"]).correct).toBe(true);
+    expect(checkChoice(t, ["a"]).correct).toBe(false);
+    expect(checkChoice(t, ["a", "b", "c"]).correct).toBe(false);
+  });
+
+  it("names the typical mistake behind a wrong number and tells an unreadable one apart", () => {
+    const t = numericTasks.find((x) => x.id === "pr-risk-mgmt-01")!;
+    expect(checkNumeric(t, "0,34")).toEqual({ correct: true });
+    expect(checkNumeric(t, "0.35").trap?.en).toContain("Round down");
+    expect(checkNumeric(t, "0,5")).toEqual({ correct: false, trap: undefined });
+    expect(checkNumeric(t, "около трети")).toEqual({ correct: false, unreadable: true });
+  });
+
+  it("waits for an answer, and counts a whole attempt", () => {
+    const [a, b] = [choiceTasks[0], numericTasks[0]];
+    expect(answered(a, undefined)).toBe(false);
+    expect(answered(a, { kind: "choice", ids: [] })).toBe(false);
+    expect(answered(b, { kind: "numeric", text: "  " })).toBe(false);
+    expect(answered(b, { kind: "numeric", text: "1" })).toBe(true);
+    const verdicts = { [a.id]: check(a, { kind: "choice", ids: a.correct }), [b.id]: check(b, { kind: "numeric", text: "999999" }) };
+    expect(summarize([a, b] as PracticeTask[], verdicts)).toEqual({ total: 2, correct: 1, wrongIds: [b.id] });
+  });
+
+  it("formats numbers for each language", () => {
+    expect(formatNumber(0.34, 2, "ru")).toBe("0,34");
+    expect(formatNumber(1.1004, 4, "en")).toBe("1.1004");
+    expect(formatNumber(-0.86, 2, "ru")).toBe("−0,86");
+    expect(formatNumber(8000, 0, "en")).toBe("8,000");
+  });
+});

@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { PRACTICE_SETS } from "@/content/academy/practice";
+import { SWING_TASK_HIGHS } from "@/content/academy/practice/market-structure";
+import type { NumericTask } from "@/content/academy/types";
+import { averageFill, breakevenWinRate, drawdownAfterLosses, expectancy, positionSize, recoveryGain } from "./calc";
+
+// Every numeric practice answer, recomputed here from the task's data — independently of the number written in the task.
+// A new numeric task without a line here fails the last test.
+
+const PIP = 0.0001;
+const round = (x: number, decimals: number) => Math.round(x * 10 ** decimals) / 10 ** decimals;
+
+/** Swing highs: above the highs of n candles on each side. */
+function swingHighs(highs: number[], n: number): number {
+  let count = 0;
+  for (let i = n; i < highs.length - n; i += 1) {
+    const around = [...highs.slice(i - n, i), ...highs.slice(i + 1, i + 1 + n)];
+    if (around.every((h) => highs[i] > h)) count += 1;
+  }
+  return count;
+}
+
+/** The best ask after a market buy has taken `quantity` from the listed offers. */
+function bestAskAfter(levels: { price: number; size: number }[], quantity: number): number {
+  let left = quantity;
+  for (const level of levels) {
+    if (left < level.size) return level.price;
+    left -= level.size;
+  }
+  throw new Error("book exhausted");
+}
+
+const RECOMPUTED: Record<string, () => number> = {
+  "pr-market-participants-02": () => bestAskAfter([{ price: 1.1002, size: 1 }, { price: 1.1003, size: 2 }, { price: 1.1004, size: 3 }], 4),
+  "pr-order-types-02": () => {
+    const fill = averageFill([{ price: 1.2501, size: 1 }, { price: 1.2502, size: 2 }, { price: 1.2504, size: 5 }], 5);
+    return ((fill - 1.2501) / PIP) * 10 * 5;
+  },
+  "pr-order-types-03": () => (1.2003 - 1.1983) / PIP,
+  "pr-market-structure-03": () => swingHighs(SWING_TASK_HIGHS, 2),
+  "pr-macro-indicators-02": () => 210 - 180,
+  "pr-policy-rate-02": () => ((1 + 0.05) / (1 + 0.03) - 1) * 100,
+  "pr-risk-mgmt-01": () => positionSize(8000, 0.015, 35, 10),
+  "pr-risk-mgmt-02": () => {
+    const lots = positionSize(8000, 0.015, 35, 10);
+    return (41 * 10 * lots) / (35 * 10 * lots);
+  },
+  "pr-risk-mgmt-03": () => breakevenWinRate(1.5) * 100,
+  "pr-risk-mgmt-04": () => expectancy(0.35, 250, 100) - 8,
+  "pr-drawdown-01": () => recoveryGain(0.25) * 100,
+  "pr-drawdown-02": () => drawdownAfterLosses(0.03, 6) * 100,
+  "pr-journal-02": () => -6 / 7,
+};
+
+const numeric = PRACTICE_SETS.flatMap((s) => s.tasks).filter((t): t is NumericTask => t.kind === "numeric");
+
+describe("numeric practice answers, recomputed", () => {
+  for (const t of numeric) {
+    it(`${t.id}: ${t.prompt.en}`, () => {
+      const compute = RECOMPUTED[t.id];
+      expect(compute, "no independent recomputation for this task").toBeDefined();
+      const value = compute();
+      // the stored answer is the recomputed value at the shown precision, and the recomputed value is accepted
+      expect(t.answer).toBeCloseTo(round(value, t.decimals), 10);
+      expect(Math.abs(value - t.answer)).toBeLessThanOrEqual(t.tolerance + 10 ** -t.decimals / 2 + 1e-9);
+    });
+  }
+
+  it("recomputes every numeric task and nothing else", () => {
+    expect(Object.keys(RECOMPUTED).sort()).toEqual(numeric.map((t) => t.id).sort());
+  });
+
+  it("trap values come from the mistakes they describe", () => {
+    expect(round(0.35 * 35 * 10, 2)).toBe(122.5); // rounding up the size
+    expect(swingHighs(SWING_TASK_HIGHS, 1)).toBe(3); // the N = 1 rule
+    expect(round((41 * 10 * 0.34) / 120, 2)).toBe(1.16); // dividing by the budget instead of 1R
+    expect(round((1 / 1.5) * 100, 2)).toBe(66.67); // 1 ÷ R instead of 1 ÷ (1 + R)
+    expect(round(expectancy(0.35, 250, 100) - 16, 1)).toBe(6.5); // costs subtracted twice
+    expect(round(-6 / 25, 2)).toBe(-0.24); // dividing by all trades
+    expect(round(120 / 35, 2)).toBe(3.43); // leaving out the pip value
+  });
+});

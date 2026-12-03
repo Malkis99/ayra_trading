@@ -2,10 +2,11 @@
 
 import React, { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { BarChart3, FlaskConical, PenLine } from "lucide-react";
+import { BarChart3, FlaskConical } from "lucide-react";
 import { Button, EmptyState, Tabs } from "@/components/ui";
 import { useApp } from "@/lib/context";
 import { KnowledgeMap } from "@/components/academy/KnowledgeMap";
+import { PracticeCatalog } from "@/components/academy/PracticeCatalog";
 
 const ACADEMY_TABS = ["knowledge", "practice", "progress", "backtests"] as const;
 type AcademyTab = typeof ACADEMY_TABS[number];
@@ -46,7 +47,7 @@ function AcademySections() {
       <div className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi" role="tabpanel"
         id={`academy-panel-${activeTab}`} aria-labelledby={`academy-tab-${activeTab}`} tabIndex={0}>
         {activeTab === "knowledge" && <KnowledgeMap />}
-        {activeTab === "practice" && <EmptyState icon={<PenLine size={18} />} title={t.practiceEmptyTitle} description={t.practiceEmptyText} action={toMap} />}
+        {activeTab === "practice" && <PracticeCatalog />}
         {activeTab === "progress" && <EmptyState icon={<BarChart3 size={18} />} title={t.progressEmptyTitle} description={t.progressEmptyText} action={toMap} />}
         {activeTab === "backtests" && <EmptyState icon={<FlaskConical size={18} />} title={t.tabs.backtests} description={t.inDev} />}
       </div>
