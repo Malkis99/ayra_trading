@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+
+const movedTopics = JSON.parse(readFileSync(new URL("./content/academy/moved-topics.json", import.meta.url), "utf8"));
+
 /** @type {import('next').NextConfig} */
 if (
   (process.env.AYRA_E2E_AUTH_MOCK === "1" || process.env.AYRA_E2E_AUTH_MOCK === "true") &&
@@ -20,7 +24,9 @@ const nextConfig = {
       has: [{ type: "query", key: "tab", value: "backtest" }],
       destination: "/academy?tab=backtests",
       permanent: true,
-    }];
+    },
+    // Academy topics that moved to another direction keep their old address (content/academy/moved-topics.json)
+    ...movedTopics.map(({ from, to }) => ({ source: from, destination: to, permanent: true }))];
   },
 };
 export default nextConfig;

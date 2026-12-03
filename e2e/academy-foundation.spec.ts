@@ -29,7 +29,7 @@ test("RU 1440: six directions, search with filters that survive Back, an honest 
   const directions = page.getByTestId("academy-directions").getByRole("link");
   await expect(directions).toHaveCount(6);
   await expect(directions.first()).toContainText("Основы трейдинга");
-  await expect(directions.first()).toContainText("15 тем");
+  await expect(directions.first()).toContainText("14 тем");
   await expect(directions.nth(3)).toContainText("11 тем");
   await expect(page.locator("main").getByText(/курс/i)).toHaveCount(0);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -38,9 +38,9 @@ test("RU 1440: six directions, search with filters that survive Back, an honest 
   // search: every word must match; RU and EN titles and keywords both work
   const search = page.getByRole("searchbox", { name: "Поиск по темам" });
   await search.fill("размер позиции");
-  await expect(page.getByTestId("academy-found")).toHaveText("Найдено: 1");
+  await expect(page.getByTestId("academy-found")).toHaveText("Найдено: 2");
   await search.fill("CPI");
-  await expect(page.getByTestId("academy-topic-row")).toHaveText([/ВВП, инфляция, занятость/]);
+  await expect(page.getByTestId("academy-topic-row")).toHaveText([/Макроэкономические показатели и ожидания рынка/]);
   await search.fill("несуществующее слово");
   await expect(page.getByText("Ничего не нашлось")).toBeVisible();
   await page.getByRole("button", { name: "Очистить поиск" }).click();
@@ -65,7 +65,7 @@ test("RU 1440: six directions, search with filters that survive Back, an honest 
   await expect(topic.getByRole("heading", { level: 1 })).toHaveText("Размер позиции от стопа");
   await expect(topic.getByTestId("academy-planned")).toContainText("Материал ещё не опубликован");
   await expect(topic).toContainText("Базовый");
-  await expect(topic.getByTestId("academy-prerequisites").getByRole("link")).toHaveText([/Риск в деньгах и в процентах/, /Стоимость пункта и размер контракта/]);
+  await expect(topic.getByTestId("academy-prerequisites").getByRole("link")).toHaveText([/Риск на сделку, размер позиции/, /Стоимость пункта и размер контракта/]);
   await expect(topic.getByTestId("academy-dependents")).toContainText("Где ставить стоп");
   await expect(topic.getByTestId("academy-minor-note")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Путь" }).getByRole("link")).toHaveText(["Академия", "Управление рисками"]);
@@ -83,9 +83,9 @@ test("RU 1440: six directions, search with filters that survive Back, an honest 
   const direction = page.getByTestId("academy-direction");
   await expect(direction.getByRole("heading", { level: 1 })).toHaveText("Основы трейдинга");
   await expect(direction.getByRole("heading", { level: 2 })).toHaveText([/Как устроен рынок/, /Инструменты/, /Счёт и расчёты/, /Торговый процесс/]);
-  await expect(direction.getByTestId("academy-topic-row")).toHaveCount(15);
+  await expect(direction.getByTestId("academy-topic-row")).toHaveCount(14);
   await direction.getByRole("group", { name: "Уровень" }).getByRole("button", { name: /Средний/ }).click();
-  await expect(direction.getByTestId("academy-topic-row")).toHaveCount(4);
+  await expect(direction.getByTestId("academy-topic-row")).toHaveCount(5);
   await page.getByRole("navigation", { name: "Направление" }).getByRole("link", { name: "Психология трейдера" }).click();
   await expect(page).toHaveURL(/\/academy\/psychology$/);
   await expect(page.getByRole("link", { name: "Психология трейдера" })).toHaveAttribute("aria-current", "page");
@@ -103,7 +103,7 @@ test("keyboard only: search, open a result, Practice and Progress are honestly e
     await page.keyboard.press("Tab");
     if (await page.evaluate(() => document.activeElement?.getAttribute("data-testid") === "academy-topic-row")) break;
   }
-  await expect(page.locator(":focus")).toContainText("Просадка и восстановление");
+  await expect(page.locator(":focus")).toContainText("Серия убытков, просадка и риск разорения");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/academy\/risk\/drawdown-and-recovery$/);
 
@@ -175,7 +175,7 @@ for (const lang of ["ru", "en"] as const) {
       await page.goto("/academy");
       await expect(page.getByRole("tab")).toHaveText(["Knowledge", "Practice", "Progress", "Backtest"]);
       await page.getByRole("searchbox", { name: "Search topics" }).fill("стоп");
-      await expect(page.getByTestId("academy-topic-row").first()).toContainText("Orders: market, limit, stop");
+      await expect(page.getByTestId("academy-topic-row").first()).toContainText("Order types, execution, spread and slippage");
     }
   });
 }
