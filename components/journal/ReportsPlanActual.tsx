@@ -1,20 +1,15 @@
 "use client";
-import React, { useMemo, useState, useSyncExternalStore } from "react";
+import React, { useMemo, useState } from "react";
 import { Clock3, ListChecks, NotebookPen, ClipboardCheck, Lightbulb } from "lucide-react";
-import { useOptionalAuth } from "@/lib/auth/auth-context";
-import { spaceTabChannel } from "@/lib/auth/space-channel";
-import { useGame } from "@/lib/game-context";
-import { useJournal } from "@/lib/journal/context";
 import { journalEvidence } from "@/lib/journal/evidence-context";
 import type { ReportFilters } from "@/lib/journal/reports";
 import type { Dictionary } from "@/lib/i18n/types";
-import { AppStorage } from "@/lib/storage";
+import { useEvidenceSource } from "@/lib/journal/use-evidence-source";
 import { formatString } from "@/lib/i18n";
 import { PlanActualDetails } from "./PlanActualDetails";
 import { ReportSelect, ReportEmpty } from "./ReportsUI";
 import styles from "./Reports.module.css";
 
-const subscribe = (fn: () => void) => spaceTabChannel.subscribe(fn);
 function SummaryCard({ id, title, value, status, icon, tone = "unknown", progress }: {
   id: string; title: string; value: React.ReactNode; status: string; icon: React.ReactNode;
   tone?: "positive" | "negative" | "limited" | "unknown";
@@ -32,18 +27,9 @@ function SummaryCard({ id, title, value, status, icon, tone = "unknown", progres
 export function ReportsPlanActual({ filters, now, names, dict, lang, demo = false }: {
   filters: ReportFilters; now: Date; names: Record<string, string>; dict: Dictionary; lang: string; demo?: boolean;
 }) {
-  const journal = useJournal(), auth = useOptionalAuth(), game = useGame(), t = dict.journal.planActual;
-  const owner = useSyncExternalStore(subscribe, () => AppStorage.getActiveSpaceId(), () => "guest");
-  const generation = auth?.authGeneration ?? 0;
-  const zone = owner.startsWith("account:") ? auth?.profile?.timezone ?? "" : game.gameState.profile?.timezone ?? "UTC";
-  const source = journal.evidenceSourceScope;
-  const data = useMemo(() => journalEvidence(journal.evidenceSnapshot ?? null, {
-    owner, generation, ready: journal.ready,
-    ownerReady: (!auth || (auth.isSpaceReady && !auth.isLoading && auth.activeSpaceId === owner)) && source?.owner === owner && source.generation === generation,
-    profileReady: owner === "guest" ? game.isLoaded : auth?.profileStatus === "loaded" && `account:${auth.profile?.id}` === owner,
-    cloudFlagKnown: journal.cloudFlagKnown, cloudActive: journal.cloudActive, cloudSettled: journal.cloudSettled,
-    online: journal.online, cloudStatus: journal.cloudStatus,
-  }, filters, zone, now.toISOString(), names), [journal, owner, generation, auth, source, game.isLoaded, filters, zone, now, names]);
+  const { snapshot, readiness, timezone } = useEvidenceSource(), t = dict.journal.planActual;
+  const data = useMemo(() => journalEvidence(snapshot, readiness, filters, timezone, now.toISOString(), names),
+    [snapshot, readiness, filters, timezone, now, names]);
   const [selectedDate, setSelectedDate] = useState("");
   const day = data.daily.find(d => d.date === selectedDate) ?? data.daily[0];
   const dateLabel = (value: string) => new Intl.DateTimeFormat(lang, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`));
