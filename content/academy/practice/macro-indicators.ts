@@ -3,7 +3,7 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_macro_indicators",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   tasks: [
     {
@@ -39,7 +39,7 @@ export const practice: PracticeSet = {
       prompt: l("Какой вывод наиболее обоснован?", "Which conclusion is best grounded?"),
       choices: [
         ch("a", "Данные однозначно сильные: важна только новая цифра", "The data are clearly strong: only the new figure matters", "Пересмотр — тоже часть новости; его нельзя пропускать.", "The revision is part of the news too; it cannot be skipped."),
-        ch("b", "Сюрприз +30 тыс. частично перекрыт пересмотром −40 тыс.; реакция может быть сдержанной или смешанной", "The +30k surprise is partly offset by the −40k revision; the reaction may be muted or mixed", "Верно, но это интерпретация: реакция зависит и от контекста, и от других данных дня.", "Right, but it is an interpretation: the reaction also depends on context and other data that day."),
+        ch("b", "Пересмотр −40 тыс. больше сюрприза +30 тыс.: вместе рабочих мест на 10 тыс. меньше, чем рынок ожидал; реакция может быть сдержанной или даже обратной", "The −40k revision outweighs the +30k surprise: together there are 10k fewer jobs than the market expected; the reaction may be muted or even negative", "Верно, но это интерпретация: реакция зависит и от контекста, и от других данных дня.", "Right, but it is an interpretation: the reaction also depends on context and other data that day."),
         ch("c", "Данные плохие, валюта обязательно упадёт", "The data are bad, the currency must fall", "«Обязательно» не следует ни из одной цифры.", "«Must» does not follow from any single figure."),
       ],
       correct: ["b"],

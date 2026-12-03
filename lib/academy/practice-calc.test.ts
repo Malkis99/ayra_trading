@@ -70,6 +70,17 @@ describe("numeric practice answers, recomputed", () => {
     expect(Object.keys(RECOMPUTED).sort()).toEqual(numeric.map((t) => t.id).sort());
   });
 
+  it("pr-macro-indicators-03: the revision outweighs the surprise, as its right answer says", () => {
+    const surprise = 210 - 180;
+    const revision = 110 - 150;
+    expect(surprise + revision).toBe(-10);
+    const task = PRACTICE_SETS.flatMap((s) => s.tasks).find((t) => t.id === "pr-macro-indicators-03")!;
+    const right = task.kind !== "numeric" ? task.choices.find((c) => c.id === task.correct[0])! : undefined;
+    expect(right?.text.ru).toContain("на 10 тыс. меньше");
+    expect(right?.text.en).toContain("10k fewer jobs");
+    expect(JSON.stringify(task)).not.toMatch(/частично|partly/);
+  });
+
   it("trap values come from the mistakes they describe", () => {
     expect(round(0.35 * 35 * 10, 2)).toBe(122.5); // rounding up the size
     expect(swingHighs(SWING_TASK_HIGHS, 1)).toBe(3); // the N = 1 rule

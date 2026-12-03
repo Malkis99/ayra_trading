@@ -3,7 +3,7 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_risk_mgmt",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   tasks: [
     {
@@ -28,7 +28,7 @@ export const practice: PracticeSet = {
       id: "pr-risk-mgmt-02", kind: "numeric", section: "risk",
       context: [
         l("Объём из прошлой задачи: 0,34 лота, стоп 35 пунктов, 10 $ за пункт на лот. Плановый риск: 0,34 × 35 × 10 = 119 $.", "The size from the previous task: 0.34 lot, a 35-pip stop, $10 per pip per lot. Planned risk: 0.34 × 35 × 10 = $119."),
-        l("На новости стоп исполнился на 6 пунктов хуже — выход через 41 пункт.", "On a news release the stop filled 6 pips worse — the exit came after 41 pips."),
+        l("На новости стоп исполнился на 6 пунктов хуже — выход в 41 пункте от входа.", "On a news release the stop filled 6 pips worse — the exit came 41 pips from entry."),
       ],
       prompt: l("Каким был убыток в R (два знака после запятой, без знака минус)?", "What was the loss in R (two decimals, without the minus sign)?"),
       answer: 1.17, tolerance: 0.005, decimals: 2, unit: l("R", "R"),

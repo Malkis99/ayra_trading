@@ -3,7 +3,7 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_psychology",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   tasks: [
     {
@@ -44,11 +44,11 @@ export const practice: PracticeSet = {
     },
     {
       id: "pr-psychology-04", kind: "single", section: "pause",
-      prompt: l("Какое правило записано в форме «если — то» и его можно проверить?", "Which rule is written in «if–then» form and can be checked?"),
+      prompt: l("Какое правило записано в форме «если — то» с условием, которое можно проверить по фактам?", "Which rule is written in «if–then» form with a condition you can check against facts?"),
       choices: [
         ch("a", "«Стараюсь не торговать на эмоциях»", "«I try not to trade on emotion»", "Это пожелание: после сделки нельзя ответить «да» или «нет».", "That is a wish: you cannot answer «yes» or «no» after the trade."),
         ch("b", "«Если два убытка подряд — перерыв 30 минут без новых сделок»", "«If two losses in a row — a 30-minute break with no new trades»", "Верно: ситуация и действие заданы заранее.", "Right: the situation and the action are set in advance."),
-        ch("c", "«Если чувствую уверенность — удваиваю объём»", "«If I feel sure — I double the size»", "Форма «если — то» есть, но правило связывает объём с эмоцией, а не с риском.", "It has the «if–then» form, but it ties size to emotion, not risk."),
+        ch("c", "«Если чувствую уверенность — удваиваю объём»", "«If I feel sure — I double the size»", "Форма «если — то» есть, но условие — ощущение, его не проверить по фактам. И объём здесь растёт от эмоции, а не от риска.", "It has the «if–then» form, but the condition is a feeling that cannot be checked against facts. And size grows from emotion, not from risk."),
         ch("d", "«Быть дисциплинированным»", "«Be disciplined»", "Пожелание без условия и действия.", "A wish with no condition and no action."),
       ],
       correct: ["b"],

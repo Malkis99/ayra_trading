@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PRACTICE_SETS } from "@/content/academy/practice";
 import { PRACTICE_CATALOG } from "@/content/academy/practice/catalog";
@@ -116,6 +118,29 @@ describe("Academy practice sets (AC-3)", () => {
       expect(checkNumeric(t, formatNumber(t.answer, t.decimals, "en")).correct, t.id).toBe(true);
       for (const trap of t.traps ?? []) expect(checkNumeric(t, String(trap.value)).trap, `${t.id} ${trap.value}`).toBe(trap.feedback);
     }
+  });
+});
+
+describe("the review package (docs/academy-ac3-review-package.md)", () => {
+  it("lists every task with its right answer, so the registry cannot drift from the files", () => {
+    const doc = readFileSync(join(process.cwd(), "docs/academy-ac3-review-package.md"), "utf8");
+    for (const t of allTasks) {
+      const row = doc.split("\n").find((line) => line.startsWith(`| \`${t.id}\` |`));
+      expect(row, t.id).toBeDefined();
+      if (t.kind === "numeric") expect(row, t.id).toContain(formatNumber(t.answer, t.decimals, "ru"));
+      else for (const id of t.correct) expect(row, `${t.id}/${id}`).toContain(`${id}) ${t.choices.find((c) => c.id === id)!.text.ru}`);
+      expect(row, t.id).toContain(`#${t.section})`);
+    }
+  });
+});
+
+describe("self-review fixes stay fixed (review package, 2026-12-03)", () => {
+  it("pr-psychology-04 asks for a condition checkable against facts, and a feeling is not one", () => {
+    const t = choiceTasks.find((x) => x.id === "pr-psychology-04")!;
+    expect(t.prompt.ru).toContain("проверить по фактам");
+    expect(t.prompt.en).toContain("check against facts");
+    expect(t.choices.find((c) => c.id === "c")!.feedback.en).toContain("the condition is a feeling that cannot be checked against facts");
+    expect(t.correct).toEqual(["b"]);
   });
 });
 
