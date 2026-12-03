@@ -39,13 +39,13 @@ test("RU 1440: from the map to a published material, its contents, examples, sou
   const topic = page.getByTestId("academy-topic");
   await expect(topic).toHaveAttribute("data-state", "published");
   await expect(topic.getByRole("heading", { level: 1 })).toHaveText("Риск на сделку, размер позиции и соотношение риска к прибыли");
-  await expect(topic.getByTestId("academy-material-meta")).toContainText("Версия 1.0 · редакционная проверка 03.12.2026");
+  await expect(topic.getByTestId("academy-material-meta")).toContainText("Версия 1.1 · редакционная проверка 03.12.2026");
   await expect(topic.getByTestId("academy-planned")).toHaveCount(0);
   await expect(topic.getByRole("heading", { name: "Вы научитесь" })).toBeVisible();
 
   // contents on the side: every section and the three closing parts; a click lands on the section
   const toc = page.getByTestId("academy-toc");
-  await expect(toc.getByRole("link")).toHaveText(["Риск — это сумма до стопа", "Размер позиции", "Соотношение риска к прибыли", "Математическое ожидание", "Типичные ошибки", "Главное", "Источники"]);
+  await expect(toc.getByRole("link")).toHaveText(["Плановый риск: сумма до стопа", "Размер позиции", "Соотношение риска к прибыли", "Математическое ожидание", "Типичные ошибки", "Главное", "Источники"]);
   await toc.getByRole("link", { name: "Типичные ошибки" }).click();
   await expect(page).toHaveURL(/#mistakes$/);
   await expect(page.locator("#mistakes")).toBeInViewport();
@@ -54,7 +54,11 @@ test("RU 1440: from the map to a published material, its contents, examples, sou
   await expect(topic).toContainText("100 ÷ 300 = 0,333… → вниз до шага 0,01 = 0,33 лота.");
   await expect(topic.locator("[data-claim=method]").first()).toContainText("Методика");
   await expect(topic.getByRole("img", { name: /При 1R нужно 50% прибыльных/ })).toBeVisible();
-  await expect(topic).toContainText("внешние источники для них не нужны");
+  // the planned risk is not a guaranteed loss: the stop-order fact is backed by the SEC bulletin
+  await expect(topic.locator("[data-claim=fact]").first()).toContainText("не гарантирует его точный размер");
+  await expect(topic).toContainText("35 × 10 × 0,33 = 115,50 $.");
+  await expect(page.locator("#sources").getByRole("link")).toHaveAttribute("href", /^https:\/\/www\.investor\.gov\//);
+  await expect(page.locator("#sources")).toContainText("проверено 03.12.2026");
   await expect(topic).toContainText("Не является финансовой рекомендацией");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   if (shots) {

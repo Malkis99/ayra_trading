@@ -25,6 +25,14 @@ describe("calculations behind the materials", () => {
     expect(textOf("topic_risk_mgmt")).toContain("$102");
   });
 
+  it("the stop caps the planned loss only: an exit 5 pips beyond a 30-pip stop on 0.33 lot", () => {
+    expect(30 * 10 * 0.33).toBeCloseTo(99, 10);
+    expect(35 * 10 * 0.33).toBeCloseTo(115.5, 10);
+    both("topic_risk_mgmt", "30 × 10 × 0.33 = $99", "30 × 10 × 0,33 = 99 $");
+    both("topic_risk_mgmt", "35 × 10 × 0.33 = $115.50", "35 × 10 × 0,33 = 115,50 $");
+    both("topic_risk_mgmt", "$16.50", "16,50 $");
+  });
+
   it("break-even win rate 1/(1+R) and expectancy of 40% winners at 2R", () => {
     expect(pct(breakevenWinRate(1))).toBe("50.0");
     expect(pct(breakevenWinRate(2))).toBe("33.3");

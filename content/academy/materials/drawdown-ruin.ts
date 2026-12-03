@@ -3,7 +3,7 @@ import { l } from "./l";
 
 export const material: Material = {
   topic: "topic_drawdown",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   outcomes: [
     l("Понять, почему серии убытков неизбежны даже у прибыльной системы", "Understand why losing streaks are inevitable even for a profitable system"),
@@ -56,7 +56,7 @@ export const material: Material = {
       title: l("Риск на сделку решает глубину просадки", "Risk per trade decides how deep the drawdown gets"),
       blocks: [
         { kind: "formula", text: l("Просадка после n убытков подряд = 1 − (1 − r)ⁿ", "Drawdown after n losses in a row = 1 − (1 − r)ⁿ"),
-          note: l("r — доля счёта, которой рискуете в каждой сделке.", "r is the share of the account risked on each trade.") },
+          note: l("r — плановый риск: доля счёта до стопа в каждой сделке. Если стопы исполняются с проскальзыванием, фактическая просадка будет глубже.", "r is the planned risk: the share of the account to the stop on each trade. If stops fill with slippage, the actual drawdown will be deeper.") },
         { kind: "table", caption: l("10 убытков подряд", "10 losses in a row"), head: [l("Риск на сделку", "Risk per trade"), l("Просадка", "Drawdown")], rows: [
           [l("1%", "1%"), l("9,6%", "9.6%")],
           [l("2%", "2%"), l("18,3%", "18.3%")],
@@ -83,8 +83,8 @@ export const material: Material = {
           result: l("Даже положительное ожидание не спасает от разорения при слишком большом риске на сделку.", "Even positive expectancy does not save you from ruin when the risk per trade is too large.") },
         { kind: "details", summary: l("Как считалась таблица", "How the numbers were calculated"), blocks: [
           { kind: "p", text: l(
-            "Перебраны все последовательности выигрышей и проигрышей за 200 сделок с их вероятностями. Каждая сделка меняет счёт на +2r или −r от текущего значения. Учитывается момент, когда счёт впервые опускается до 50%. Это модель: в реальности результаты сделок не одинаковы и не независимы.",
-            "Every sequence of wins and losses over 200 trades was enumerated with its probability. Each trade changes the account by +2r or −r of its current value. The moment the account first drops to 50% is counted. This is a model: in reality trade results are neither identical nor independent.") },
+            "Перебраны все последовательности выигрышей и проигрышей за 200 сделок с их вероятностями. Каждая сделка меняет счёт на +2r или −r от текущего значения: убыток всегда ровно плановый, без проскальзывания и гэпов. Учитывается момент, когда счёт впервые опускается до 50%. Это модель: в реальности результаты сделок не одинаковы и не независимы.",
+            "Every sequence of wins and losses over 200 trades was enumerated with its probability. Each trade changes the account by +2r or −r of its current value: every loss is exactly the planned one, with no slippage or gaps. The moment the account first drops to 50% is counted. This is a model: in reality trade results are neither identical nor independent.") },
         ] },
       ],
     },

@@ -100,6 +100,16 @@ describe("Academy materials (AC-2)", () => {
     expect(texts(FIGURE_LABELS).length).toBeGreaterThan(40);
   });
 
+  it("defines risk per trade as the planned loss and says a stop does not guarantee its exact size", () => {
+    const risk = MATERIALS.find((m) => m.topic === "topic_risk_mgmt")!;
+    const definition = blocks(risk).find((b): b is Extract<Block, { kind: "definition" }> => b.kind === "definition")!;
+    expect(definition.text.ru).toContain("Фактический убыток может оказаться больше — из-за проскальзывания, гэпа или условий исполнения.");
+    expect(definition.text.en).toContain("The actual loss can be larger — because of slippage, a gap or execution conditions.");
+    const fact = blocks(risk).find((b): b is Extract<Block, { kind: "claim" }> => b.kind === "claim" && b.claim === "fact")!;
+    expect(fact.sources).toEqual(["secStopOrders"]);
+    expect(fact.text.en).toContain("does not guarantee its exact size");
+  });
+
   it("puts ICT/SMC only in an approach and states that no school is proven", () => {
     const liquidity = MATERIALS.find((m) => m.topic === "topic_liquidity_behavior")!;
     const approach = blocks(liquidity).filter((b): b is Extract<Block, { kind: "claim" }> => b.kind === "claim" && b.claim === "approach");
