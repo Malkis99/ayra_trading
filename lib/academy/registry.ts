@@ -1,9 +1,10 @@
 import { DIRECTIONS } from "@/content/academy/directions";
 import { TOPICS } from "@/content/academy/topics";
+import { PUBLISHED_TOPIC_IDS } from "@/content/academy/published";
 import type { Direction, DirectionId, Localized, Topic, TopicLevel } from "@/content/academy/types";
 import type { Language } from "@/lib/i18n/types";
 
-export type { Direction, DirectionId, Topic, TopicLevel } from "@/content/academy/types";
+export type { Block, ClaimKind, Direction, DirectionId, Material, Topic, TopicLevel } from "@/content/academy/types";
 
 /** The official knowledge base as the app reads it: lookups, the link graph, search and filters (pure, no storage). */
 
@@ -17,6 +18,18 @@ const directionBySlug = new Map(DIRECTIONS.map((d) => [d.slug, d]));
 export const loc = (text: Localized, lang: Language) => text[lang];
 
 export const topicById = (id: string): Topic | undefined => byId.get(id);
+
+const published = new Set(PUBLISHED_TOPIC_IDS);
+/** Whether a topic has a published material (the material itself: lib/academy/materials.ts, server side). */
+export const isPublished = (topicId: string) => published.has(topicId);
+export const publishedCount = (list: readonly Topic[]) => list.filter((t) => published.has(t.id)).length;
+
+/** The previous and next topic of the same direction, in map order: reading on without going back to the list. */
+export function neighboursOf(t: Topic): { prev?: Topic; next?: Topic } {
+  const list = TOPICS.filter((o) => o.direction === t.direction);
+  const i = list.findIndex((o) => o.id === t.id);
+  return { prev: list[i - 1], next: list[i + 1] };
+}
 export const directionOf = (id: DirectionId): Direction => directionById.get(id)!;
 export const directionBySlugParam = (slug: string): Direction | undefined => directionBySlug.get(slug);
 export const topicBySlugs = (directionSlug: string, topicSlug: string): Topic | undefined => {
@@ -133,5 +146,6 @@ export function validateRegistry(): string[] {
   };
   for (const t of TOPICS) visit(t.id, []);
   for (const id of LEGACY_TOPIC_IDS) if (!byId.has(id)) problems.push(`legacy id ${id} lost`);
+  for (const id of PUBLISHED_TOPIC_IDS) if (!byId.has(id)) problems.push(`published material for unknown topic ${id}`);
   return problems;
 }

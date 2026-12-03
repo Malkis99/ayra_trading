@@ -2,10 +2,10 @@
 
 import React from "react";
 import Link from "next/link";
-import { Brain, CandlestickChart, ChevronRight, Compass, Hourglass, Landmark, ListChecks, ShieldCheck } from "lucide-react";
+import { BookOpenCheck, Brain, CandlestickChart, ChevronRight, Compass, Hourglass, Landmark, ListChecks, ShieldCheck } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { cn } from "@/components/ui";
-import { directionOf, loc, topicHref, type DirectionId, type Topic, type TopicLevel } from "@/lib/academy/registry";
+import { directionOf, isPublished, loc, topicHref, type DirectionId, type Topic, type TopicLevel } from "@/lib/academy/registry";
 
 const ICONS: Record<DirectionId, typeof Brain> = {
   basics: Compass,
@@ -36,7 +36,7 @@ export function LevelBadge({ level }: { level: TopicLevel }) {
   return <span className={cn("inline-flex rounded px-1.5 py-px text-[11px] font-semibold", LEVEL_TONE[level])}>{dict.academy.levels[level]}</span>;
 }
 
-/** The honest state of every topic in AC-1: on the map, material not published. */
+/** A topic whose material is not published yet. */
 export function PlannedBadge() {
   const { dict } = useApp();
   return <span className="inline-flex whitespace-nowrap rounded-full border border-dashed border-line px-2 py-px text-[11px] text-mu">{dict.academy.planned}</span>;
@@ -56,11 +56,30 @@ export function TopicRow({ topic, showPlace = false }: { topic: Topic; showPlace
           {showPlace && <span className="block truncate text-[11px] text-mu">{loc(d.title, lang)} · {loc(section.title, lang)}</span>}
         </span>
         <LevelBadge level={topic.level} />
-        {/* every topic of AC-1 is planned: a quiet mark in lists, the full notice on the topic page */}
-        <span className="shrink-0 text-mu" title={dict.academy.planned}><Hourglass size={13} aria-hidden="true" /><span className="sr-only">{dict.academy.planned}</span></span>
+        <TopicState id={topic.id} />
         <ChevronRight size={14} className="shrink-0 text-mu" aria-hidden="true" />
       </Link>
     </li>
+  );
+}
+
+/** A quiet mark in lists: a book for a published material, an hourglass for one in preparation (legend under the list). */
+export function TopicState({ id }: { id: string }) {
+  const { dict } = useApp();
+  const published = isPublished(id);
+  const text = published ? dict.academy.material.published : dict.academy.planned;
+  const Icon = published ? BookOpenCheck : Hourglass;
+  return <span className={cn("shrink-0", published ? "text-vi" : "text-mu")} title={text} data-state={published ? "published" : "planned"}><Icon size={14} aria-hidden="true" /><span className="sr-only">{text}</span></span>;
+}
+
+/** The legend of the two marks. */
+export function StateLegend() {
+  const { dict } = useApp();
+  return (
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mu">
+      <span className="inline-flex items-center gap-1.5"><BookOpenCheck size={14} className="text-vi" aria-hidden="true" />{dict.academy.material.published}</span>
+      <span className="inline-flex items-start gap-1.5"><Hourglass size={13} className="mt-0.5 shrink-0" aria-hidden="true" />{dict.academy.mapNote}</span>
+    </p>
   );
 }
 

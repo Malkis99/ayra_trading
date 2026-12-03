@@ -3,13 +3,12 @@
 import React, { Suspense, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Hourglass } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { formatString, getPlural } from "@/lib/i18n";
 import { cn } from "@/components/ui";
 import { TOPIC_LEVELS } from "@/content/academy/types";
-import { directionBySlugParam, directionHref, directions, levelCounts, loc, topicsOf, topicsOfSection, type TopicLevel } from "@/lib/academy/registry";
-import { Breadcrumbs, DirectionIcon, TopicRow } from "./parts";
+import { directionBySlugParam, directionHref, directions, levelCounts, loc, publishedCount, topicsOf, topicsOfSection, type TopicLevel } from "@/lib/academy/registry";
+import { Breadcrumbs, DirectionIcon, StateLegend, TopicRow } from "./parts";
 
 const asLevel = (v: string | null): TopicLevel | null => (TOPIC_LEVELS as readonly number[]).includes(Number(v)) ? (Number(v) as TopicLevel) : null;
 
@@ -67,7 +66,7 @@ function DirectionBody({ slug }: { slug: string }) {
         <DirectionIcon id={d.id} />
         <div className="min-w-0">
           <h1 className="font-serif text-2xl font-bold leading-tight text-tx">{loc(d.title, lang)}</h1>
-          <p className="text-xs text-mu">{loc(d.tagline, lang)} · <span className="whitespace-nowrap">{word(all.length)}</span></p>
+          <p className="text-xs text-mu">{loc(d.tagline, lang)} · <span className="whitespace-nowrap">{word(all.length)}</span>{publishedCount(all) > 0 && <> · <span className="whitespace-nowrap text-vi">{formatString(t.material.publishedCount, { count: publishedCount(all) })}</span></>}</p>
         </div>
       </header>
 
@@ -96,7 +95,7 @@ function DirectionBody({ slug }: { slug: string }) {
           );
         })}
       </div>
-      <p className="flex items-start gap-1.5 text-xs text-mu"><Hourglass size={13} className="mt-0.5 shrink-0" aria-hidden="true" />{t.mapNote}</p>
+      <StateLegend />
     </div>
   );
 }

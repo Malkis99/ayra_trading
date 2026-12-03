@@ -3,13 +3,13 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Hourglass, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { formatString, getPlural } from "@/lib/i18n";
 import { cn, EmptyState } from "@/components/ui";
 import { DIRECTION_IDS, TOPIC_LEVELS } from "@/content/academy/types";
-import { directionHref, directions, loc, searchTopics, topicsOf, type DirectionId, type TopicLevel } from "@/lib/academy/registry";
-import { DirectionIcon, TopicRow } from "./parts";
+import { directionHref, directions, loc, publishedCount, searchTopics, topicsOf, type DirectionId, type TopicLevel } from "@/lib/academy/registry";
+import { DirectionIcon, StateLegend, TopicRow } from "./parts";
 
 const asDirection = (v: string | null): DirectionId | null => (DIRECTION_IDS as readonly string[]).includes(v ?? "") ? (v as DirectionId) : null;
 const asLevel = (v: string | null): TopicLevel | null => (TOPIC_LEVELS as readonly number[]).includes(Number(v)) ? (Number(v) as TopicLevel) : null;
@@ -93,13 +93,16 @@ export function KnowledgeMap() {
                   <span className="block font-serif text-[15px] font-semibold leading-tight text-tx">{loc(d.title, lang)}</span>
                   <span className="block truncate text-xs text-mu">{loc(d.tagline, lang)}</span>
                 </span>
-                <span className="shrink-0 text-xs tabular-nums text-mu">{topicsWord(topicsOf(d.id).length)}</span>
+                <span className="shrink-0 text-right text-xs tabular-nums text-mu">
+                  <span className="block">{topicsWord(topicsOf(d.id).length)}</span>
+                  {publishedCount(topicsOf(d.id)) > 0 && <span className="block text-vi">{formatString(t.material.publishedCount, { count: publishedCount(topicsOf(d.id)) })}</span>}
+                </span>
               </Link>
             </li>
           ))}
         </ul>
       )}
-      <p className="flex items-start gap-1.5 text-xs text-mu"><Hourglass size={13} className="mt-0.5 shrink-0" aria-hidden="true" />{t.mapNote}</p>
+      <StateLegend />
     </div>
   );
 }

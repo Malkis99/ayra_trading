@@ -22,12 +22,9 @@ describe("Academy registry (AC-1)", () => {
       expect(counts[1], d.id).toBeGreaterThan(0);
       expect(counts[2] + counts[3], d.id).toBeGreaterThan(0);
     }
-    expect(topics).toHaveLength(77);
+    expect(topics).toHaveLength(78);
   });
 
-  it("publishes no material yet: every topic is honestly «planned»", () => {
-    expect(topics.every((t) => t.material.state === "planned")).toBe(true);
-  });
 
   it("keeps the seven pre-AC-1 ids, in their old order, with a summary for Home's «Topic of the day»", () => {
     expect([...LEGACY_TOPIC_IDS]).toEqual(["topic_journal", "topic_market_structure", "topic_price_action", "topic_risk_mgmt", "topic_basics", "topic_psychology", "topic_discipline"]);
