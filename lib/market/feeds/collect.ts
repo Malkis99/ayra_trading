@@ -19,6 +19,8 @@ import { ONS_LISTS, onsBulletinUrl, onsCalendarUrl, onsGdpResult, onsMoveSequenc
 import { type OnsBudget, type OnsRequestKind, withOnsSlot } from "./ons-budget";
 import { eurostatCalendarUrl, EUROSTAT_SERIES, type EurostatCode, eurostatLatest, eurostatResult, eurostatSchedule, eurostatUrl, parseEurostat } from "./eurostat";
 
+import { produceUpcoming, type UpcomingDb } from "@/lib/notifications/market-upcoming";
+
 /**
  * The collector (docs/market-feeds-plan.md, section 4): reads the official feeds, turns them into calendar events and
  * news, and writes them. The network and the database are passed in, so tests run on saved feed samples.
@@ -98,6 +100,8 @@ export interface CollectOptions {
   eiaKey?: string;
   /** Required by the official Census Data API; server-only, never logged. */
   censusKey?: string;
+  /** NOTIF-02A: the inbox producer of upcoming important events, only when switched on (lib/notifications/market-upcoming.ts). */
+  upcoming?: UpcomingDb;
 }
 
 export interface SourceResult {
@@ -353,6 +357,9 @@ export async function collectFeeds(o: CollectOptions): Promise<{ results: Source
   }
 
   await fastOns;
+  // after this run refreshed the calendar; its own entry in the log, and a failure here stops nothing else
+  const upcoming = o.upcoming;
+  if (upcoming) await run("notify-upcoming", () => produceUpcoming(upcoming, clock()));
   const pruned = o.prune ? await o.db.prune() : null;
   return { results, pruned };
 }

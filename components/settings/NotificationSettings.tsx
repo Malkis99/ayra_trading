@@ -97,7 +97,7 @@ function AccountSettings({ userId, timezone }: { userId: string; timezone: strin
         <tbody>{TYPE_CODES.map((type, index) => <React.Fragment key={type}>
           {(index === 0 || TYPES[TYPE_CODES[index - 1]].group !== TYPES[type].group) && <tr><th colSpan={visibleChannels.length + 1} scope="rowgroup" className="pb-1 pt-4 text-left text-[11px] font-semibold text-vi">{t.groups[TYPES[type].group]}</th></tr>}
           <tr className="border-b border-line/50 last:border-0">
-            <th scope="row" className="py-2 pr-1 text-left text-[11px] font-normal leading-snug text-tx sm:text-xs">{t.types[type]}</th>
+            <th scope="row" className="py-2 pr-1 text-left text-[11px] font-normal leading-snug text-tx sm:text-xs">{t.types[type]}{type === "market_upcoming" && channelAvailable(type, "site") && <span className="mt-0.5 block text-[10px] text-mu">{t.upcomingNote}</span>}</th>
             {visibleChannels.map((channel) => {
             const available = channelAvailable(type, channel);
             const locked = TYPES[type].critical && channel === "site";

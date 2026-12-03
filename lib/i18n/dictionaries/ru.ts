@@ -11,7 +11,8 @@ export const ru = {
     empty: "Пока нет уведомлений", loading: "Загрузка…", retry: "Повторить",
     setup: "Уведомления пока недоступны. Попробуйте позже.",
     error: "Не удалось загрузить или сохранить уведомления. Проверьте соединение и повторите попытку.",
-    signIn: "Войдите в аккаунт, чтобы управлять уведомлениями.", generic: "Уведомление AYRA", open: "Открыть", actual: "Факт", previous: "Предыдущее", source: "Источник",
+    signIn: "Войдите в аккаунт, чтобы управлять уведомлениями.", generic: "Уведомление AYRA", open: "Открыть", actual: "Факт", previous: "Предыдущее", source: "Источник", startsAt: "Начало",
+    upcomingNote: "Сообщаем примерно за полчаса; точное время доставки не гарантируется.",
     retention: "История уведомлений — 90 дней.",
     disclaimer: "Не является финансовой рекомендацией",
     disableAll: "Все уведомления", securityException: "Важные уведомления безопасности остаются включены.",
@@ -24,7 +25,7 @@ export const ru = {
     soon: "Скоро", notConnected: "Не подключено",
     channels: { site: "На сайте", web_push: "Web Push", telegram: "Telegram", email: "Почта", mobile_push: "Мобильные уведомления" },
     types: {
-      market_actual: "Данные и ставки", market_revision: "Пересмотр данных",
+      market_upcoming: "Скоро важное событие", market_actual: "Данные и ставки", market_revision: "Пересмотр данных",
       market_reminder_15: "За 15 минут", market_reminder_5: "За 5 минут", market_statement: "Заявления",
       session_open: "Начало сессии", session_close: "Конец сессии", price_trigger: "Ценовые алерты",
       quest: "Задания", streak: "Серия дней", daily_reward: "Ежедневная награда", journal: "Журнал", weekly_review: "Недельные итоги",

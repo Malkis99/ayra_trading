@@ -13,7 +13,8 @@ export const en: Dictionary = {
     empty: "No notifications yet", loading: "Loading…", retry: "Retry",
     setup: "Notifications are unavailable right now. Please try again later.",
     error: "Could not load or save notifications. Check your connection and try again.",
-    signIn: "Sign in to manage notifications.", generic: "AYRA notification", open: "Open", actual: "Actual", previous: "Previous", source: "Source",
+    signIn: "Sign in to manage notifications.", generic: "AYRA notification", open: "Open", actual: "Actual", previous: "Previous", source: "Source", startsAt: "Starts",
+    upcomingNote: "Sent about half an hour ahead; the exact delivery time is not guaranteed.",
     retention: "Notification history covers 90 days.",
     disclaimer: "Not financial advice",
     disableAll: "All notifications", securityException: "Important security notifications stay on.",
@@ -26,7 +27,7 @@ export const en: Dictionary = {
     soon: "Coming soon", notConnected: "Not connected",
     channels: { site: "On site", web_push: "Web Push", telegram: "Telegram", email: "Email", mobile_push: "Mobile notifications" },
     types: {
-      market_actual: "Data and rates", market_revision: "Data revisions",
+      market_upcoming: "Key event soon", market_actual: "Data and rates", market_revision: "Data revisions",
       market_reminder_15: "15 minutes before", market_reminder_5: "5 minutes before", market_statement: "Statements",
       session_open: "Session start", session_close: "Session end", price_trigger: "Price alerts",
       quest: "Quests", streak: "Day streak", daily_reward: "Daily reward", journal: "Journal", weekly_review: "Weekly review",
