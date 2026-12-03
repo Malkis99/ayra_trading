@@ -2,6 +2,7 @@ import { reportsRu } from "@/lib/journal/reports-messages";
 import { financeRu } from "@/lib/journal/dashboard-finance-messages";
 import { dashboardRu } from "@/lib/journal/dashboard-messages";
 import { riskRu } from "@/lib/journal/risk/messages";
+import { evidenceRu } from "@/lib/journal/evidence-messages";
 export const ru = {
   risk: riskRu,
   notifications: {
@@ -1586,6 +1587,7 @@ export const ru = {
   "failed": "Не удалось восстановить. Проверьте формат, состояние хранилища и актуальность предпросмотра. Существующие записи не заменены.",
   "saving": "Восстановление…"
 },
+    planActual: evidenceRu,
     planIdentity: {
   "methodology": "Как читать показатели",
   "title": "План, процесс и самоанализ",

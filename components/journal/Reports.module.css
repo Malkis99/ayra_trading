@@ -3,6 +3,14 @@
   gap: 14px;
   min-width: 0;
 }
+.evidenceDays { display: grid; gap: 8px; margin-top: 12px; }
+.evidenceDay { border-top: 1px solid rgb(var(--c-line)); padding: 8px 0; }
+.evidenceDay summary { cursor: pointer; font-size: 12px; padding: 8px 0; overflow-wrap: anywhere; }
+.evidenceDay summary:focus-visible { outline: 1px solid rgb(var(--c-vi)); outline-offset: 2px; }
+.evidenceFacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 12px 0; font-size: 12px; }
+.evidenceFacts dt { color: rgb(var(--c-mu)); font-size: 11px; }
+.evidenceFacts dd { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) { .evidenceFacts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .root * {
   min-width: 0;
 }

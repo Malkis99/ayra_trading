@@ -42,6 +42,7 @@ import { formatFinance } from "@/lib/journal/dashboard-finance";
 import type { DashboardUnit } from "@/lib/journal/dashboard";
 import { Button } from "@/components/ui";
 import { ProcessMatrix } from "./ProcessMatrix";
+import { ReportsPlanActual } from "./ReportsPlanActual";
 import {
   ReportBars,
   ReportCurve,
@@ -790,7 +791,7 @@ function ReportsWorkspace({
               {t.financeWarning} · {t.coverage}: {summary.finance.known}/{rows.length}
             </p>
           )}
-        {!rows.length && section !== "backtests" && (
+        {!rows.length && section !== "backtests" && section !== "process" && (
           <ReportEmpty
             title={t[section]}
             description={`${t[`${section}Empty` as keyof typeof t]} ${hasFilters ? t.emptyFiltered : t.emptyRecords}`}
@@ -1085,6 +1086,7 @@ function ReportsWorkspace({
             )}
           </section>
         )}
+        {section === "process" && <ReportsPlanActual filters={filters} now={now} names={names} dict={dict} lang={lang} demo={isDemoMode} />}
         {section === "process" && rows.length > 0 && (
           <>
             <p className={styles.warning}>{t.processHelp}</p>

@@ -187,7 +187,11 @@ describe("Reports tab contract", () => {
         expect(active.hasAttribute("aria-pressed")).toBe(false);
         expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(active.id);
         expect(screen.getByRole("tabpanel").getAttribute("data-section")).toBe(id);
-        messages.add(screen.getByTestId("reports-empty").textContent!);
+        if (id === "process") {
+          // This mock has no owner-tagged repository snapshot: loading must not masquerade as zero data.
+          expect(screen.getByTestId("reports-plan-actual").getAttribute("data-state")).toBe("loading");
+          messages.add(screen.getByTestId("reports-plan-actual").textContent!);
+        } else messages.add(screen.getByTestId("reports-empty").textContent!);
       }
       expect(messages.size).toBe(8);
       fireEvent.keyDown(screen.getByTestId("reports-section-process"), { key: "ArrowRight" });

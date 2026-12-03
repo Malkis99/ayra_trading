@@ -3,6 +3,7 @@ import { financeEn } from "@/lib/journal/dashboard-finance-messages";
 import { dashboardEn } from "@/lib/journal/dashboard-messages";
 import { Dictionary } from "../types";
 import { riskEn } from "@/lib/journal/risk/messages";
+import { evidenceEn } from "@/lib/journal/evidence-messages";
 
 export const en: Dictionary = {
   risk: riskEn,
@@ -1588,6 +1589,7 @@ export const en: Dictionary = {
   "failed": "Restore could not be confirmed. Check format, storage and preview freshness. Existing records were not replaced.",
   "saving": "Restoring…"
 },
+    planActual: evidenceEn,
     planIdentity: {
   "methodology": "How to read these figures",
   "title": "Planning, process and reflection",
