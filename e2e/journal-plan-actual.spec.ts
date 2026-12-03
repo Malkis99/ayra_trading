@@ -37,7 +37,17 @@ for (const lang of ["ru", "en"] as const) for (const width of [360, 390, 768, 10
     await page.getByTestId("reports-section-process").click();
     const panel = page.getByTestId("reports-plan-actual"), day = panel.getByTestId("evidence-day-2026-11-01");
     await expect(panel).toHaveAttribute("data-state", "local");
-    await day.locator(":scope > summary").click();
+    await expect(panel.locator("article")).toHaveCount(4);
+    await expect(panel.getByTestId("evidence-summary-trades")).toContainText("2");
+    await expect(panel.getByTestId("evidence-summary-trades")).toContainText(t.aboveLimit);
+    await expect(panel.getByTestId("evidence-summary-timing")).toContainText(t.afterTrading);
+    await expect(panel.getByTestId("evidence-summary-review")).toContainText(t.reviewEmpty);
+    const details = panel.getByTestId("evidence-details");
+    await expect(details).not.toHaveAttribute("open", "");
+    await details.locator(":scope > summary").focus(); await page.keyboard.press("Enter");
+    await expect(details).toHaveAttribute("open", "");
+    for (const group of ["plan", "prep", "risk", "review"])
+      await panel.getByTestId(`evidence-group-${group}`).locator(":scope > summary").click();
     await expect(day.getByTestId("evidence-opens").locator("dd").first()).toHaveText("2");
     await expect(day.getByTestId("evidence-score").locator("dd").first()).toHaveText("0");
     await expect(day.getByTestId("evidence-review").locator("dd").first()).toHaveText(t.yes);
@@ -54,19 +64,55 @@ for (const lang of ["ru", "en"] as const) for (const width of [360, 390, 768, 10
     await expect(day.getByTestId("evidence-current")).toContainText(t.within);
     await expect(day.getByTestId("evidence-owner").locator("dd")).toHaveText("2");
     await expect(day.getByTestId("evidence-owner-comparison")).toContainText(t.exceeded);
-    await day.getByText(t.sources, { exact: true }).click();
-    await expect(day).toContainText("trade:fold-usd"); await expect(day).toContainText("synthetic-v2-after-entry");
+    await panel.getByTestId("evidence-calculation").locator(":scope > summary").click();
+    await expect(day.getByText("trade:fold-usd", { exact: true })).toBeVisible(); await expect(day).toContainText("synthetic-v2-after-entry");
     for (const id of ["future", "deleted", "imprecise"]) await expect(panel).not.toContainText(`trade:${id}`);
-    if ((lang === "ru" && width === 390) || (lang === "en" && width === 1440)) {
+    if ((lang === "ru" || lang === "en") && (width === 390 || width === 1440)) {
       mkdirSync("docs/screenshots/j3b", { recursive: true });
-      await day.getByText(t.sources, { exact: true }).click();
+      await details.locator(":scope > summary").press("Escape");
+      await expect(details).not.toHaveAttribute("open", "");
       await panel.evaluate(el => el.scrollIntoView({ block: "start" }));
       await page.screenshot({ path: `docs/screenshots/j3b/${lang}-${width}.png`, fullPage: true });
       await context.setOffline(true); await expect(panel).toHaveAttribute("data-state", "local");
-      await expect(day.getByTestId("evidence-current")).toContainText(t.within); await context.setOffline(false);
+      await expect(panel.getByTestId("evidence-summary-trades")).toContainText(t.aboveLimit); await context.setOffline(false);
       await page.reload(); await page.getByTestId("reports-section-process").click(); await expect(panel).toHaveAttribute("data-state", "local");
     }
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(panel.locator("article")).toHaveCount(4);
     expect(await page.evaluate(() => localStorage.getItem("ayra_journal_v1"))).toBe(records);
+    if ((lang === "ru" && width === 390) || (lang === "en" && width === 1440)) {
+      // Synthetic state changes exercise filled, plan-only, multi-day and empty UI without touching real records.
+      const filledRecords = await page.evaluate(() => {
+        const raw = JSON.parse(localStorage.getItem("ayra_journal_v1")!), p = raw.plans[0];
+        p.firstSavedAt = "2026-11-01T04:05:00Z"; p.prepConfirmedAt = "2026-11-01T04:10:00Z";
+        p.limits.maxTrades = 3; p.checklist[0].done = true;
+        p.review = { rating: 4, followedPlan: "yes", followedPlanConfirmedAt: "2026-11-01T23:00:00Z", emotions: ["calm"],
+          whatWorked: "Synthetic observation", whatToImprove: "Synthetic observation", lesson: "Synthetic observation", completedAt: "2026-11-01T23:00:00Z" };
+        raw.plans.push({ ...p, date: "2026-10-31", firstSavedAt: undefined, prepConfirmedAt: undefined, checklist: [], review: undefined, limits: { maxTrades: 0 } });
+        const saved = JSON.stringify(raw); localStorage.setItem("ayra_journal_v1", saved); window.dispatchEvent(new StorageEvent("storage", { key: null })); return saved;
+      });
+      await expect(panel.getByTestId("evidence-summary-trades")).toContainText(t.inLimit);
+      await expect(panel.getByTestId("evidence-summary-prep")).toContainText(t.prepared);
+      await expect(panel.getByTestId("evidence-summary-review")).toContainText(t.reviewFilled);
+      await expect(panel.getByTestId("evidence-summary-review").getByRole("progressbar")).toHaveAttribute("aria-valuenow", "6");
+      await panel.evaluate(el => el.scrollIntoView({ block: "start" }));
+      await page.screenshot({ path: `docs/screenshots/j3b/${lang}-${width}-filled.png`, fullPage: true });
+      await panel.getByLabel(t.day).selectOption("2026-10-31");
+      await expect(panel.getByTestId("evidence-summary-trades")).toContainText(t.inLimit);
+      await expect(panel.getByTestId("evidence-summary-timing")).toContainText(t.noOpens);
+      await expect(panel.getByTestId("evidence-summary-review")).toContainText(t.notConfirmed);
+      expect(await page.evaluate(() => localStorage.getItem("ayra_journal_v1"))).toBe(filledRecords);
+      const emptyRecords = await page.evaluate(() => {
+        const raw = JSON.parse(localStorage.getItem("ayra_journal_v1")!); raw.trades = []; raw.plans = [];
+        const saved = JSON.stringify(raw); localStorage.setItem("ayra_journal_v1", saved); window.dispatchEvent(new StorageEvent("storage", { key: null })); return saved;
+      });
+      await expect(panel).toContainText(t.empty);
+      await expect(panel.locator("article")).toHaveCount(0);
+      expect(await page.evaluate(() => localStorage.getItem("ayra_journal_v1"))).toBe(emptyRecords);
+      await panel.evaluate(el => el.scrollIntoView({ block: "start" }));
+      await page.screenshot({ path: `docs/screenshots/j3b/${lang}-${width}-empty.png`, fullPage: true });
+      expect(await wealth()).toEqual(before);
+    }
     expect(await wealth()).toEqual(before);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(errors).toEqual([]);

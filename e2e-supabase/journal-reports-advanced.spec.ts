@@ -88,8 +88,11 @@ test("Reports uses the synced financial records on two devices, stays readable o
       await page.getByTestId("reports-section-process").click();
       const evidence = page.getByTestId("reports-plan-actual");
       await expect(evidence).toHaveAttribute("data-state", "cloud_confirmed");
+      await evidence.getByLabel(ru.journal.planActual.day).selectOption("2026-11-02");
       const day = evidence.getByTestId("evidence-day-2026-11-02");
-      await day.locator(":scope > summary").click();
+      await day.getByText(ru.journal.planActual.details, { exact: true }).click();
+      for (const group of ["plan", "review", "risk"])
+        await day.getByTestId(`evidence-group-${group}`).locator(":scope > summary").click();
       await expect(day.getByTestId("evidence-opens").locator("dd").first()).toHaveText("2");
       await expect(day.getByTestId("evidence-score").locator("dd").first()).toHaveText("0");
       await expect(day.getByTestId("evidence-risk").locator("dd").first()).toHaveText(ru.journal.planActual.unknown);
@@ -122,7 +125,9 @@ test("Reports uses the synced financial records on two devices, stays readable o
     await p.getByTestId("reports-section-process").click();
     const partialEvidence = p.getByTestId("reports-plan-actual");
     await expect(partialEvidence).toHaveAttribute("data-state", "partial");
-    await partialEvidence.getByTestId("evidence-day-2026-11-02").locator(":scope > summary").click();
+    await partialEvidence.getByLabel(ru.journal.planActual.day).selectOption("2026-11-02");
+    await partialEvidence.getByTestId("evidence-day-2026-11-02").getByText(ru.journal.planActual.details, { exact: true }).click();
+    await partialEvidence.getByTestId("evidence-group-plan").locator(":scope > summary").click();
     await expect(partialEvidence.getByTestId("evidence-day-2026-11-02").getByTestId("evidence-owner").locator("dd")).toHaveText(ru.journal.planActual.unknown);
     await p.getByTestId("reports-section-risk").click();
     await expect(p.getByTestId("reports-table")).toBeVisible();

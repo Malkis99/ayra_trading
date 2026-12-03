@@ -23,7 +23,7 @@ it.each([[ru, "ru"], [en, "en"]] as const)("plan-only data, zero and Unknown rem
   seed();
   const props = { filters: { ...defaultReportFilters(), period: "all" as const }, now, names: {}, dict, lang };
   render(<ReportsPlanActual {...props} />);
-  const day = screen.getByTestId("evidence-day-2026-12-01"); fireEvent.click(day.querySelector(":scope > summary")!);
+  const day = screen.getByTestId("evidence-day-2026-12-01"); fireEvent.click(within(day).getByText(dict.journal.planActual.details));
   expect(within(day).getByTestId("evidence-opens").textContent).toContain("0");
   expect(within(day).getByTestId("evidence-cap").querySelector("dd")?.textContent).toBe("0");
   expect(within(day).getByTestId("evidence-assessment").querySelector("dd")?.textContent).toBe(dict.journal.planActual.unknown);
@@ -61,4 +61,29 @@ it("demo does not project real plans into synthetic trading performance", () => 
   seed(); render(<ReportsPlanActual filters={defaultReportFilters()} now={now} names={{}} dict={en} lang="en" demo />);
   expect(screen.queryByTestId("evidence-day-2026-12-01")).toBeNull();
   expect(screen.getByTestId("reports-plan-actual").textContent).toContain(en.journal.planActual.demo);
+});
+it("keeps the main view to four cards, one disclosure and no raw field names", () => {
+  seed(); const view = render(<ReportsPlanActual filters={defaultReportFilters()} now={now} names={{}} dict={ru} lang="ru" />);
+  expect(screen.getAllByRole("article")).toHaveLength(4);
+  expect(screen.getAllByText(ru.journal.planActual.details)).toHaveLength(1);
+  expect(view.container.querySelector("details")?.open).toBe(false);
+  expect(screen.getByRole("link", { name: ru.journal.planActual.plan }).closest("details")?.open).toBe(false);
+  expect(view.container.textContent).not.toContain("savedBeforeFirstTrade");
+  expect(view.container.textContent).not.toContain("no_explicit_self_assessment");
+  expect(screen.getByTestId("evidence-summary-trades").textContent).toContain(ru.journal.planActual.inLimit);
+});
+it("empty Review and checklist produce at most two factual observations; current excess is not historical guilt", () => {
+  seed(); const p = fake.snapshot!.plans[0];
+  p.checklist = [{ key: "events_checked", done: false }];
+  p.firstSavedAt = "2026-12-01T15:00:00Z";
+  p.review = { rating: 0, followedPlan: "yes", emotions: [], completedAt: "2026-12-01T20:00:00Z" };
+  fake.snapshot!.trades = [{ id: "recorded-open", accountId: "usd", instrument: "EURUSD", status: "open", direction: "long", openedAt: "2026-12-01T14:00:00Z", createdAt: "2026-12-01T14:00:00Z", updatedAt: "2026-12-01T14:00:00Z", source: "import", verification: "imported", emotions: [], mistakes: [], result: "win", schemaVersion: 6 }];
+  render(<ReportsPlanActual filters={defaultReportFilters()} now={now} names={{}} dict={en} lang="en" />);
+  expect(screen.getByTestId("evidence-summary-trades").textContent).toContain(en.journal.planActual.aboveLimit);
+  expect(screen.getByTestId("evidence-summary-timing").textContent).toContain(en.journal.planActual.afterTrading);
+  expect(screen.getByTestId("evidence-summary-review").textContent).toContain(en.journal.planActual.reviewEmpty);
+  const improve = screen.getByRole("complementary", { name: en.journal.planActual.improve });
+  expect(within(improve).getAllByRole("listitem")).toHaveLength(2);
+  expect(improve.textContent).toContain(en.journal.planActual.improveEmptyReview);
+  expect(improve.textContent).not.toContain("violation");
 });
