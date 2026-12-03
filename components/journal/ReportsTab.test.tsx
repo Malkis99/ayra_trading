@@ -65,6 +65,26 @@ afterEach(() => {
   profile.zone = "UTC";
 });
 describe("Reports read-only account workspace", () => {
+  it.each([[ru, "ru"], [en, "en"]] as const)("defaults and resets to all history, retaining a manual period between sections (%s)", (dict, lang) => {
+    const t = dict.journal.reports2;
+    render(<ReportsTab trades={[{ ...trade("OLD", 100), openedAt: "2020-01-01T10:00:00Z", closedAt: "2020-01-01T12:00:00Z" }, trade("NEW", 200)]} accounts={[account]} unit="R" dict={dict} lang={lang} onOpenTrade={vi.fn()} />);
+    const period = screen.getByLabelText(t.period) as HTMLSelectElement;
+    expect(period.value).toBe("all");
+    expect(period.selectedOptions[0].textContent).toBe(t.allTime);
+    expect(screen.getByTestId("reports-metric-trades").textContent).toContain("2");
+    expect(screen.getByTestId("reports-metric-net").textContent).toContain("+3.00 R");
+    fireEvent.change(period, { target: { value: "7d" } });
+    expect(screen.getByTestId("reports-metric-trades").textContent).toContain("1");
+    for (const id of ["time", "symbols", "risk", "strategies", "comparison", "backtests", "process", "overview"]) {
+      fireEvent.click(screen.getByTestId(`reports-section-${id}`));
+      expect(period.value).toBe("7d");
+      expect(screen.getByRole("tabpanel").getAttribute("data-section")).toBe(id);
+    }
+    fireEvent.click(screen.getByRole("button", { name: t.reset }));
+    expect(period.value).toBe("all");
+    expect(screen.getByTestId("reports-metric-trades").textContent).toContain("2");
+    expect(screen.getByTestId("reports-metric-net").textContent).toContain("+3.00 R");
+  });
   it("retains intersected filters between sections and clears them on A → B → Guest → A", () => {
     const open = vi.fn(),
       props = {

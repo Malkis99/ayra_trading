@@ -47,6 +47,19 @@ const trade = (id: string, money: number, extra: Partial<Trade> = {}): Trade => 
 });
 const f = () => ({ ...defaultReportFilters(), period: "all" as const });
 describe("Reports shared financial contract", () => {
+  it("defaults to all history while explicit periods and eligibility remain unchanged", () => {
+    const old = trade("old", 100, { openedAt: "2020-01-01T10:00:00Z", closedAt: "2020-01-01T12:00:00Z" });
+    const recent = trade("recent", 200);
+    const rows = [old, recent, trade("open", 50, { status: "open" }), trade("future", 50, { closedAt: "2027-01-01T12:00:00Z" }), trade("deleted", 50, { deletedAt: "2026-11-30T12:00:00Z" })];
+    expect(defaultReportFilters().period).toBe("all");
+    expect(reportRange(defaultReportFilters(), now, "UTC")).toEqual({ from: "", to: "2026-12-01", valid: true });
+    expect(reportTrades(rows, defaultReportFilters(), now, "UTC")).toEqual([old, recent]);
+    expect(reportTrades(rows, { ...defaultReportFilters(), period: "30d" }, now, "UTC")).toEqual([recent]);
+    expect(reportTrades(rows, { ...defaultReportFilters(), period: "custom", from: "2020-01-01", to: "2020-01-01" }, now, "UTC")).toEqual([old]);
+    expect(reportTrades(rows, { ...defaultReportFilters(), instrument: "GBPUSD" }, now, "UTC")).toEqual([]);
+    const changed = defaultReportFilters(); changed.period = "7d"; changed.accounts.push("a");
+    expect(defaultReportFilters()).toMatchObject({ period: "all", accounts: [] });
+  });
   it.each(["money", "R", "percent"] as const)(
     "matches Dashboard projection for identical rows in %s",
     (unit) => {

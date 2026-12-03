@@ -44,7 +44,7 @@ export interface ReportFilters {
 }
 export const defaultReportFilters = (): ReportFilters => ({
   accounts: [],
-  period: "30d",
+  period: "all",
   from: "",
   to: "",
   instrument: "",
