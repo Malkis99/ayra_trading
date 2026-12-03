@@ -64,7 +64,7 @@ test.describe("Profile", () => {
     await expect(header).toContainText("Новичок пути");
     await expect(header).toContainText("Уровень 1");
     await expect(header.getByRole("progressbar")).toBeVisible();
-    await expect(page.getByTestId("overview-trader")).toContainText("Сделки");
+    await expect(page.getByTestId("overview-trader")).toContainText("Закрытые сделки");
     await header.getByRole("button", { name: "Редактировать профиль" }).click();
     await expect(page.getByRole("tab", { name: "Редактировать профиль" })).toHaveAttribute("aria-selected", "true");
   });
@@ -283,11 +283,15 @@ test.describe("Profile", () => {
 
     // Esc
     await page.getByRole("tab", { name: "Редактировать профиль" }).click();
+    await expect(page).toHaveURL(/tab=edit&from=stats/);
+    await expect(page.getByTestId("edit-profile")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("tab", { name: "Статистика" })).toHaveAttribute("aria-selected", "true");
 
     // browser Back and reload
     await page.getByRole("tab", { name: "Редактировать профиль" }).click();
+    await expect(page).toHaveURL(/tab=edit&from=stats/);
+    await expect(page.getByTestId("edit-profile")).toBeVisible();
     await page.goBack();
     await expect(page.getByRole("tab", { name: "Статистика" })).toHaveAttribute("aria-selected", "true");
     await page.goForward();
