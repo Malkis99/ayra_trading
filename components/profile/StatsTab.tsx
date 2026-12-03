@@ -1,6 +1,6 @@
 "use client";
 
-import { PlanProgress } from "@/components/journal/PlanProgress";
+import { JournalActivity } from "./JournalActivity";
 import React, { useState } from "react";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
@@ -12,7 +12,6 @@ import {
   getCharacterPower,
   getStatBalance,
   getProfileObservations,
-  calculateJournalStats,
   exportProfileDataJSON,
   StatKey,
 } from "@/lib/stats";
@@ -29,9 +28,9 @@ import { Shield, TrendingUp, Brain, Target, Smile, BookOpen, Activity, Zap, Down
  * quests, 8 characteristics, journal, collection, economy, community, records, observations, milestones, export).
  */
 export function StatsTab() {
-  const { dict, showToast, openAddModal } = useApp();
+  const { dict, showToast } = useApp();
   const { gameState } = useGame();
-  const { trades: journalTrades, getAllRecords } = useJournal();
+  const { getAllRecords } = useJournal();
 
   // Stats tab period switch: "7d" | "30d" | "90d" | "all"
   const [statsPeriod, setStatsPeriod] = useState<"7d" | "30d" | "90d" | "all">("30d");
@@ -190,7 +189,7 @@ export function StatsTab() {
           <h3 className="font-serif text-lg font-bold text-tx">
             {dict.profile.activityProfile}
           </h3>
-          <div className="flex gap-1 bg-s2/60 p-1 rounded-xl border border-line text-xs">
+          <div role="group" aria-label={dict.profile.journalEvidence.period} className="flex gap-1 bg-s2/60 p-1 rounded-xl border border-line text-xs">
             {(["7d", "30d", "90d", "all"] as const).map((p) => {
               const keyMap: Record<string, "d7" | "d30" | "d90" | "all"> = {
                 "7d": "d7",
@@ -203,6 +202,7 @@ export function StatsTab() {
                   key={p}
                   type="button"
                   onClick={() => setStatsPeriod(p)}
+                  aria-pressed={statsPeriod === p}
                   className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
                     statsPeriod === p ? "bg-pri text-white font-bold" : "text-mu hover:text-tx"
                   }`}
@@ -377,66 +377,7 @@ export function StatsTab() {
           </div>
         </div>
 
-        <PlanProgress days={statsPeriod === "7d" ? 7 : statsPeriod === "90d" ? 90 : 30} from={statsPeriod === "all" ? "0001-01-01" : undefined}/>
-        {/* BLOCK 6: JournalStats Contract */}
-        {(() => {
-          const jStats = calculateJournalStats(journalTrades, 30);
-
-          return (
-            <div className="p-4 rounded-xl border border-line/60 bg-s2/40 space-y-3 text-xs">
-              <b className="font-bold text-tx block">{dict.profile.statsTab.journal.title}</b>
-              {journalTrades.length === 0 ? (
-                <div className="p-4 rounded-xl border border-line bg-s1 text-center space-y-3">
-                  <div className="text-mu">{dict.profile.statsTab.journal.willAppear}</div>
-                  <button
-                    type="button"
-                    onClick={() => openAddModal("trade")}
-                    className="btn text-xs py-2 px-4 cursor-pointer"
-                  >
-                    {dict.profile.statsTab.journal.recordTradeBtn}
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div className="p-2.5 rounded-lg border border-line bg-s1">
-                    <span className="text-[10px] text-mu block">{dict.journal.dashboard.kpi.trades}</span>
-                    <b className="text-sm font-mono text-tx">{jStats.totalTrades}</b>
-                  </div>
-                  <div className="p-2.5 rounded-lg border border-line bg-s1">
-                    <span className="text-[10px] text-mu block">
-                      {dict.journal.dashboard.filters.period30d} (R)
-                    </span>
-                    <b className={`text-sm font-mono ${jStats.periodRResult > 0 ? "text-emerald-400" : jStats.periodRResult < 0 ? "text-rose-400" : "text-tx"}`}>
-                      {jStats.periodRResult > 0 ? `+${jStats.periodRResult}` : jStats.periodRResult} R
-                    </b>
-                  </div>
-                  <div className="p-2.5 rounded-lg border border-line bg-s1">
-                    <span className="text-[10px] text-mu block">
-                      {dict.journal.planIdentity.assessedRules}
-                    </span>
-                    <b className="text-sm font-mono text-vi">{jStats.ruleCompliancePercent === null ? "—" : `${jStats.ruleCompliancePercent}%`}</b>
-                  </div>
-                  <div className="p-2.5 rounded-lg border border-line bg-s1">
-                    <span className="text-[10px] text-mu block">{dict.journal.processScoreLabel}</span>
-                    <b className="text-sm font-mono text-go">
-                      {jStats.averageProcessScore !== null ? `${jStats.averageProcessScore}/100` : "—"}
-                    </b>
-                  </div>
-                  <div className="p-2.5 rounded-lg border border-line bg-s1">
-                    <span className="text-[10px] text-mu block">{dict.journal.journalStreak}</span>
-                    <b className="text-sm font-mono text-tx">
-                      {jStats.journalStreakDays} {dict.journal.daysShort}
-                    </b>
-                  </div>
-                  <div className="p-2.5 rounded-lg border border-line bg-s1">
-                    <span className="text-[10px] text-mu block">{dict.journal.tabs.notes}</span>
-                    <b className="text-sm font-mono text-tx">{jStats.notesCount}</b>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })()}
+        <JournalActivity period={statsPeriod} />
 
         {/* BLOCK 7: Collection */}
         <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-2 text-xs">

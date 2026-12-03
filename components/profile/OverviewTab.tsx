@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React from "react";
 import Link from "next/link";
-import { ArrowRight, Award, BookOpen, Check, Pencil, Target, Swords, type LucideIcon } from "lucide-react";
+import { ArrowRight, Award, Check, Pencil, Target, Swords, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/lib/auth/auth-context";
 import { xpForNextLevel } from "@/lib/game";
 import { TITLES_CATALOG, titleDisplayName } from "@/lib/titles";
@@ -10,13 +10,11 @@ import { SocialStats } from "./SocialStats";
 import { formatNumber } from "@/lib/i18n";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
-import { useJournal } from "@/lib/journal/context";
-import { calculateKpis } from "@/lib/journal/overview";
 import { todaysQuests } from "@/lib/quests-view";
 import { questShortTitle } from "@/components/quests/quest-text";
 import { questReward } from "@/lib/quests";
 import { recentAchievementViews } from "@/lib/journal/identity-evidence";
-import { PlanProgress } from "@/components/journal/PlanProgress";
+import { JournalActivity } from "./JournalActivity";
 import { formatString } from "@/lib/i18n";
 import { cn } from "@/components/ui/cn";
 
@@ -122,41 +120,17 @@ function OverviewHeader({ onEditProfile }: { onEditProfile: () => void }) {
 export function OverviewTab({ onOpenAchievements, onEditProfile }: { onOpenAchievements: () => void; onEditProfile: () => void }) {
   const { dict, lang } = useApp();
   const { gameState, gameDay, economy } = useGame();
-  const { trades, accounts } = useJournal();
   const o = dict.profile.overviewV2;
-  const tz = gameState.profile?.timezone || "UTC";
-
-  // Same numbers as the Journal KPI strip for the period "all"
-  const k = useMemo(() => calculateKpis(trades, trades, accounts, tz), [trades, accounts, tz]);
   const recent = recentAchievementViews(gameState, economy.mode === "cloud_active" ? economy.achievements : null, 3);
   const quests = todaysQuests(gameState, gameDay).core;
   const doneCount = quests.filter((q) => gameState.completedQuestsToday[q.id]).length;
   const ach = dict.profile.achievements as Record<string, string>;
 
-  const tiles = [
-    { label: o.trades, value: String(k.tradesCount) },
-    { label: o.winRate, value: k.winRate == null ? "—" : `${Math.round(k.winRate * 100)}%` },
-    { label: o.process, value: k.processScore == null ? "—" : `${k.processScore}/100` },
-    { label: o.cleanDays, value: String(k.cleanDays) },
-  ];
-
   return (
     <div className="space-y-4">
       <OverviewHeader onEditProfile={onEditProfile} />
-    <PlanProgress/>
+    <JournalActivity testId="overview-trader" />
     <div className="grid grid-cols-1 gap-4 min-[1700px]:grid-cols-2">
-      <Block icon={BookOpen} title={o.traderTitle} aside={<span className="text-xs text-mu">{o.traderPeriod}</span>} link={{ href: "/journal", label: o.openJournal }} testId="overview-trader">
-        <dl className="grid grid-cols-2 gap-2">
-          {tiles.map((t) => (
-            <div key={t.label} className="rounded-xl border border-line/70 bg-s2/40 px-3 py-2.5">
-              <dt className="truncate text-[11px] text-mu">{t.label}</dt>
-              <dd className="mt-0.5 text-lg font-semibold tabular-nums text-tx">{t.value}</dd>
-            </div>
-          ))}
-        </dl>
-        {k.tradesCount === 0 && <p className="mt-2 text-xs text-mu">{o.noTrades}</p>}
-      </Block>
-
       <Block icon={Target} title={o.goalsTitle} link={{ href: "/quests", label: o.manageGoals }} testId="overview-goals">
         {gameState.customGoals.length === 0 ? (
           <p className="text-sm text-mu">{o.noGoals}</p>
