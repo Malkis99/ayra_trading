@@ -17,6 +17,8 @@ import { SlotPicker } from "@/components/profile/SlotPicker";
 import { sameAppearance } from "@/lib/profile";
 import type { AvatarAppearance } from "@/lib/avatar";
 import type { SlotName } from "@/lib/items";
+import { useProfileScroll } from "@/components/profile/use-profile-scroll";
+import styles from "@/components/profile/ProfileLayout.module.css";
 
 const PROFILE_TABS = ["overview", "stats", "wardrobe", "achievements", "coins", "edit"] as const;
 type ProfileTab = (typeof PROFILE_TABS)[number];
@@ -42,8 +44,8 @@ function tabUrl(pathname: string, tab: ProfileTab, from?: ProfileTab): string {
 type Pending = { kind: "tab"; tab: ProfileTab } | { kind: "href"; href: string };
 
 /**
- * Profile: sticky tabs on top; below, the character stage on the left (sticky, visible on every tab, so there is
- * no second character anywhere) and one wide panel with the active tab on the right. On phones: stage, tabs, panel.
+ * Profile: the original character on the left, tabs and independently scrolling content on the right.
+ * On phones: one natural scroll flow, stage first, then sticky tabs and the active panel.
  * Every tab change is a history entry (?tab=), so the browser Back button and reload work.
  */
 export default function ProfilePage() {
@@ -53,6 +55,7 @@ export default function ProfilePage() {
   const pathname = usePathname();
   const params = useSearchParams();
   const tab = tabFromParam(params.get("tab"));
+  const scroll = useProfileScroll(tab);
   const fromParam = params.get("from");
   const editFrom: ProfileTab = isTab(fromParam) && fromParam !== "edit" ? fromParam : "overview";
   const t = dict.profile.tabsV3;
@@ -169,22 +172,22 @@ export default function ProfilePage() {
   const btn = "inline-flex min-h-[44px] items-center justify-center rounded-xl px-4 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
 
   return (
-    <div className="mx-auto grid w-full max-w-[1440px] grid-cols-1 gap-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)] lg:gap-5">
-      {/* Sticky tabs right under the site top bar: graphite, light blur, thin bottom line */}
-      <div className="sticky -top-4 z-20 order-2 -mx-4 min-w-0 bg-ink/85 px-4 backdrop-blur-md md:-top-6 md:-mx-6 md:px-6 lg:order-none lg:col-span-2" data-testid="profile-tabs">
-        <Tabs idPrefix="profile" label={t.label} value={tab} onChange={go} items={PROFILE_TABS.map((id) => ({ id, label: t[id] }))} />
-      </div>
-
-      <aside className="order-1 min-w-0 lg:sticky lg:top-[64px] lg:order-none lg:self-start">
+    <div ref={scroll.root} className={styles.layout} data-testid="profile-layout">
+      <aside ref={scroll.stage} className={styles.stage}>
         <CharacterStage appearance={draft} onSlotClick={setSlot} selectedSlot={slot} />
       </aside>
-
+      <div className={styles.right}>
+        <div className={styles.tabs} data-testid="profile-tabs">
+          <Tabs idPrefix="profile" label={t.label} value={tab} onChange={go} items={PROFILE_TABS.map((id) => ({ id, label: t[id] }))} />
+        </div>
+        <div ref={scroll.content} className={styles.content} data-testid="profile-content-scroll">
       <section
         role="tabpanel"
         id={`profile-panel-${tab}`}
         aria-labelledby={`profile-tab-${tab}`}
         key={tab}
-        className="order-3 min-w-0 rounded-2xl border border-line/70 bg-s1/30 p-3 motion-safe:animate-[ayraFade_200ms_ease-out] sm:p-4 lg:order-none lg:min-h-[560px]"
+        tabIndex={0}
+        className={`${styles.panel} motion-safe:animate-[ayraFade_200ms_ease-out]`}
       >
         {tab === "overview" && <OverviewTab onOpenAchievements={() => go("achievements")} onEditProfile={() => go("edit")} />}
         {tab === "stats" && <StatsTab />}
@@ -198,6 +201,8 @@ export default function ProfilePage() {
         {tab === "coins" && <CoinsTab />}
         {tab === "edit" && <EditProfileTab onExit={exitEditor} onDirtyChange={setEditDirty} saveRef={saveEditRef} />}
       </section>
+        </div>
+      </div>
 
       <SlotPicker slot={slot} onClose={() => setSlot(null)} />
 

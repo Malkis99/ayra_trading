@@ -1,0 +1,18 @@
+.layout { width: 100%; max-width: 1440px; margin-inline: auto; min-width: 0; }
+.stage { min-width: 0; }
+.right { min-width: 0; margin-top: 1rem; }
+.tabs { position: sticky; top: -1rem; z-index: 20; background: rgb(var(--c-ink) / .94); backdrop-filter: blur(12px); }
+.content { min-width: 0; margin-top: 1rem; }
+.panel { min-width: 0; border-radius: 1rem; border: 1px solid rgb(var(--c-line) / .7); background: rgb(var(--c-s1) / .3); padding: .75rem; }
+.panel:focus-visible { outline: 2px solid rgb(var(--c-vi)); outline-offset: -2px; }
+@media (min-width: 640px) { .panel { padding: 1rem; } }
+@media (min-width: 768px) { .tabs { top: -1.5rem; } }
+@media (min-width: 1024px) {
+  .shell { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .shell > footer { flex: none; margin-top: 1rem; padding-top: .5rem; }
+  .layout { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: 1.25rem; flex: 1; min-height: 0; }
+  .stage { overflow-y: auto; overscroll-behavior-y: contain; }
+  .right { display: flex; flex-direction: column; min-height: 0; margin-top: 0; }
+  .tabs { position: relative; top: auto; flex: none; }
+  .content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
+}

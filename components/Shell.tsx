@@ -3,6 +3,7 @@
 import React, { useEffect, useCallback, useState } from "react";
 import { Logo } from "@/components/brand/Logo";
 import { SiteFooter } from "@/components/brand/SiteFooter";
+import profileLayout from "@/components/profile/ProfileLayout.module.css";
 import { usePathname, useRouter } from "next/navigation";
 import { AppProvider } from "@/lib/context";
 import { GameProvider, useGame } from "@/lib/game-context";
@@ -255,7 +256,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
         <DeletedAccountNotice />
 
         {/* Internal Scrollable Main Content */}
-        <main className="relative z-10 flex-1 overflow-y-auto p-4 md:p-6 pb-20 md:pb-6">
+        <main data-profile-layout={pathname === "/profile" ? "" : undefined} className={`relative z-10 flex-1 overflow-y-auto p-4 md:p-6 pb-20 md:pb-6 ${pathname === "/profile" ? profileLayout.shell : ""}`}>
           {children}
           <SiteFooter />
         </main>
