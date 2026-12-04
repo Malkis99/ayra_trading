@@ -27,6 +27,8 @@ const KNOWN_SUFFIXES = new Set(Object.values(UNIT_SUFFIXES).flat());
  */
 export const MAX_WHOLE_DIGITS = 15;
 export const MAX_DECIMALS = 20;
+/** The longest text the answer field takes and a saved attempt keeps (AC-4a); longer text is never an answer. */
+export const MAX_ANSWER_TEXT = 500;
 
 export type Reading =
   | { ok: true; value: number; /** decimals actually written, trailing zeros not counted; never above MAX_DECIMALS */ decimals: number }
@@ -44,6 +46,7 @@ export type Reading =
  */
 const NUMBER = /^([+\-−])?\s*(\$)?\s*(\d{1,3}(?:[   ]\d{3})+|\d+)(?:[.,](\d+))?(?:\s*(.+))?$/;
 export function readAnswer(input: string, unit: AnswerUnit): Reading {
+  if (input.length > MAX_ANSWER_TEXT) return { ok: false, reason: "range" };
   const m = NUMBER.exec(input.trim());
   if (!m) return { ok: false, reason: "unreadable" };
   const [, sign, dollar, whole, fraction = "", rest = ""] = m;

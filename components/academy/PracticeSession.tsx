@@ -9,12 +9,17 @@ import type { Language } from "@/lib/i18n/types";
 import { Button, cn } from "@/components/ui";
 import type { Localized } from "@/content/academy/types";
 import {
-  MAX_DECIMALS, MAX_WHOLE_DIGITS, answered, check, formatNumber, givenNumber, precisionStep, summarize, takesMany,
+  MAX_ANSWER_TEXT, MAX_DECIMALS, MAX_WHOLE_DIGITS, answered, check, formatNumber, givenNumber, precisionStep, summarize, takesMany,
   type Answer, type ChoiceTask, type NumericTask, type PracticeSet, type PracticeTask, type Verdict,
 } from "@/lib/academy/practice";
+import {
+  addResult, clearDraft, draftOf, newAttemptId, restoreDraft, saveDraft, type AcademyProgress, type Round,
+} from "@/lib/academy/progress";
+import type { ProgressSnapshot, ProgressWrite } from "@/lib/storage/academy-progress";
+import { writeError } from "./ProgressParts";
 
-type Round = "all" | "mistakes";
 interface Attempt {
+  id: string;
   round: Round;
   ids: string[];
   index: number;
@@ -22,13 +27,31 @@ interface Attempt {
   verdicts: Record<string, Verdict>;
   done: boolean;
 }
-const fresh = (ids: string[], round: Round): Attempt => ({ round, ids, index: 0, answers: {}, verdicts: {}, done: false });
+const fresh = (ids: string[], round: Round): Attempt => ({ id: newAttemptId(), round, ids, index: 0, answers: {}, verdicts: {}, done: false });
 
-/** One topic's practice. The attempt lives in this component's state only: nothing is stored, sent or rewarded (AC-3). */
-export function PracticeSession({ set, sections, materialHref }: { set: PracticeSet; sections: Record<string, Localized>; materialHref: string }) {
+export interface SessionStore {
+  /** The space's progress when the session opened (the session is remounted on a space switch). */
+  snapshot: ProgressSnapshot;
+  update: (change: (progress: AcademyProgress) => AcademyProgress) => ProgressWrite;
+}
+
+/**
+ * One topic's practice (AC-3). AC-4a keeps the attempt on this device: an unfinished one is saved after every change and
+ * restored on the next visit, a finished round goes into the topic's history. Nothing is sent or rewarded.
+ */
+export function PracticeSession({ set, sections, materialHref, store }: { set: PracticeSet; sections: Record<string, Localized>; materialHref: string; store: SessionStore }) {
   const { dict, lang } = useApp();
   const t = dict.academy.practice;
-  const [attempt, setAttempt] = useState<Attempt>(() => fresh(set.tasks.map((x) => x.id), "all"));
+  const tp = dict.academy.progress;
+  const [start] = useState(() => {
+    const entry = store.snapshot.available ? store.snapshot.reading.progress.topics[set.topic] : undefined;
+    const restored = restoreDraft(entry?.draft, set);
+    return { restored, stale: !!entry?.draft && !restored };
+  });
+  const [attempt, setAttempt] = useState<Attempt>(() => (start.restored ? { ...start.restored, done: false } : fresh(set.tasks.map((x) => x.id), "all")));
+  const [notice, setNotice] = useState<"resumed" | "stale" | null>(start.restored ? "resumed" : start.stale ? "stale" : null);
+  const [saveError, setSaveError] = useState("");
+  const [resultSaved, setResultSaved] = useState<boolean | null>(null);
   const byId = new Map(set.tasks.map((x) => [x.id, x]));
   const tasks = attempt.ids.map((id) => byId.get(id)!);
   const task = tasks[attempt.index];
@@ -46,6 +69,34 @@ export function PracticeSession({ set, sections, materialHref }: { set: Practice
     else headingRef.current?.focus();
   }, [attempt.done, attempt.index, attempt.round, verdict]);
 
+  // the attempt is saved after every change; a finished round goes into the history and takes its draft along
+  const { update } = store;
+  useEffect(() => {
+    if (attempt.done) {
+      const summary = summarize(attempt.ids.map((id) => byId.get(id)!), attempt.verdicts);
+      const write = update((p) => addResult(p, set.topic, {
+        id: attempt.id, setVersion: set.version, round: attempt.round, finishedAt: new Date().toISOString(),
+        total: summary.total, correct: summary.correct, wrongIds: summary.wrongIds,
+      }));
+      setResultSaved(write.ok);
+      setSaveError(writeError(write, tp.errors));
+      return;
+    }
+    const draft = draftOf(attempt, set.version, new Date().toISOString());
+    if (!draft) return;
+    const write = update((p) => saveDraft(p, set.topic, draft));
+    setSaveError(writeError(write, tp.errors));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- written once per change of the attempt itself
+  }, [attempt]);
+
+  const restart = () => {
+    const old = attempt.id;
+    const write = update((p) => clearDraft(p, set.topic, old));
+    setSaveError(writeError(write, tp.errors));
+    setNotice(null);
+    setResultSaved(null);
+    setAttempt(fresh(set.tasks.map((x) => x.id), "all"));
+  };
   const setAnswer = (answer: Answer) => setAttempt((a) => ({ ...a, answers: { ...a.answers, [task.id]: answer } }));
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,11 +107,13 @@ export function PracticeSession({ set, sections, materialHref }: { set: Practice
   const next = () => setAttempt((a) => (a.index + 1 < a.ids.length ? { ...a, index: a.index + 1 } : { ...a, done: true }));
   const summary = summarize(tasks, attempt.verdicts);
 
+  const again = (next: Attempt) => { setNotice(null); setResultSaved(null); setAttempt(next); };
   if (attempt.done) {
     return (
       <Results tasks={tasks} attempt={attempt} sections={sections} materialHref={materialHref} headingRef={resultsRef}
-        onRetry={() => setAttempt(fresh(set.tasks.map((x) => x.id), "all"))}
-        onRetryMistakes={() => setAttempt(fresh(summary.wrongIds, "mistakes"))} />
+        saved={resultSaved} saveError={saveError}
+        onRetry={() => again(fresh(set.tasks.map((x) => x.id), "all"))}
+        onRetryMistakes={() => again(fresh(summary.wrongIds, "mistakes"))} />
     );
   }
 
@@ -68,6 +121,14 @@ export function PracticeSession({ set, sections, materialHref }: { set: Practice
   const last = attempt.index + 1 === attempt.ids.length;
   return (
     <div className="max-w-3xl space-y-3" data-testid="academy-practice-session" data-round={attempt.round}>
+      {notice === "resumed" && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-vi/30 bg-vi/5 px-3 py-2 text-[13px] text-tx" role="status" data-testid="academy-resumed">
+          <span className="min-w-0 flex-1">{tp.resumed}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={restart} className="gap-1.5" data-testid="academy-restart"><RotateCcw size={14} aria-hidden="true" />{tp.restart}</Button>
+        </div>
+      )}
+      {notice === "stale" && <p className="rounded-lg border border-line px-3 py-2 text-[13px] text-mu" role="status" data-testid="academy-stale-draft">{formatString(tp.staleDraft, { version: set.version })}</p>}
+      {saveError && <p className="rounded-lg border border-danger/40 bg-danger/5 px-3 py-2 text-[13px] text-tx" role="alert" data-testid="academy-save-error">{formatString(tp.saveFailed, { reason: saveError })}</p>}
       <Progress n={attempt.index + 1} total={tasks.length} round={attempt.round} />
       <form onSubmit={submit} className="card space-y-3 p-3 sm:p-4" data-testid="academy-task" data-task-id={task.id} data-kind={task.kind} aria-labelledby={`${task.id}-prompt`}>
         <span className="inline-flex rounded-full border border-vi/40 px-2 py-px text-[11px] font-semibold text-vi">{t.kinds[task.kind]}</span>
@@ -172,7 +233,7 @@ function NumericInput({ task, answer, verdict, onChange }: { task: NumericTask; 
       </label>
       <div className="flex items-center gap-2">
         <input id={id} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} value={text} onChange={(e) => onChange(e.target.value)}
-          readOnly={!!verdict} aria-describedby={`${id}-hint`} data-testid="academy-number"
+          readOnly={!!verdict} maxLength={MAX_ANSWER_TEXT} aria-describedby={`${id}-hint`} data-testid="academy-number"
           className={cn("input w-40 tabular-nums", verdict && (verdict.correct ? "border-success/60" : "border-danger/60"))} />
         {unit && <span className="text-sm text-mu" aria-hidden="true" data-testid="academy-unit">{unit}</span>}
       </div>
@@ -257,12 +318,13 @@ function MaterialLink({ task, sections, materialHref }: { task: PracticeTask; se
   );
 }
 
-function Results({ tasks, attempt, sections, materialHref, headingRef, onRetry, onRetryMistakes }: {
+function Results({ tasks, attempt, sections, materialHref, headingRef, saved, saveError, onRetry, onRetryMistakes }: {
   tasks: PracticeTask[]; attempt: Attempt; sections: Record<string, Localized>; materialHref: string;
-  headingRef: React.RefObject<HTMLHeadingElement>; onRetry: () => void; onRetryMistakes: () => void;
+  headingRef: React.RefObject<HTMLHeadingElement>; saved: boolean | null; saveError: string; onRetry: () => void; onRetryMistakes: () => void;
 }) {
   const { dict, lang } = useApp();
   const t = dict.academy.practice;
+  const tp = dict.academy.progress;
   const summary = summarize(tasks, attempt.verdicts);
   const given = (task: PracticeTask) => {
     const a = attempt.answers[task.id];
@@ -283,6 +345,8 @@ function Results({ tasks, attempt, sections, materialHref, headingRef, onRetry, 
         <h2 id="practice-results-title" ref={headingRef} tabIndex={-1} className="font-serif text-xl font-bold text-tx focus-visible:outline-none">{t.resultsTitle}</h2>
         <p className="text-2xl font-bold tabular-nums text-tx" data-testid="academy-score">{formatString(t.score, { correct: summary.correct, total: summary.total })}</p>
         <p className="text-[13px] text-mu">{t.scoreNote}</p>
+        {saved === true && <p className="text-[13px] text-success" data-testid="academy-result-saved">{tp.resultSaved}</p>}
+        {saved === false && <p className="text-[13px] text-danger" role="alert" data-testid="academy-result-not-saved">{formatString(tp.resultNotSaved, { reason: saveError })}</p>}
         {summary.wrongIds.length === 0 && <p className="text-[14px] text-tx">{t.allCorrect}</p>}
         <div className="flex flex-wrap gap-2 pt-1">
           {summary.wrongIds.length > 0 && (

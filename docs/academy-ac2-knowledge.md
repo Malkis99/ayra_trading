@@ -123,8 +123,8 @@
 |---|---|---|
 | AC-1 | Навигация и карта знаний | готово |
 | AC-2 | Первые 12 материалов, модель материала, редакционные проверки | готово (#262) |
-| AC-3 | Practice: задания и проверка понимания | в работе — `docs/academy-ac3-practice.md` |
-| AC-4a / 4b | Learning Progress: локально, затем облако (миграция только с разрешения) | — |
+| AC-3 | Practice: задания и проверка понимания | объединено — `docs/academy-ac3-practice.md` |
+| AC-4a / 4b | Learning Progress: локально, затем облако (миграция только с разрешения) | AC-4a в работе — `docs/academy-ac4a-progress.md` |
 | AC-5 / 6 | Авторы: правила и макеты, затем реальный контур | — |
 | AC-7 | Интеграции: Quest Hub, Knowledge, Journal, Identity | — |
 | **AC-8** | **Academy Achievements** | после достоверного Learning Progress |
