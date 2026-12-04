@@ -252,7 +252,7 @@ export function DeviceDataCard() {
         </>
       )}
 
-      {hasGuest && !user && <p className="text-[11px] text-mu">{t.guestOnlyNote}</p>}
+      {hasGuest && !user && <p className="text-[11px] text-mu" data-testid="guest-only-note">{t.guestOnlyNote}</p>}
 
       {user && (
         <div className="border-t border-line/60 pt-3">

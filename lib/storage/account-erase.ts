@@ -212,7 +212,12 @@ export async function deletedAccountsWithDeviceCopy(): Promise<string[]> {
     } catch {
       continue;
     }
-    if (typeof indexedDB === "undefined") continue;
+    // without IndexedDB nothing of the databases can be confirmed absent: the account is not remembered as erased, and it is
+    // offered when this device wrote fenced records for it (Academy progress that cannot be reached is still here)
+    if (typeof indexedDB === "undefined") {
+      if (await fenceHolds(`account:${id}`).catch(() => true)) out.push(id);
+      continue;
+    }
     const left = await databasesHold(id).catch(() => true);
     if (left) out.push(id);
     else rememberErased(id);

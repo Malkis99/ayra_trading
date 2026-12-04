@@ -22,6 +22,9 @@ export const DEVICE_KEYS = [
   "ayra_deleted_accounts",
   // of those, the ones whose copy this device erased completely or found absent (ids only), so it is not looked for again
   "ayra_deleted_erased",
+  // AC-4a: the storage spaces (ids only) this device wrote space-fence records for and has not erased to the end since, so
+  // a browser that lost its IndexedDB never takes «cannot read» for «nothing there» (lib/storage/space-fence.ts)
+  "ayra_space_fence_spaces",
 ] as const;
 
 export type DeviceKey = (typeof DEVICE_KEYS)[number];

@@ -48,6 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   setFenceDepsForTests(null);
 });
 
@@ -98,12 +99,19 @@ describe("erasing on this device (account erase, guest delete, export)", () => {
     const pause = locks.pauseNext(`ayra:space-fence:${SA}`, "shared");
     const write = updateAcademyProgress(SA, epoch, mark()); // checks passed (A active), now held inside the lock
     await pause.granted;
-    AppStorage.setUserId(B); // the other tab signed out of A and erases it
+    // one process plays both tabs, so the active space is switched to what each tab has when it runs: the erasing tab has
+    // signed out of A (B), the writing tab still has A
+    AppStorage.setUserId(B);
+    const erasing = locks.pauseNext(`ayra:space-fence:${SA}`, "exclusive");
     const erase = deleteAccountDeviceData(A);
     await new Promise((r) => setTimeout(r, 20));
     expect(accountKeys(A)).toEqual([`ayra:${A}:ayra_lang_note`]); // the erase has not started its exclusive phase
+    AppStorage.setUserId(A);
     pause.resume();
     expect((await write).ok).toBe(true); // finished before the exclusive phase, as allowed
+    await erasing.granted;
+    AppStorage.setUserId(B);
+    erasing.resume();
     await erase;
     expect(await rawOf(SA)).toBeNull(); // and then erased with everything else
     expect(accountKeys(A)).toEqual([]);
@@ -444,5 +452,177 @@ describe("several tabs", () => {
     const before = changed.mock.calls.length;
     await update("guest", mark("topic_biases"));
     expect(changed.mock.calls.length).toBe(before);
+  });
+});
+
+describe("IndexedDB turned off with progress already stored: no erase is confirmed without proof (final audit P0)", () => {
+  /** The IndexedDB API goes away (blocked, disabled) while the database and its data stay. */
+  const ways: [string, () => void][] = [
+    ["the fence is given no IndexedDB", () => setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 })],
+    ["the browser global is gone", () => {
+      vi.stubGlobal("indexedDB", undefined);
+      setFenceDepsForTests({ locks, lockTimeoutMs: 300 }); // the fence then looks at the browser's (missing) API itself
+    }],
+  ];
+  const back = () => {
+    vi.unstubAllGlobals();
+    setFenceDepsForTests({ idb, locks, lockTimeoutMs: 300 });
+  };
+
+  for (const [how, off] of ways) {
+    it(`eraseAfterServerDeletion(A) while IndexedDB is off (${how}): false, the copy stays offered; back on: the progress is there, the repeat erases it`, async () => {
+      AppStorage.setUserId(A);
+      await update(SA, mark());
+      localStorage.setItem(`ayra:${A}:ayra_lang_note`, "x");
+      AppStorage.setUserId(null); // the guest is active
+      AppStorage.markAccountDeleted(A);
+      off();
+      expect(await eraseAfterServerDeletion(A)).toBe(false);
+      expect(accountKeys(A)).toContain(`ayra:${A}:ayra_lang_note`); // refused before anything was erased
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+      for (const k of accountKeys(A)) localStorage.removeItem(k); // even with no key left, the copy is still offered
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+      back();
+      expect(await readFenced(SA, [])).toMatchObject({ epoch: 0, erase: "done" });
+      expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+      expect(await eraseAfterServerDeletion(A)).toBe(true);
+      expect(await rawOf(SA)).toBeNull();
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+    });
+  }
+
+  it("the audit's sequence as given (A not marked deleted first): false, and after IndexedDB is back the progress of A is still there", async () => {
+    AppStorage.setUserId(A);
+    await update(SA, mark());
+    AppStorage.setUserId(null);
+    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
+    expect(await eraseAfterServerDeletion(A)).toBe(false);
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+    back();
+    expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+  });
+
+  it("deleteAccountDeviceData and deleteGuestData reject while IndexedDB is off and change nothing", async () => {
+    await update("guest", mark("topic_biases"));
+    AppStorage.setItem("ayra_lang_note", "g", null);
+    AppStorage.setUserId(A);
+    await update(SA, mark());
+    localStorage.setItem(`ayra:${A}:ayra_lang_note`, "x");
+    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
+    await expect(deleteGuestData()).rejects.toMatchObject({ reason: "unavailable" });
+    await expect(exportGuestData()).rejects.toMatchObject({ reason: "unavailable" }); // never an export with a silent gap
+    AppStorage.setUserId(B);
+    await expect(deleteAccountDeviceData(A)).rejects.toMatchObject({ reason: "unavailable" });
+    expect(AppStorage.getItem("ayra_lang_note", null)).toBe("g");
+    expect(accountKeys(A)).toContain(`ayra:${A}:ayra_lang_note`);
+    back();
+    expect(await studied("guest")).toEqual(["topic_biases"]);
+    expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
+    expect(await readFenced("guest", [])).toMatchObject({ epoch: 0, erase: "done" });
+    expect(await readFenced(SA, [])).toMatchObject({ epoch: 0, erase: "done" });
+    // the repeat with IndexedDB back finishes both
+    await deleteGuestData();
+    await deleteAccountDeviceData(A);
+    expect(await rawOf("guest")).toBeNull();
+    expect(await rawOf(SA)).toBeNull();
+  });
+
+  it("an unfinished erase («started») stays repeatable: off → refused; back on → the repeat reaches «done»", async () => {
+    AppStorage.setUserId(A);
+    await update(SA, mark());
+    AppStorage.setUserId(B);
+    await stopErase(SA);
+    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
+    await expect(deleteAccountDeviceData(A)).rejects.toMatchObject({ reason: "unavailable" });
+    back();
+    expect(await readFenced(SA, [])).toMatchObject({ erase: "started" });
+    await deleteAccountDeviceData(A);
+    expect(await readFenced(SA, [])).toMatchObject({ erase: "done" });
+  });
+
+  it("a browser that never had IndexedDB (no Academy record could be made): erases and the export are not blocked", async () => {
+    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
+    expect(await update("guest", mark())).toEqual({ ok: false, reason: "unsupported" });
+    expect((await loadAcademyProgress("guest")).support).toBe("unsupported");
+    AppStorage.setUserId(A);
+    localStorage.setItem(`ayra:${A}:ayra_lang_note`, "x");
+    expect((await exportGuestData()).academyProgress).toBeNull();
+    await deleteGuestData();
+    AppStorage.setUserId(null);
+    AppStorage.markAccountDeleted(A);
+    expect(await eraseAfterServerDeletion(A)).toBe(true);
+    expect(accountKeys(A)).toEqual([]);
+  });
+
+  it("the progress page of a space written here, IndexedDB off: unreadable (not «nothing studied»)", async () => {
+    await update("guest", mark());
+    resetAcademyProgressForTests();
+    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
+    expect(await loadAcademyProgress("guest")).toMatchObject({ support: "unreadable", available: false });
+  });
+});
+
+describe("a save that waited for the lock while the tab changed owner (final audit P1)", () => {
+  /** Another holder (an erase, a tab) keeps the space's lock exclusive until released. */
+  const holdExclusive = (space: string) => {
+    let release!: () => void;
+    void locks.request(`ayra:space-fence:${space}`, { mode: "exclusive" }, () => new Promise<void>((r) => (release = r)));
+    return () => release();
+  };
+
+  it("Guest → A: refused (space), the guest record and A stay as they were", async () => {
+    await update("guest", mark("topic_biases"));
+    const before = await rawOf("guest");
+    const epoch = await epochOf("guest");
+    const release = holdExclusive("guest");
+    const write = updateAcademyProgress("guest", epoch, mark("topic_drawdown"));
+    await new Promise((r) => setTimeout(r, 10));
+    AppStorage.setUserId(A); // this tab signs in while the save waits
+    release();
+    expect(await write).toEqual({ ok: false, reason: "space" });
+    expect(await rawOf("guest")).toBe(before);
+    expect(await rawOf(SA)).toBeNull();
+  });
+
+  it("A → Guest: refused (space), the record of A and the guest stay as they were", async () => {
+    AppStorage.setUserId(A);
+    await update(SA, mark("topic_biases"));
+    const before = await rawOf(SA);
+    const epoch = await epochOf(SA);
+    const release = holdExclusive(SA);
+    const write = updateAcademyProgress(SA, epoch, mark("topic_drawdown"));
+    await new Promise((r) => setTimeout(r, 10));
+    AppStorage.setUserId(null); // this tab signs out while the save waits
+    release();
+    expect(await write).toEqual({ ok: false, reason: "space" });
+    expect(await rawOf(SA)).toBe(before);
+    expect(await rawOf("guest")).toBeNull();
+  });
+
+  it("A deleted on the server while the save waits: refused (deleted), nothing written", async () => {
+    AppStorage.setUserId(A);
+    const epoch = await epochOf(SA);
+    const release = holdExclusive(SA);
+    const write = updateAcademyProgress(SA, epoch, mark());
+    await new Promise((r) => setTimeout(r, 10));
+    AppStorage.markAccountDeleted(A);
+    release();
+    expect(await write).toEqual({ ok: false, reason: "deleted" });
+    expect(await rawOf(SA)).toBeNull();
+  });
+
+  it("the switch lands after the lock is granted, before the commit: refused, nothing written", async () => {
+    await update("guest", mark("topic_biases"));
+    const before = await rawOf("guest");
+    const epoch = await epochOf("guest");
+    const pause = locks.pauseNext("ayra:space-fence:guest", "shared");
+    const write = updateAcademyProgress("guest", epoch, mark("topic_drawdown"));
+    await pause.granted; // the shared lock is granted; the save has not reached its transaction yet
+    AppStorage.setUserId(A);
+    pause.resume();
+    expect(await write).toEqual({ ok: false, reason: "space" });
+    expect(await rawOf("guest")).toBe(before);
   });
 });

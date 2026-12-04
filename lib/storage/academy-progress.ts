@@ -85,8 +85,12 @@ export function loadAcademyProgress(spaceId: string): Promise<ProgressSnapshot> 
   const running = loads.get(spaceId);
   if (running) return running;
   const load = (async (): Promise<ProgressSnapshot> => {
-    if (!fenceReadable()) return { space: spaceId, epoch: 0, support: "unsupported", available: false, reading: emptyReading(), backups: 0 };
     try {
+      // no IndexedDB: unsupported, unless this device wrote progress of the space before (then it is there, unreadable)
+      if (!fenceReadable()) {
+        await fenceHolds(spaceId);
+        return { space: spaceId, epoch: 0, support: "unsupported", available: false, reading: emptyReading(), backups: 0 };
+      }
       const state = await readFenced(spaceId, [ACADEMY_RECORD, ACADEMY_BACKUPS]);
       return snapshotOf(spaceId, state.epoch, state.records[ACADEMY_RECORD], state.records[ACADEMY_BACKUPS], state.erase);
     } catch {
@@ -116,14 +120,24 @@ class Refused extends Error {
 
 /**
  * Applies the change to the space's committed record and stores it, in one transaction of the space fence. `epoch` is the
- * epoch of the snapshot the change is based on. Refused unless the space is still the active one and was not erased since.
+ * epoch of the snapshot the change is based on. Refused unless the space is still the active one and was not erased since:
+ * the owner (active space, account not deleted) is checked before, again once the space lock is granted and once more
+ * inside the transaction right before its commit, so a write that waited while the tab switched space changes nothing.
  * A stored text that cannot be kept as it is (unreadable, or with entries that do not pass the checks) is first kept aside
  * in the backups, in the same transaction; a record of a newer app version is never written over.
  */
 export async function updateAcademyProgress(spaceId: string, epoch: number, change: (progress: AcademyProgress) => AcademyProgress): Promise<ProgressWrite> {
   checkSpace(spaceId);
-  if (typeof window === "undefined" || AppStorage.getActiveSpaceId() !== spaceId) return { ok: false, reason: "space" };
-  if (spaceId !== GUEST_SPACE_ID && AppStorage.isAccountDeleted(spaceId.slice("account:".length))) return { ok: false, reason: "deleted" };
+  if (typeof window === "undefined") return { ok: false, reason: "space" };
+  const owner = () => {
+    if (AppStorage.getActiveSpaceId() !== spaceId) throw new Refused("space");
+    if (spaceId !== GUEST_SPACE_ID && AppStorage.isAccountDeleted(spaceId.slice("account:".length))) throw new Refused("deleted");
+  };
+  try {
+    owner();
+  } catch (e) {
+    return { ok: false, reason: (e as Refused).reason };
+  }
   if (!fenceWritable()) return { ok: false, reason: "unsupported" };
   try {
     const saved = await writeFenced(spaceId, [ACADEMY_RECORD, ACADEMY_BACKUPS], epoch, (state) => {
@@ -141,7 +155,7 @@ export async function updateAcademyProgress(spaceId: string, epoch: number, chan
       if (text === null) throw new Refused("full");
       puts[ACADEMY_RECORD] = text;
       return { puts, value: { text, backups: puts[ACADEMY_BACKUPS] ?? state.records[ACADEMY_BACKUPS] } };
-    });
+    }, owner);
     const snapshot = snapshotOf(spaceId, epoch, saved.text, saved.backups);
     snapshots.set(spaceId, snapshot);
     notify();
@@ -169,7 +183,10 @@ export const academyProgressHeld = (spaceId: string): Promise<boolean> => {
 
 /** A space's progress for its export: null when nothing is stored; a read failure rejects (never a silent gap). */
 export async function exportAcademyProgress(spaceId: string): Promise<unknown> {
-  if (!fenceReadable()) return null;
+  if (!fenceReadable()) {
+    await fenceHolds(spaceId); // rejects when progress of the space was written here and cannot be reached now
+    return null;
+  }
   const state = await readFenced(spaceId, [ACADEMY_RECORD, ACADEMY_BACKUPS]);
   const raw = state.records[ACADEMY_RECORD];
   const backups = backupsOf(state.records[ACADEMY_BACKUPS]);

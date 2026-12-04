@@ -496,7 +496,7 @@ const stopErase = (page: Page, space = "guest") => page.evaluate((s) => new Prom
 }), space);
 const deviceCard = (page: Page, title: string) => page.locator(".card", { hasText: title });
 
-test("a guest whose only data is one studied topic: Settings offers export (with the progress) and delete (EN 360, RU 1440)", async ({ page }) => {
+test("a guest whose only data is one studied topic: export as the guest (with the progress), delete after signing in (EN 360, RU 1440)", async ({ page }) => {
   // the guest has no game, Journal or Market Focus data here: only the Academy mark
   await page.setViewportSize({ width: 360, height: 780 });
   await visitor(page, "en");
@@ -507,6 +507,10 @@ test("a guest whose only data is one studied topic: Settings offers export (with
   const guestCard = deviceCard(page, "Data on this device");
   await expect(guestCard.getByTestId("guest-academy")).toContainText("Academy progress of the guest");
   await expect(guestCard).not.toContainText("There is no guest data on this device.");
+  // owner policy: the guest exports; deleting the guest profile is done after signing in, and the card says so
+  await expect(guestCard.getByTestId("guest-only-note")).toContainText("In guest mode you can export. Deleting the guest profile from this device (Academy progress included)");
+  await expect(guestCard.getByRole("button", { name: "Delete guest data" })).toHaveCount(0);
+  if (shots) await page.screenshot({ path: `${shots}/guest-export-only-en-360.png`, fullPage: true });
   const download = page.waitForEvent("download");
   await guestCard.getByRole("button", { name: "Export" }).click();
   const file = JSON.parse(await (await (await download).createReadStream()).toArray().then((parts) => Buffer.concat(parts).toString("utf8")));
@@ -577,4 +581,55 @@ test("an erase that did not finish: nothing is saved and the page says so (RU 14
   await page.getByTestId("academy-mark").click();
   await expect(page.getByTestId("academy-study-mark")).toHaveAttribute("data-studied", "true");
   expect(await stored(page)).toContain("topic_risk_mgmt");
+});
+
+/** From the next navigation on, the page has no IndexedDB API while the flag is set (the data itself stays in the browser). */
+const hideIndexedDb = (page: Page) => page.addInitScript(() => {
+  if (localStorage.getItem("e2e_no_idb") !== "1") return;
+  Object.defineProperty(window, "indexedDB", { configurable: true, get: () => undefined });
+});
+
+test("IndexedDB turned off after the guest studied a topic: the delete is refused, nothing is lost; back on, the delete finishes (RU 1440, EN 360)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await visitor(page, "ru");
+  await hideIndexedDb(page);
+  await page.goto(MATERIAL);
+  await page.getByTestId("academy-mark").click();
+  await expect(page.getByTestId("academy-study-mark")).toHaveAttribute("data-studied", "true");
+  await signInAs(page, "mock-academy-idb-off");
+  await page.evaluate(() => localStorage.setItem("e2e_no_idb", "1"));
+  await page.goto("/settings/cloud");
+  expect(await page.evaluate(() => typeof window.indexedDB)).toBe("undefined");
+  const block = deviceCard(page, "Данные на этом устройстве").getByTestId("guest-block");
+  // unreachable is not «no data»: the card says the guest's progress cannot be checked and keeps the delete offered
+  await expect(block.getByTestId("guest-academy")).toContainText("Не удалось проверить прогресс Академии гостя");
+  await expect(block).not.toContainText("Гостевых данных на этом устройстве нет.");
+  await block.getByRole("button", { name: "Удалить данные гостя" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("input").fill("УДАЛИТЬ");
+  await dialog.getByRole("button", { name: "Удалить данные гостя" }).click();
+  await expect(deviceCard(page, "Данные на этом устройстве").getByRole("alert")).toContainText("Не удалось выполнить действие");
+  await expect(block.getByTestId("guest-academy")).toBeVisible(); // still offered, not reported deleted
+
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.evaluate(() => localStorage.setItem("ayra_lang", "en"));
+  await page.goto("/settings/cloud");
+  const blockEn = deviceCard(page, "Data on this device").getByTestId("guest-block");
+  await expect(blockEn.getByTestId("guest-academy")).toContainText("The guest's Academy progress could not be checked");
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  if (shots) await page.screenshot({ path: `${shots}/idb-off-guest-en-360.png`, fullPage: true });
+
+  // IndexedDB back: the progress is still there, and the repeated delete finishes
+  await page.evaluate(() => localStorage.removeItem("e2e_no_idb"));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => localStorage.setItem("ayra_lang", "ru"));
+  await page.goto("/settings/cloud");
+  expect(await stored(page)).toContain("topic_risk_mgmt");
+  const again = deviceCard(page, "Данные на этом устройстве").getByTestId("guest-block");
+  await expect(again.getByTestId("guest-academy")).toContainText("прогресс Академии гостя");
+  await again.getByRole("button", { name: "Удалить данные гостя" }).click();
+  await page.getByRole("dialog").locator("input").fill("УДАЛИТЬ");
+  await page.getByRole("dialog").getByRole("button", { name: "Удалить данные гостя" }).click();
+  await expect(again).toContainText("Гостевых данных на этом устройстве нет.");
+  expect(await stored(page)).toBeNull();
 });

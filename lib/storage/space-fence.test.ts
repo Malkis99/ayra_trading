@@ -18,6 +18,7 @@ const refusal = (p: Promise<unknown>) => p.then(() => "ok", (e) => (e instanceof
 
 let idb: IDBFactory;
 beforeEach(() => {
+  localStorage.clear();
   locks = fakeLocks();
   idb = new IDBFactory();
   setFenceDepsForTests({ idb, locks, lockTimeoutMs: 200 });
@@ -254,7 +255,7 @@ describe("finding what is left (fenceHolds)", () => {
     expect(await refusal(fenceHolds(S))).toBe("unavailable");
   });
 
-  it("without IndexedDB nothing fenced can be stored: false", async () => {
+  it("without IndexedDB, for a space this device never wrote fenced records for: false", async () => {
     setFenceDepsForTests({ idb: null, locks });
     expect(await fenceHolds(S)).toBe(false);
   });
@@ -266,7 +267,7 @@ describe("support checked at run time", () => {
     expect(await refusal(append(0, "x"))).toBe("unsupported");
   });
 
-  it("without IndexedDB nothing is read or written, and an erase still runs the caller's part", async () => {
+  it("without IndexedDB nothing is read or written, and an erase of a space never written here still runs the caller's part", async () => {
     setFenceDepsForTests({ idb: null, locks });
     expect(await refusal(readFenced(S, ["log"]))).toBe("unsupported");
     expect(await refusal(append(0, "x"))).toBe("unsupported");
@@ -282,5 +283,104 @@ describe("support checked at run time", () => {
     setFenceDepsForTests({ idb: broken, locks });
     expect(await refusal(append(0, "x"))).toBe("unavailable");
     expect(await refusal(eraseFenced(S, async () => undefined))).toBe("unavailable");
+  });
+});
+
+describe("without IndexedDB, unreachable records are not taken for none (final audit P0)", () => {
+  const WRITTEN = "ayra_space_fence_spaces";
+
+  it("a space written here, then IndexedDB gone: holds rejects, the erase is refused before anything runs; IndexedDB back: all still there, the erase works", async () => {
+    await append(0, "kept");
+    expect(JSON.parse(localStorage.getItem(WRITTEN)!)).toEqual([S]);
+    setFenceDepsForTests({ idb: null, locks });
+    expect(await refusal(fenceHolds(S))).toBe("unavailable");
+    let ran = false;
+    expect(await refusal(eraseFenced(S, async () => { ran = true; }))).toBe("unavailable");
+    expect(ran).toBe(false); // the caller's erase never ran
+    expect(locks.held()).toEqual([]);
+    setFenceDepsForTests({ idb, locks, lockTimeoutMs: 200 }); // the same database, reachable again
+    expect(await readFenced(S, ["log"])).toMatchObject({ epoch: 0, erase: "done", records: { log: "kept;" } });
+    await eraseFenced(S, async () => undefined);
+    expect(await fenceHolds(S)).toBe(false);
+    expect(JSON.parse(localStorage.getItem(WRITTEN)!)).toEqual([]); // erased to «done»: no longer listed
+    setFenceDepsForTests({ idb: null, locks }); // proved empty: without IndexedDB nothing is in the way
+    expect(await fenceHolds(S)).toBe(false);
+    expect(await refusal(eraseFenced(S, async () => undefined))).toBe("ok");
+  });
+
+  it("a browser that never had IndexedDB (nothing listed) is never blocked; another space's listing does not block it", async () => {
+    localStorage.setItem(WRITTEN, JSON.stringify(["guest"]));
+    setFenceDepsForTests({ idb: null, locks });
+    expect(await fenceHolds(S)).toBe(false);
+    let ran = false;
+    await eraseFenced(S, async () => { ran = true; });
+    expect(ran).toBe(true);
+    expect(await refusal(fenceHolds("guest"))).toBe("unavailable");
+  });
+
+  it("an unreadable list: without IndexedDB nothing can be proved absent (refused); with it the list is not needed", async () => {
+    localStorage.setItem(WRITTEN, "{broken");
+    setFenceDepsForTests({ idb: null, locks });
+    expect(await refusal(fenceHolds(S))).toBe("unavailable");
+    expect(await refusal(eraseFenced(S, async () => undefined))).toBe("unavailable");
+    setFenceDepsForTests({ idb, locks, lockTimeoutMs: 200 });
+    expect(await fenceHolds(S)).toBe(false);
+    expect(await refusal(eraseFenced(S, async () => undefined))).toBe("ok");
+  });
+
+  it("a write whose space cannot be listed (storage full) is refused and writes nothing", async () => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === WRITTEN) throw new DOMException("full", "QuotaExceededError");
+      return setItem.call(this, key, value);
+    };
+    try {
+      expect(await refusal(append(0, "x"))).toBe("unavailable");
+    } finally {
+      Storage.prototype.setItem = setItem;
+    }
+    expect(await log()).toBeNull();
+  });
+});
+
+describe("the writer is checked after the lock and right before the commit (final audit P1)", () => {
+  class NotOwner extends Error {}
+
+  it("a write waiting for the lock while its owner changed is refused and changes nothing", async () => {
+    let owner = true;
+    let release!: () => void;
+    void locks.request(LOCK, { mode: "exclusive" }, () => new Promise<void>((r) => (release = r)));
+    const write = writeFenced(S, ["log"], 0, () => ({ puts: { log: "x;" }, value: null }), () => {
+      if (!owner) throw new NotOwner();
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    owner = false;
+    release();
+    await expect(write).rejects.toBeInstanceOf(NotOwner);
+    expect(await log()).toBeNull();
+  });
+
+  it("the owner changing between the lock and the transaction (while the database opens) is caught inside the transaction", async () => {
+    let owner = true;
+    let checks = 0;
+    const opening = new Proxy(idb, {
+      get(target, prop) {
+        if (prop === "open") return (...args: Parameters<IDBFactory["open"]>) => {
+          owner = false; // after the check at the lock, before the transaction
+          return target.open(...args);
+        };
+        const v = Reflect.get(target, prop);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    setFenceDepsForTests({ idb: opening, locks, lockTimeoutMs: 200 });
+    const write = writeFenced(S, ["log"], 0, () => ({ puts: { log: "x;" }, value: null }), () => {
+      checks++;
+      if (!owner) throw new NotOwner();
+    });
+    await expect(write).rejects.toBeInstanceOf(NotOwner);
+    expect(checks).toBe(2); // passed at the lock, refused in the transaction
+    setFenceDepsForTests({ idb, locks, lockTimeoutMs: 200 });
+    expect(await log()).toBeNull();
   });
 });

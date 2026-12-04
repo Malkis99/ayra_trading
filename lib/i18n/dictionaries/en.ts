@@ -4861,7 +4861,7 @@ recover: "Recover local draft",
     confirmPrompt: "To confirm, type:",
     cancelBtn: "Cancel",
     actionError: "Could not complete the action. Please try again.",
-    guestOnlyNote: "Deleting and copying are available after signing in.",
+    guestOnlyNote: "In guest mode you can export. Deleting the guest profile from this device (Academy progress included) or copying it is available after signing in: “Data on this device” → “Delete guest data”. Progress does not move into the account by itself.",
   },
   publicHome: {
     eyebrow: "AYRA Trading",

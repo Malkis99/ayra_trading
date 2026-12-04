@@ -24,6 +24,15 @@
  *   deadlock. `fenceHolds` reports such a space as still holding data, like one with records left.
  * - **Support.** Checked at run time. Without Web Locks or IndexedDB nothing fenced is written (`unsupported`); reading
  *   needs IndexedDB only. Lock waits are bounded (`busy`), and opening the database too (`unavailable`).
+ * - **Unreadable is not empty.** A database that cannot be opened (an error, a newer version) or read rejects. A missing
+ *   IndexedDB API alone does not prove that nothing is stored either (the API can be blocked while the data is kept), so the
+ *   device key `ayra_space_fence_spaces` lists the spaces this device wrote fenced records for: a space is added before
+ *   its first write commits and removed only after an erase of it reached «done». Without IndexedDB, a listed space (or an
+ *   unreadable list) counts as holding data that cannot be reached: its erase is refused (`unavailable`) and stays
+ *   repeatable. An unlisted space provably never had anything fenced on this device, so a browser that never had IndexedDB
+ *   is never blocked.
+ * - **Owner.** A write is told who may write (`allowed`): it is checked after the lock is granted and again inside the
+ *   transaction, right before the commit, so a write that waited while the tab switched space is refused.
  */
 
 const DB_NAME = "ayra_space_fence";
@@ -132,6 +141,45 @@ async function database(): Promise<IDBDatabase> {
   if (!idb) throw new FenceError("unsupported");
   return open(idb);
 }
+
+/* ---------------------------------------------------------------- spaces with fenced records on this device */
+
+const WRITTEN_KEY = "ayra_space_fence_spaces";
+
+/** The spaces listed as having fenced records here; null when the list cannot be read (then any space may have some). */
+function writtenSpaces(): string[] | null {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(WRITTEN_KEY) || "[]");
+    return Array.isArray(list) && list.every((x) => typeof x === "string") ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Lists the space before a fenced write; throws when the list cannot be stored (the write is then refused). */
+function listWritten(spaceId: string) {
+  const list = writtenSpaces();
+  if (list?.includes(spaceId)) return;
+  try {
+    localStorage.setItem(WRITTEN_KEY, JSON.stringify([...(list ?? []), spaceId]));
+  } catch (e) {
+    throw new FenceError("unavailable", `The space list could not be stored: ${String(e)}`);
+  }
+}
+
+/** After an erase reached «done» (under its exclusive lock): nothing fenced of the space is left. */
+function unlistWritten(spaceId: string) {
+  const list = writtenSpaces();
+  if (!list?.includes(spaceId)) return; // an unreadable list stays as it is: it only asks for proof
+  try {
+    localStorage.setItem(WRITTEN_KEY, JSON.stringify(list.filter((s) => s !== spaceId)));
+  } catch {
+    // still listed: without IndexedDB its erase is refused, with it the erase proves the space empty again
+  }
+}
+
+/** Without IndexedDB: whether the space may hold fenced records this browser cannot reach now. */
+const unreachable = (spaceId: string) => writtenSpaces()?.includes(spaceId) ?? true;
 
 interface SpaceRow {
   epoch: number;
@@ -242,12 +290,24 @@ export interface FencedChange<T> {
  * Changes records of a space in one transaction, holding the space lock shared (no erase runs meanwhile). `epoch` is the
  * epoch the caller loaded the space in: if the space was erased since, the write is refused (`erased`) and nothing changes.
  * `change` runs inside the transaction on the committed records; a throw aborts the transaction and is passed on.
+ * `allowed` throws when the caller may no longer write the space (another space became active, the account was deleted):
+ * it is checked once the lock is granted and again first thing in the transaction, so a write that waited for the lock
+ * while the owner changed is refused with its error and changes nothing.
  */
-export async function writeFenced<T>(spaceId: string, names: readonly string[], epoch: number, change: (state: FencedState) => FencedChange<T>): Promise<T> {
+export async function writeFenced<T>(
+  spaceId: string,
+  names: readonly string[],
+  epoch: number,
+  change: (state: FencedState) => FencedChange<T>,
+  allowed: () => void = () => undefined,
+): Promise<T> {
   if (!fenceWritable()) throw new FenceError("unsupported");
   const value = await withSpaceLock(spaceId, "shared", async () => {
+    allowed();
     const db = await database();
+    listWritten(spaceId);
     return transact(db, "readwrite", spaceId, names, (state, { records }) => {
+      allowed(); // the owner as of the commit: a throw aborts the transaction
       if (state.epoch !== epoch) throw new FenceError("erased");
       if (state.erase === "started") throw new FenceError("unfinished");
       const out = change(state);
@@ -267,8 +327,9 @@ export async function writeFenced<T>(spaceId: string, names: readonly string[], 
  * Runs an erase of the space's device data inside the fence: the exclusive lock (waits for running writes, at most
  * FENCE_LOCK_TIMEOUT_MS, then `busy`), the commit point (epoch + 1, «started», fenced records deleted, durable), the
  * caller's erase, then «done». A failure anywhere rejects: the erase is never reported finished before it finished, and
- * repeating it is safe. Without Web Locks the commit point still runs (nothing fenced can be written without them);
- * without IndexedDB there is nothing fenced to erase.
+ * repeating it is safe. Without Web Locks the commit point still runs (nothing fenced can be written without them).
+ * Without IndexedDB the erase runs only for a space this device never wrote fenced records for; for a listed one (or when
+ * the list is unreadable) it is refused (`unavailable`) before anything is changed, since its records cannot be reached.
  *
  * `allowed` throws when the erase must not run (for example the space became the active one). It is checked before
  * waiting for the lock and again inside the commit transaction, before anything is changed: a refusal rejects with its
@@ -286,7 +347,10 @@ export async function eraseFenced<T>(spaceId: string, erase: () => Promise<T>, a
         records.delete(spaceRange(spaceId));
       }, true);
     }
-    else allowed();
+    else {
+      allowed();
+      if (unreachable(spaceId)) throw new FenceError("unavailable", "IndexedDB is not available: the fenced records of the space cannot be erased");
+    }
     announce(spaceId);
     const out = await erase();
     if (idb) {
@@ -295,6 +359,7 @@ export async function eraseFenced<T>(spaceId: string, erase: () => Promise<T>, a
         spaces.put({ epoch: state.epoch, erase: "done", at: new Date().toISOString() }, spaceId);
         records.delete(spaceRange(spaceId));
       }, true);
+      unlistWritten(spaceId);
     }
     announce(spaceId);
     return out;
@@ -305,11 +370,14 @@ export async function eraseFenced<T>(spaceId: string, erase: () => Promise<T>, a
 /**
  * Whether the fence still holds anything of the space: a record, or an erase that stopped after its commit point
  * («started», not repeated to «done»). Rejects when the database cannot be opened or read (for example a newer version
- * of the database this code cannot open): an unreadable fence is never taken for an empty one. Without IndexedDB nothing
- * fenced can have been stored.
+ * of the database this code cannot open): an unreadable fence is never taken for an empty one. Without IndexedDB: false
+ * only for a space this device never wrote fenced records for; otherwise it rejects (`unavailable`).
  */
 export async function fenceHolds(spaceId: string): Promise<boolean> {
-  if (!deps().idb) return false;
+  if (!deps().idb) {
+    if (unreachable(spaceId)) throw new FenceError("unavailable", "IndexedDB is not available: the fenced records of the space cannot be read");
+    return false;
+  }
   const db = await database();
   return new Promise<boolean>((resolve, reject) => {
     let tx: IDBTransaction;
