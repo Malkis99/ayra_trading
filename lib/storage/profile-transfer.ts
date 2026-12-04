@@ -255,16 +255,17 @@ export async function exportGuestData(): Promise<GuestExport> {
  * so no in-memory provider can write the guest data back.
  */
 export async function deleteGuestData(): Promise<{ removedKeys: number }> {
-  if (AppStorage.getActiveSpaceId() === GUEST_SPACE_ID) {
-    throw new Error("deleteGuestData requires an account to be the active space.");
-  }
-  // inside the space fence (Academy progress); browser databases first, keys last: a failure leaves the guest profile
-  // visible and the delete repeatable
-  return eraseFenced(GUEST_SPACE_ID, async () => {
+  const refuseActive = () => {
     if (AppStorage.getActiveSpaceId() === GUEST_SPACE_ID) throw new Error("deleteGuestData requires an account to be the active space.");
+  };
+  // inside the space fence (Academy progress), which checks refuseActive inside its lock before its commit point (a refused
+  // delete changes nothing); browser databases first, keys last: a failure leaves the guest profile visible and the delete
+  // repeatable
+  return eraseFenced(GUEST_SPACE_ID, async () => {
+    refuseActive();
     await clearSpaceDatabases(GUEST_SPACE_ID, AppStorage.getAttachmentDbName(null));
     const keys = listGuestDataKeys();
     for (const key of keys) AppStorage.removeItem(key, null);
     return { removedKeys: keys.length };
-  });
+  }, refuseActive);
 }

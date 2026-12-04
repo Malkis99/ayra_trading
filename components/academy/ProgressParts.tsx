@@ -94,14 +94,17 @@ export function StudyMark({ topicId }: { topicId: string }) {
   );
 }
 
-/** Why progress is not shown or not saved here: the browser lacks a needed feature, or reading failed. */
+/** Why progress is not shown or not saved here: the browser lacks a needed feature, reading failed, or an erase did not finish. */
 export function SupportNote({ snapshot, card }: { snapshot: ProgressSnapshot; card?: boolean }) {
   const t = useApp().dict.academy.progress;
   if (snapshot.support === "ok") return null;
-  const unsupported = snapshot.support === "unsupported";
+  const { testId, text } =
+    snapshot.support === "unsupported" ? { testId: "academy-progress-unsupported", text: t.unsupported }
+    : snapshot.support === "erasing" ? { testId: "academy-progress-erasing", text: t.erasing }
+    : { testId: "academy-progress-unavailable", text: t.unavailableRead };
   return (
-    <p className={cn("text-[13px] text-mu", card && "card p-3")} role="status" data-testid={unsupported ? "academy-progress-unsupported" : "academy-progress-unavailable"}>
-      {unsupported ? t.unsupported : t.unavailableRead}
+    <p className={cn("text-[13px] text-mu", card && "card p-3")} role="status" data-testid={testId}>
+      {text}
     </p>
   );
 }

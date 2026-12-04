@@ -2,15 +2,15 @@ import "fake-indexeddb/auto";
 import { IDBFactory, IDBObjectStore as FakeObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppStorage } from "./index";
-import { deleteAccountDeviceData } from "./account-erase";
+import { deleteAccountDeviceData, deletedAccountsWithDeviceCopy, eraseAfterServerDeletion } from "./account-erase";
 import { deleteGuestData, exportGuestData } from "./profile-transfer";
 import {
   ACADEMY_BACKUPS, ACADEMY_RECORD, loadAcademyProgress, MAX_BACKUPS, resetAcademyProgressForTests, subscribeAcademyProgress, updateAcademyProgress,
 } from "./academy-progress";
-import { readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
+import { eraseFenced, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
 import { fakeLocks, type FakeLocks } from "./fake-locks.test-helper";
 import { PRACTICE_SETS } from "@/content/academy/practice";
-import { draftOf, finishAttempt, markStudied, putDraft, type AcademyProgress, type PracticeDraft } from "@/lib/academy/progress";
+import { draftOf, finishAttempt, markStudied, MAX_TOPICS, putDraft, type AcademyProgress, type PracticeDraft } from "@/lib/academy/progress";
 import type { Answer, Verdict } from "@/lib/academy/practice";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 
@@ -24,6 +24,7 @@ const T = "2026-12-05T10:00:00.000Z";
 const RISK = PRACTICE_SETS.find((s) => s.topic === "topic_risk_mgmt")!;
 const IDS = RISK.tasks.map((t) => t.id);
 let locks: FakeLocks;
+let idb: IDBFactory;
 
 const mark = (topic = "topic_risk_mgmt") => (p: AcademyProgress) => markStudied(p, topic, "1.2", T);
 const epochOf = async (space: string) => (await loadAcademyProgress(space)).epoch;
@@ -41,7 +42,8 @@ beforeEach(() => {
   localStorage.clear();
   AppStorage.setUserId(null);
   locks = fakeLocks();
-  setFenceDepsForTests({ idb: new IDBFactory(), locks, lockTimeoutMs: 300 });
+  idb = new IDBFactory();
+  setFenceDepsForTests({ idb, locks, lockTimeoutMs: 300 });
   resetAcademyProgressForTests();
 });
 afterEach(() => {
@@ -148,6 +150,152 @@ describe("erasing on this device (account erase, guest delete, export)", () => {
     await deleteAccountDeviceData(A);
     expect(await rawOf(SA)).toBeNull();
     expect(accountKeys(A)).toEqual([]);
+  });
+});
+
+/** An erase of the space stopped after its commit point (the erasing tab was closed). */
+const stopErase = (space: string) => expect(eraseFenced(space, async () => {
+  throw new Error("tab closed");
+})).rejects.toThrow("tab closed");
+
+describe("an erase refused inside the lock changes nothing (the space became active while it waited)", () => {
+  it("account: a write of A holds the lock, the erase of A waits, this tab signs into A, the lock is released → refused, nothing changed", async () => {
+    AppStorage.setUserId(A);
+    await update(SA, mark("topic_biases"));
+    localStorage.setItem(`ayra:${A}:ayra_lang_note`, "x");
+    const pause = locks.pauseNext(`ayra:space-fence:${SA}`, "shared");
+    const write = update(SA, mark("topic_drawdown")); // another tab of A, held inside the shared lock
+    await pause.granted;
+    AppStorage.setUserId(B); // signed out of A: the erase of A may start
+    const erase = deleteAccountDeviceData(A).then(() => "erased", (e) => String(e));
+    await new Promise((r) => setTimeout(r, 20));
+    AppStorage.setUserId(A); // while it waits for the lock, this tab signs into A again
+    pause.resume();
+    expect((await write).ok).toBe(true);
+    expect(await erase).toContain("requires signing out");
+    // no destructive commit: progress, epoch, erase state and every other key of A are as they were
+    expect(await readFenced(SA, [])).toMatchObject({ epoch: 0, erase: "done" });
+    expect(await studied(SA)).toEqual(["topic_biases", "topic_drawdown"]);
+    expect(accountKeys(A)).toContain(`ayra:${A}:ayra_lang_note`);
+    expect(locks.held()).toEqual([]);
+    // A goes on saving normally
+    expect((await update(SA, mark("topic_risk_mgmt"))).ok).toBe(true);
+  });
+
+  it("guest: a guest write holds the lock, deleting the guest waits, this tab switches to the guest, the lock is released → refused, nothing changed", async () => {
+    await update("guest", mark("topic_biases"));
+    AppStorage.setItem("ayra_lang_note", "x", null);
+    const pause = locks.pauseNext("ayra:space-fence:guest", "shared");
+    const write = update("guest", mark("topic_drawdown"));
+    await pause.granted;
+    AppStorage.setUserId(A); // an account is active: deleting the guest may start
+    const erase = deleteGuestData().then(() => "erased", (e) => String(e));
+    await new Promise((r) => setTimeout(r, 20));
+    AppStorage.setUserId(null); // while it waits, this tab switches to the guest
+    pause.resume();
+    expect((await write).ok).toBe(true);
+    expect(await erase).toContain("requires an account");
+    expect(await readFenced("guest", [])).toMatchObject({ epoch: 0, erase: "done" });
+    expect(await studied("guest")).toEqual(["topic_biases", "topic_drawdown"]);
+    expect(AppStorage.getItem("ayra_lang_note", null)).toBe("x");
+    expect((await update("guest", mark("topic_risk_mgmt"))).ok).toBe(true);
+  });
+});
+
+describe("an erase that did not finish (owner decision: no Academy write until it is repeated)", () => {
+  it("started → tab closed → new write refused (not «saved») → repeated guest delete → done → writes again", async () => {
+    await update("guest", mark("topic_biases"));
+    await stopErase("guest");
+    const snapshot = await loadAcademyProgress("guest");
+    expect(snapshot).toMatchObject({ support: "erasing", epoch: 1 });
+    expect(snapshot.reading.progress.topics).toEqual({});
+    expect(await update("guest", mark("topic_drawdown"))).toEqual({ ok: false, reason: "unfinished" });
+    expect(await rawOf("guest")).toBeNull();
+    expect(locks.held()).toEqual([]);
+    AppStorage.setUserId(A);
+    await deleteGuestData(); // the repeat takes the free lock: no deadlock
+    AppStorage.setUserId(null);
+    expect(await readFenced("guest", [])).toMatchObject({ epoch: 2, erase: "done" });
+    expect((await loadAcademyProgress("guest")).support).toBe("ok");
+    expect((await update("guest", mark("topic_drawdown"))).ok).toBe(true);
+  });
+
+  it("account: an unfinished erase of A refuses A's writes until deleteAccountDeviceData is repeated", async () => {
+    AppStorage.setUserId(A);
+    await update(SA, mark());
+    AppStorage.setUserId(B);
+    await stopErase(SA);
+    AppStorage.setUserId(A);
+    expect(await update(SA, mark("topic_biases"))).toEqual({ ok: false, reason: "unfinished" });
+    AppStorage.setUserId(B);
+    await deleteAccountDeviceData(A);
+    AppStorage.setUserId(A);
+    expect((await update(SA, mark("topic_biases"))).ok).toBe(true);
+  });
+});
+
+describe("finding an account's copy left after an erase that failed (deleted on the server)", () => {
+  /** A deleted on the server, with no localStorage key left: only the browser databases can tell a copy is still here. */
+  const deletedWithOnly = async (seed: () => Promise<unknown>) => {
+    AppStorage.setUserId(A);
+    await seed();
+    AppStorage.setUserId(B);
+    AppStorage.markAccountDeleted(A);
+    for (const k of accountKeys(A)) localStorage.removeItem(k);
+  };
+
+  it("only Academy progress left: found; after the erase finished: not found", async () => {
+    await deletedWithOnly(() => update(SA, mark()));
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+    await deleteAccountDeviceData(A);
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+  });
+
+  it("only Academy backups left: found", async () => {
+    await deletedWithOnly(() => writeFenced(SA, [ACADEMY_BACKUPS], 0, () => ({ puts: { [ACADEMY_BACKUPS]: JSON.stringify([{ at: T, raw: "{" }]) }, value: null })));
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+  });
+
+  it("an erase stopped after its commit point (nothing stored, state «started»): found until repeated", async () => {
+    await deletedWithOnly(async () => undefined);
+    await stopErase(SA);
+    expect(await rawOf(SA)).toBeNull();
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+    await deleteAccountDeviceData(A);
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+  });
+
+  it("a fence database of a newer version this code cannot open: found, and the erase is not reported done", async () => {
+    await deletedWithOnly(async () => undefined);
+    await new Promise<void>((resolve, reject) => {
+      const req = idb.open("ayra_space_fence", 2); // left by a newer app version
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore("spaces");
+        req.result.createObjectStore("records");
+      };
+      req.onsuccess = () => {
+        req.result.close();
+        resolve();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+    expect(await eraseAfterServerDeletion(A)).toBe(false);
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]); // still offered, never remembered as erased
+  });
+});
+
+describe("the topic limit", () => {
+  it("200 topics stored: a new topic is refused (full, not «saved»), the record is unchanged; existing topics still save", async () => {
+    let p: AcademyProgress = { version: 1, topics: {} };
+    for (let i = 0; i < MAX_TOPICS; i++) p = markStudied(p, `topic_t${i}`, "1.0", T);
+    expect((await update("guest", () => p)).ok).toBe(true);
+    const before = await rawOf("guest");
+    expect(await update("guest", mark("topic_new"))).toEqual({ ok: false, reason: "full" });
+    expect(await rawOf("guest")).toBe(before);
+    expect((await loadAcademyProgress("guest")).reading).toMatchObject({ status: "ok", dropped: 0 });
+    expect((await update("guest", (q) => markStudied(q, "topic_t5", "1.1", T))).ok).toBe(true);
+    expect(Object.keys((await loadAcademyProgress("guest")).reading.progress.topics)).toHaveLength(MAX_TOPICS);
   });
 });
 

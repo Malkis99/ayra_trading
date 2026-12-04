@@ -15,10 +15,13 @@
  *   fenced records: that transaction is the commit point. Then the caller's own erase runs (browser databases, keys), and
  *   a last transaction marks it «done». A write names the epoch its tab loaded the space in; a different epoch means the
  *   space was erased since, and the write is refused. So nothing begun before an erase can bring data back after it.
+ * - **Refused erase.** Whether the erase is allowed (the space must not be the active one) is checked inside the exclusive
+ *   lock, in the commit transaction itself, before anything is changed: a refused erase changes nothing, not even the epoch.
  * - **Crash or closed tab.** A transaction that did not commit leaves nothing; Web Locks are released by the browser. An
  *   erase stopped after its commit point stays «started»: the fenced records are gone already (the same transaction), old
- *   tabs are refused by the epoch, and the general erase stays repeatable as before. A later write holds the lock shared,
- *   so it knows no erase is running, and builds on the empty record of the new epoch.
+ *   tabs are refused by the epoch, and every new fenced write is refused (`unfinished`) until the erase is repeated to
+ *   «done». Repeating it takes the lock exclusive like the first time; nothing waits for the stopped erase, so there is no
+ *   deadlock. `fenceHolds` reports such a space as still holding data, like one with records left.
  * - **Support.** Checked at run time. Without Web Locks or IndexedDB nothing fenced is written (`unsupported`); reading
  *   needs IndexedDB only. Lock waits are bounded (`busy`), and opening the database too (`unavailable`).
  */
@@ -35,7 +38,7 @@ export const FENCE_LOCK_TIMEOUT_MS = 5000;
 export const FENCE_OPEN_TIMEOUT_MS = 3000;
 
 export type EraseState = "started" | "done";
-export type FenceReason = "unsupported" | "busy" | "unavailable" | "erased";
+export type FenceReason = "unsupported" | "busy" | "unavailable" | "erased" | "unfinished";
 
 export class FenceError extends Error {
   constructor(public readonly reason: FenceReason, message?: string) {
@@ -246,6 +249,7 @@ export async function writeFenced<T>(spaceId: string, names: readonly string[], 
     const db = await database();
     return transact(db, "readwrite", spaceId, names, (state, { records }) => {
       if (state.epoch !== epoch) throw new FenceError("erased");
+      if (state.erase === "started") throw new FenceError("unfinished");
       const out = change(state);
       for (const [name, raw] of Object.entries(out.puts)) {
         if (!names.includes(name)) throw new Error(`Record ${name} was not read in this transaction`);
@@ -265,17 +269,24 @@ export async function writeFenced<T>(spaceId: string, names: readonly string[], 
  * caller's erase, then «done». A failure anywhere rejects: the erase is never reported finished before it finished, and
  * repeating it is safe. Without Web Locks the commit point still runs (nothing fenced can be written without them);
  * without IndexedDB there is nothing fenced to erase.
+ *
+ * `allowed` throws when the erase must not run (for example the space became the active one). It is checked before
+ * waiting for the lock and again inside the commit transaction, before anything is changed: a refusal rejects with its
+ * error and leaves the fenced records, the epoch and the erase state as they were, and the caller's erase never runs.
  */
-export async function eraseFenced<T>(spaceId: string, erase: () => Promise<T>): Promise<T> {
+export async function eraseFenced<T>(spaceId: string, erase: () => Promise<T>, allowed: () => void = () => undefined): Promise<T> {
   const { idb, locks } = deps();
+  allowed();
   const run = async () => {
     if (idb) {
       const db = await database();
       await transact(db, "readwrite", spaceId, [], (state, { spaces, records }) => {
+        allowed(); // a throw aborts the transaction: nothing is changed
         spaces.put({ epoch: state.epoch + 1, erase: "started", at: new Date().toISOString() }, spaceId);
         records.delete(spaceRange(spaceId));
       }, true);
     }
+    else allowed();
     announce(spaceId);
     const out = await erase();
     if (idb) {
@@ -289,6 +300,38 @@ export async function eraseFenced<T>(spaceId: string, erase: () => Promise<T>): 
     return out;
   };
   return locks ? withSpaceLock(spaceId, "exclusive", run) : run();
+}
+
+/**
+ * Whether the fence still holds anything of the space: a record, or an erase that stopped after its commit point
+ * («started», not repeated to «done»). Rejects when the database cannot be opened or read (for example a newer version
+ * of the database this code cannot open): an unreadable fence is never taken for an empty one. Without IndexedDB nothing
+ * fenced can have been stored.
+ */
+export async function fenceHolds(spaceId: string): Promise<boolean> {
+  if (!deps().idb) return false;
+  const db = await database();
+  return new Promise<boolean>((resolve, reject) => {
+    let tx: IDBTransaction;
+    try {
+      tx = db.transaction([SPACES, RECORDS], "readonly");
+    } catch (e) {
+      reject(new FenceError("unavailable", String(e)));
+      return;
+    }
+    let started = false;
+    let count = 0;
+    const row = tx.objectStore(SPACES).get(spaceId);
+    row.onsuccess = () => {
+      started = rowOf(row.result).erase === "started";
+    };
+    const records = tx.objectStore(RECORDS).count(spaceRange(spaceId));
+    records.onsuccess = () => {
+      count = records.result;
+    };
+    tx.oncomplete = () => resolve(started || count > 0);
+    tx.onabort = tx.onerror = () => reject(new FenceError("unavailable", String(tx.error)));
+  });
 }
 
 /* ---------------------------------------------------------------- change notices between tabs */

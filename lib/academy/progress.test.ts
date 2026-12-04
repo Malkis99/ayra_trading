@@ -6,7 +6,7 @@ import { MATERIALS } from "@/content/academy/materials";
 import type { PracticeSet } from "@/content/academy/types";
 import {
   draftOf, dropDraft, emptyProgress, finishAttempt, lastFullResult, lastOlderResult, markStudied, MAX_PROGRESS_BYTES, MAX_RESULTS_PER_TOPIC,
-  MAX_STORED_ANSWER, openDraft, overview, percentOf, ProgressConflict, PROGRESS_VERSION, putDraft, readProgress, restoreDraft, serializeProgress,
+  MAX_STORED_ANSWER, MAX_TOPICS, openDraft, overview, percentOf, ProgressConflict, ProgressFull, PROGRESS_VERSION, putDraft, readProgress, restoreDraft, serializeProgress,
   topicStatus, unmarkStudied, validDraftFor, type AcademyProgress, type PracticeDraft, type PracticeResult, type TopicProgress,
 } from "./progress";
 import type { Answer } from "./practice";
@@ -162,6 +162,28 @@ describe("changes", () => {
     }
     expect(p.topics.topic_risk_mgmt.results).toHaveLength(MAX_RESULTS_PER_TOPIC);
     expect(p.topics.topic_risk_mgmt.results[0].id).toBe("attempt-0005");
+  });
+
+  it("the 200-topic limit is the same for reading and writing: a 201st topic is refused, never written and then dropped", () => {
+    let p = emptyProgress();
+    for (let i = 0; i < MAX_TOPICS - 1; i++) p = markStudied(p, `topic_t${i}`, "1.0", T);
+    // 199 → 200: still fits, and the record is read back whole
+    p = markStudied(p, "topic_t199", "1.0", T);
+    expect(Object.keys(p.topics)).toHaveLength(MAX_TOPICS);
+    const at200 = readProgress(serializeProgress(p));
+    expect(at200).toMatchObject({ status: "ok", dropped: 0 });
+    expect(Object.keys(at200.progress.topics)).toHaveLength(MAX_TOPICS);
+    // a 201st topic in any way (mark, draft) is refused; the progress object is not changed
+    const before = JSON.stringify(p);
+    expect(() => markStudied(p, "topic_new", "1.0", T)).toThrow(ProgressFull);
+    expect(() => putDraft(p, "topic_risk_mgmt", unsaved, null)).toThrow(ProgressFull);
+    expect(JSON.stringify(p)).toBe(before);
+    // the topics already there still change, and removing one makes room again
+    expect(markStudied(p, "topic_t0", "1.1", T).topics.topic_t0.studied?.materialVersion).toBe("1.1");
+    const freed = unmarkStudied(p, "topic_t0");
+    expect(Object.keys(markStudied(freed, "topic_new", "1.0", T).topics)).toHaveLength(MAX_TOPICS);
+    // a record of more topics than the limit is never serialized
+    expect(serializeProgress({ ...p, topics: { ...p.topics, topic_extra: { results: [], studied: { at: T, materialVersion: "1.0" } } } })).toBeNull();
   });
 
   it("refuses to store an invalid draft", () => {

@@ -480,3 +480,101 @@ test("RU 1440: the Progress tab with real progress", async ({ page }) => {
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   if (shots) await page.screenshot({ path: `${shots}/progress-tab-ru-1440.png`, fullPage: true });
 });
+
+/** Marks the space's erase as stopped after its commit point («started»), as a tab closed in the middle of an erase leaves it. */
+const stopErase = (page: Page, space = "guest") => page.evaluate((s) => new Promise<void>((resolve, reject) => {
+  const req = indexedDB.open("ayra_space_fence", 1);
+  req.onupgradeneeded = () => { req.result.createObjectStore("spaces"); req.result.createObjectStore("records"); };
+  req.onsuccess = () => {
+    const tx = req.result.transaction(["spaces", "records"], "readwrite");
+    tx.objectStore("spaces").put({ epoch: 1, erase: "started", at: "2026-12-04T10:00:00.000Z" }, s);
+    tx.objectStore("records").delete(IDBKeyRange.bound([s], [s, []]));
+    tx.oncomplete = () => { req.result.close(); resolve(); };
+    tx.onerror = () => reject(tx.error);
+  };
+  req.onerror = () => reject(req.error);
+}), space);
+const deviceCard = (page: Page, title: string) => page.locator(".card", { hasText: title });
+
+test("a guest whose only data is one studied topic: Settings offers export (with the progress) and delete (EN 360, RU 1440)", async ({ page }) => {
+  // the guest has no game, Journal or Market Focus data here: only the Academy mark
+  await page.setViewportSize({ width: 360, height: 780 });
+  await visitor(page, "en");
+  await page.goto(MATERIAL);
+  await page.getByTestId("academy-mark").click();
+  await expect(page.getByTestId("academy-study-mark")).toHaveAttribute("data-studied", "true");
+  await page.goto("/settings/cloud");
+  const guestCard = deviceCard(page, "Data on this device");
+  await expect(guestCard.getByTestId("guest-academy")).toContainText("Academy progress of the guest");
+  await expect(guestCard).not.toContainText("There is no guest data on this device.");
+  const download = page.waitForEvent("download");
+  await guestCard.getByRole("button", { name: "Export" }).click();
+  const file = JSON.parse(await (await (await download).createReadStream()).toArray().then((parts) => Buffer.concat(parts).toString("utf8")));
+  expect(JSON.stringify(file.academyProgress)).toContain("topic_risk_mgmt");
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+  // signed into an account: the guest block offers deleting it; deleting takes the progress; nothing moves into the account
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => localStorage.setItem("ayra_lang", "ru"));
+  await signInAs(page, "mock-academy-guest-only");
+  await page.goto("/settings/cloud");
+  const card = deviceCard(page, "Данные на этом устройстве");
+  const block = card.getByTestId("guest-block");
+  await expect(block.getByTestId("guest-academy")).toContainText("прогресс Академии гостя");
+  await expect(block.getByTestId("guest-line")).toHaveCount(0); // no game or Journal data of the guest
+  await expect(block.getByRole("button", { name: "Экспортировать" })).toBeVisible();
+  await block.getByRole("button", { name: "Удалить данные гостя" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("input").fill("УДАЛИТЬ");
+  await dialog.getByRole("button", { name: "Удалить данные гостя" }).click();
+  await expect(block).toContainText("Гостевых данных на этом устройстве нет.");
+  await expect(block.getByTestId("guest-academy")).toHaveCount(0);
+  expect(await stored(page)).toBeNull();
+  expect(await stored(page, "account:mock-academy-guest-only")).toBeNull(); // no automatic transfer into the account
+});
+
+test("an erase that did not finish: nothing is saved and the page says so (RU 1440, EN 360); repeating the delete in Settings ends it", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await visitor(page, "ru");
+  await page.goto("/academy");
+  await stopErase(page); // the guest's erase stopped after its commit point (the erasing tab was closed)
+  await page.goto(MATERIAL);
+  await expect(page.getByTestId("academy-progress-erasing")).toContainText("Удаление данных этого профиля с устройства не завершено");
+  await expect(page.getByTestId("academy-mark")).toHaveCount(0);
+  await page.goto(PRACTICE);
+  await expect(page.getByTestId("academy-practice-unsupported")).toContainText("пока удаление не будет повторено");
+  for (const [i, task] of RISK.tasks.entries()) { if (i) await page.getByTestId("academy-next").click(); await answerAndCheck(page, task); }
+  await page.getByTestId("academy-next").click();
+  await expect(page.getByTestId("academy-result-not-saved")).toBeVisible();
+  await expect(page.getByTestId("academy-result-saved")).toHaveCount(0);
+  expect(await stored(page)).toBeNull();
+
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.evaluate(() => localStorage.setItem("ayra_lang", "en"));
+  await page.goto("/academy?tab=progress");
+  await expect(page.getByTestId("academy-progress-erasing")).toContainText("Erasing this profile's data from the device did not finish");
+  expect(await page.locator("main").innerText()).not.toMatch(/[А-Яа-яЁё]/);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  if (shots) await page.screenshot({ path: `${shots}/erase-unfinished-en-360.png`, fullPage: true });
+
+  // the unfinished erase counts as guest data: Settings offers the delete again; repeating it finishes the erase
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => localStorage.setItem("ayra_lang", "ru"));
+  await signInAs(page, "mock-academy-erase-retry");
+  await page.goto("/settings/cloud");
+  const block = deviceCard(page, "Данные на этом устройстве").getByTestId("guest-block");
+  await expect(block.getByTestId("guest-academy")).toBeVisible();
+  await block.getByRole("button", { name: "Удалить данные гостя" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("input").fill("УДАЛИТЬ");
+  await dialog.getByRole("button", { name: "Удалить данные гостя" }).click();
+  await expect(block).toContainText("Гостевых данных на этом устройстве нет.");
+
+  // back to the guest: progress is saved again
+  await page.goto("/settings/account");
+  await page.getByRole("button", { name: "Выйти" }).click();
+  await page.goto(MATERIAL);
+  await page.getByTestId("academy-mark").click();
+  await expect(page.getByTestId("academy-study-mark")).toHaveAttribute("data-studied", "true");
+  expect(await stored(page)).toContain("topic_risk_mgmt");
+});

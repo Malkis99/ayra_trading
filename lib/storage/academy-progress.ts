@@ -1,7 +1,7 @@
 import { AppStorage, GUEST_SPACE_ID, validateUserId } from "./index";
-import { FenceError, fenceReadable, fenceWritable, readFenced, subscribeFence, writeFenced } from "./space-fence";
+import { FenceError, fenceHolds, fenceReadable, fenceWritable, readFenced, subscribeFence, writeFenced, type EraseState } from "./space-fence";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
-import { emptyProgress, ProgressConflict, readProgress, serializeProgress, type AcademyProgress, type ProgressReading } from "@/lib/academy/progress";
+import { emptyProgress, ProgressConflict, ProgressFull, readProgress, serializeProgress, type AcademyProgress, type ProgressReading } from "@/lib/academy/progress";
 
 /**
  * AC-4a: Academy Learning Progress on this device, one record per storage space (guest, or account:<id>), kept in the space
@@ -10,7 +10,7 @@ import { emptyProgress, ProgressConflict, readProgress, serializeProgress, type 
  * before. Contract: docs/academy-ac4a-progress.md.
  *
  * Writes are honest: a change is reported saved only after its transaction committed. A missing browser feature, another
- * active space, a deleted or erased account, a conflict with another tab, a record of a newer app version or a full record
+ * active space, a deleted or erased account, an erase of the space that did not finish, a conflict with another tab, a record of a newer app version or a full record
  * leave everything as it was and are reported as such.
  */
 export const ACADEMY_RECORD = "academy-progress";
@@ -31,13 +31,16 @@ function checkSpace(spaceId: string) {
   validateUserId(spaceId.slice("account:".length));
 }
 
-export type ProgressSupport = "ok" | "unsupported" | "unreadable";
+export type ProgressSupport = "ok" | "unsupported" | "unreadable" | "erasing";
 
 export interface ProgressSnapshot {
   space: string;
   /** The epoch the space was read in: writes based on this snapshot name it (lib/storage/space-fence.ts). */
   epoch: number;
-  /** ok: read, and writes are possible; unsupported: this browser cannot keep progress reliably; unreadable: reading failed. */
+  /**
+   * ok: read, and writes are possible; unsupported: this browser cannot keep progress reliably; unreadable: reading failed;
+   * erasing: an erase of this space's device data stopped before it finished, and nothing is saved until it is repeated.
+   */
   support: ProgressSupport;
   /** True when the record was read (whether or not writes are possible). */
   available: boolean;
@@ -61,8 +64,9 @@ function backupsOf(raw: string | null | undefined): ProgressBackup[] {
   }
 }
 
-function snapshotOf(space: string, epoch: number, raw: string | null, backups: string | null | undefined): ProgressSnapshot {
-  return { space, epoch, support: fenceWritable() ? "ok" : "unsupported", available: true, reading: readProgress(raw), backups: backupsOf(backups).length };
+function snapshotOf(space: string, epoch: number, raw: string | null, backups: string | null | undefined, erase: EraseState = "done"): ProgressSnapshot {
+  const support: ProgressSupport = !fenceWritable() ? "unsupported" : erase === "started" ? "erasing" : "ok";
+  return { space, epoch, support, available: true, reading: readProgress(raw), backups: backupsOf(backups).length };
 }
 
 const emptyReading = (): ProgressReading => ({ status: "empty", progress: emptyProgress() });
@@ -84,7 +88,7 @@ export function loadAcademyProgress(spaceId: string): Promise<ProgressSnapshot> 
     if (!fenceReadable()) return { space: spaceId, epoch: 0, support: "unsupported", available: false, reading: emptyReading(), backups: 0 };
     try {
       const state = await readFenced(spaceId, [ACADEMY_RECORD, ACADEMY_BACKUPS]);
-      return snapshotOf(spaceId, state.epoch, state.records[ACADEMY_RECORD], state.records[ACADEMY_BACKUPS]);
+      return snapshotOf(spaceId, state.epoch, state.records[ACADEMY_RECORD], state.records[ACADEMY_BACKUPS], state.erase);
     } catch {
       return { space: spaceId, epoch: -1, support: "unreadable", available: false, reading: emptyReading(), backups: 0 };
     }
@@ -101,7 +105,7 @@ export function loadAcademyProgress(spaceId: string): Promise<ProgressSnapshot> 
   return load;
 }
 
-export type ProgressRefusal = "space" | "deleted" | "unsupported" | "unavailable" | "busy" | "erased" | "conflict" | "future" | "full";
+export type ProgressRefusal = "space" | "deleted" | "unsupported" | "unavailable" | "busy" | "erased" | "unfinished" | "conflict" | "future" | "full";
 export type ProgressWrite = { ok: true; progress: AcademyProgress } | { ok: false; reason: ProgressRefusal };
 
 class Refused extends Error {
@@ -145,13 +149,23 @@ export async function updateAcademyProgress(spaceId: string, epoch: number, chan
   } catch (e) {
     if (e instanceof Refused) return { ok: false, reason: e.reason };
     if (e instanceof ProgressConflict) return { ok: false, reason: "conflict" };
+    if (e instanceof ProgressFull) return { ok: false, reason: "full" };
     if (e instanceof FenceError) {
-      if (e.reason === "erased") void loadAcademyProgress(spaceId); // show what is stored now
+      if (e.reason === "erased" || e.reason === "unfinished") void loadAcademyProgress(spaceId); // show what is stored now
       return { ok: false, reason: e.reason };
     }
     return { ok: false, reason: "unavailable" };
   }
 }
+
+/**
+ * Whether this device keeps Academy progress of the space (a record or backups), or an erase of it that did not finish.
+ * Rejects when the browser database cannot be read: unreadable is never taken for empty.
+ */
+export const academyProgressHeld = (spaceId: string): Promise<boolean> => {
+  checkSpace(spaceId);
+  return fenceHolds(spaceId);
+};
 
 /** A space's progress for its export: null when nothing is stored; a read failure rejects (never a silent gap). */
 export async function exportAcademyProgress(spaceId: string): Promise<unknown> {

@@ -1,7 +1,7 @@
 import { AppStorage, validateUserId } from "./index";
 import { planDrafts } from "./plan-drafts";
 import { clearFocusSpace, FOCUS_DATABASE } from "./market-focus-db";
-import { eraseFenced } from "./space-fence";
+import { eraseFenced, fenceHolds } from "./space-fence";
 
 /**
  * Erasing an account's copy from this device. Light on purpose (no Market Focus logic, no Temporal): the deleted-account
@@ -73,7 +73,8 @@ export async function clearSpaceDatabases(spaceId: string, attachmentDb: string)
  * and repeatable. Repeating it is harmless and touches no other space.
  *
  * It runs inside the space fence (lib/storage/space-fence.ts): it waits for Academy progress writes already running, erases
- * the space's fenced records at its commit point and refuses every such write begun before it.
+ * the space's fenced records at its commit point and refuses every such write begun before it. Whether the account is still
+ * the active space is checked inside the fence's lock before that commit point, so a refused erase changes nothing.
  */
 export async function deleteAccountDeviceData(userId: string): Promise<{ removedKeys: number }> {
   validateUserId(userId);
@@ -81,7 +82,6 @@ export async function deleteAccountDeviceData(userId: string): Promise<{ removed
   const refuseActive = () => {
     if (AppStorage.getActiveSpaceId() === spaceId) throw new Error("deleteAccountDeviceData requires signing out of the account first.");
   };
-  refuseActive();
   const removed = await eraseFenced(spaceId, async () => {
     refuseActive();
     await clearSpaceDatabases(spaceId, AppStorage.getAttachmentDbName(userId));
@@ -94,7 +94,7 @@ export async function deleteAccountDeviceData(userId: string): Promise<{ removed
     }
     for (const k of keys) localStorage.removeItem(k);
     return keys.length;
-  });
+  }, refuseActive);
   rememberErased(userId);
   return { removedKeys: removed };
 }
@@ -177,10 +177,15 @@ function holds(dbName: string, store: string, match: (key: IDBValidKey, value: u
   });
 }
 
-/** Whether this device's browser databases still keep anything of the account: screenshots, Plan drafts or Market Focus. */
+/**
+ * Whether this device's browser databases still keep anything of the account: screenshots, Plan drafts, Market Focus, or
+ * in the space fence Academy progress, its backups or an erase that did not finish. A database that cannot be opened or
+ * read rejects (the caller then counts the copy as still here).
+ */
 async function databasesHold(userId: string): Promise<boolean> {
   const spaceId = `account:${userId}`;
   const parts = await Promise.all([
+    fenceHolds(spaceId),
     holds(AppStorage.getAttachmentDbName(userId), "attachments", () => true),
     holds("ayra-plan-drafts", "drafts", (_key, value) => (value as { scope?: unknown } | undefined)?.scope === spaceId),
     holds(FOCUS_DATABASE, "entries", (key) => Array.isArray(key) && key[0] === spaceId),

@@ -207,7 +207,7 @@ export function PracticeSession({ set, sections, materialHref, store }: { set: P
       <>
         {stopNote}
         <Results tasks={tasks} attempt={attempt} sections={sections} materialHref={materialHref} headingRef={resultsRef}
-          saved={canSave ? resultSaved : false} saveError={canSave ? saveError : tp.errors.unsupported}
+          saved={canSave ? resultSaved : false} saveError={canSave ? saveError : snapshot.support === "erasing" ? tp.errors.unfinished : tp.errors.unsupported}
           onRetry={() => again(fresh(set.tasks.map((x) => x.id), "all"))}
           onRetryMistakes={() => again(fresh(summary.wrongIds, "mistakes"))} />
       </>
@@ -218,7 +218,7 @@ export function PracticeSession({ set, sections, materialHref, store }: { set: P
   const last = attempt.index + 1 === attempt.ids.length;
   return (
     <div className="max-w-3xl space-y-3" data-testid="academy-practice-session" data-round={attempt.round}>
-      {!canSave && <p className="rounded-lg border border-line px-3 py-2 text-[13px] text-mu" role="status" data-testid="academy-practice-unsupported">{snapshot.support === "unsupported" ? tp.practiceUnsupported : tp.unavailableRead}</p>}
+      {!canSave && <p className="rounded-lg border border-line px-3 py-2 text-[13px] text-mu" role="status" data-testid="academy-practice-unsupported">{snapshot.support === "unsupported" ? tp.practiceUnsupported : snapshot.support === "erasing" ? tp.practiceErasing : tp.unavailableRead}</p>}
       {stopNote}
       {notice === "resumed" && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-vi/30 bg-vi/5 px-3 py-2 text-[13px] text-tx" role="status" data-testid="academy-resumed">

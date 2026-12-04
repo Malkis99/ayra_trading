@@ -13,7 +13,10 @@ import { answered, check, MAX_ANSWER_TEXT, summarize, takesMany as takesManyChoi
 export const PROGRESS_VERSION = 1;
 /** Completed rounds kept per topic; older ones are dropped first. */
 export const MAX_RESULTS_PER_TOPIC = 10;
-/** Topics a stored record may hold (the map has 77); more is not a record of this app. */
+/**
+ * Topics a record may hold (the map has 77). Reading keeps the first MAX_TOPICS and counts the rest as dropped; writing never
+ * adds a topic past it (ProgressFull), so everything this app writes is read back whole.
+ */
 export const MAX_TOPICS = 200;
 /** The serialized record never grows past this; the oldest results go first, then nothing new is written. */
 export const MAX_PROGRESS_BYTES = 128 * 1024;
@@ -172,6 +175,7 @@ export function readProgress(raw: string | null): ProgressReading {
 
 /** The record as stored, trimmed to MAX_PROGRESS_BYTES by dropping the oldest results; null when even that does not fit. */
 export function serializeProgress(progress: AcademyProgress): string | null {
+  if (Object.keys(progress.topics).length > MAX_TOPICS) return null;
   let next = progress;
   let text = JSON.stringify(next);
   while (text.length > MAX_PROGRESS_BYTES) {
@@ -200,12 +204,22 @@ export function serializeProgress(progress: AcademyProgress): string | null {
 
 // ---- changes ----
 
+/** A change that would add a topic to a record already holding MAX_TOPICS: refused, the record stays as it is. */
+export class ProgressFull extends Error {
+  constructor() {
+    super(`The progress record already holds ${MAX_TOPICS} topics`);
+    this.name = "ProgressFull";
+  }
+}
+
 const withTopic = (p: AcademyProgress, topic: string, change: (entry: TopicProgress) => TopicProgress): AcademyProgress => {
   if (!TOPIC_ID.test(topic)) throw new Error(`Not a topic id: ${topic}`);
   const entry = change(p.topics[topic] ?? { results: [] });
   const topics = { ...p.topics };
-  if (entry.studied || entry.results.length || entry.draft) topics[topic] = entry;
-  else delete topics[topic];
+  if (entry.studied || entry.results.length || entry.draft) {
+    if (!(topic in p.topics) && Object.keys(p.topics).length >= MAX_TOPICS) throw new ProgressFull();
+    topics[topic] = entry;
+  } else delete topics[topic];
   return { ...p, topics };
 };
 

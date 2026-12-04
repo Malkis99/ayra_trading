@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { eraseFenced, FenceError, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
+import { eraseFenced, FenceError, fenceHolds, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
 import { fakeLocks, type FakeLocks } from "./fake-locks.test-helper";
 
 // The space fence (lib/storage/space-fence.ts): serialized writes between tabs, erase as a commit point, crash and timeout.
@@ -16,9 +16,11 @@ const append = (epoch: number, line: string) =>
 const log = async () => (await readFenced(S, ["log"])).records.log;
 const refusal = (p: Promise<unknown>) => p.then(() => "ok", (e) => (e instanceof FenceError ? e.reason : String(e)));
 
+let idb: IDBFactory;
 beforeEach(() => {
   locks = fakeLocks();
-  setFenceDepsForTests({ idb: new IDBFactory(), locks, lockTimeoutMs: 200 });
+  idb = new IDBFactory();
+  setFenceDepsForTests({ idb, locks, lockTimeoutMs: 200 });
 });
 afterEach(() => setFenceDepsForTests(null));
 
@@ -118,13 +120,69 @@ describe("erase as a commit point", () => {
     expect(stopped.records.log).toBeNull();
     expect(locks.held()).toEqual([]);
     expect(await refusal(append(epoch, "old tab"))).toBe("erased");
-    // a new write of the new epoch works: the fenced records of the stopped erase are already gone
-    await append(stopped.epoch, "after");
-    // the user repeats the erase: it erases again and finishes
+    // a new tab, of the new epoch, is refused too while the erase is unfinished: nothing is saved in the middle of it
+    expect(await refusal(append(stopped.epoch, "after"))).toBe("unfinished");
+    expect(await log()).toBeNull();
+    // the user repeats the erase: it takes the free lock, erases again and finishes
     await eraseFenced(S, async () => undefined);
     const done = await readFenced(S, ["log"]);
     expect(done).toMatchObject({ epoch: 2, erase: "done" });
     expect(done.records.log).toBeNull();
+    // only now new writes are saved again
+    await append(done.epoch, "after");
+    expect(await log()).toBe("after;");
+  });
+
+  it("started → tab closed → new write refused → repeated erase → done: no deadlock, no write in between", async () => {
+    await append(0, "old");
+    // the erasing tab is closed after the commit point: its lock is released by the browser, its state stays «started»
+    await expect(eraseFenced(S, () => new Promise<never>((_, reject) => setTimeout(() => reject(new Error("tab closed")), 5)))).rejects.toThrow("tab closed");
+    expect(locks.held()).toEqual([]);
+    const stopped = await readFenced(S, ["log"]);
+    expect(stopped).toMatchObject({ epoch: 1, erase: "started", records: { log: null } });
+    expect(await fenceHolds(S)).toBe(true); // the unfinished erase is still found
+    // a new write in another tab: refused, nothing stored, the state unchanged
+    expect(await refusal(append(stopped.epoch, "new"))).toBe("unfinished");
+    expect(await readFenced(S, ["log"])).toMatchObject({ epoch: 1, erase: "started", records: { log: null } });
+    expect(locks.held()).toEqual([]);
+    // the repeated erase gets the lock at once and finishes
+    await eraseFenced(S, async () => undefined);
+    expect(await readFenced(S, ["log"])).toMatchObject({ epoch: 2, erase: "done", records: { log: null } });
+    expect(await fenceHolds(S)).toBe(false);
+  });
+
+  it("an erase refused inside the lock (the space became active while it waited) changes nothing at all", async () => {
+    await append(0, "kept");
+    let active = false;
+    const allowed = () => {
+      if (active) throw new Error("the space is active");
+    };
+    const hold = locks.pauseNext(LOCK, "shared");
+    const write = append(0, "running");
+    await hold.granted; // a write of the space holds the lock shared
+    let ran = false;
+    const erase = refusal(eraseFenced(S, async () => {
+      ran = true;
+    }, allowed));
+    await new Promise((r) => setTimeout(r, 20));
+    active = true; // meanwhile this tab switched into the space
+    hold.resume();
+    await write;
+    expect(await erase).toBe("Error: the space is active");
+    expect(ran).toBe(false);
+    // no destructive commit: the records, the epoch and the erase state are as before
+    expect(await readFenced(S, ["log"])).toMatchObject({ epoch: 0, erase: "done", records: { log: "kept;running;" } });
+    expect(locks.held()).toEqual([]);
+    await append(0, "still writable");
+    expect(await log()).toBe("kept;running;still writable;");
+  });
+
+  it("an erase refused before it waits for the lock changes nothing either", async () => {
+    await append(0, "kept");
+    await expect(eraseFenced(S, async () => undefined, () => {
+      throw new Error("active");
+    })).rejects.toThrow("active");
+    expect(await readFenced(S, ["log"])).toMatchObject({ epoch: 0, erase: "done", records: { log: "kept;" } });
   });
 
   it("a lock that is not released in time: the erase gives up (busy) without erasing anything, and can be repeated", async () => {
@@ -159,6 +217,46 @@ describe("erase as a commit point", () => {
     await writeFenced(other, ["log"], 0, () => ({ puts: { log: "guest;" }, value: null }));
     await eraseFenced(S, async () => undefined);
     expect(await readFenced(other, ["log"])).toMatchObject({ epoch: 0, erase: "done", records: { log: "guest;" } });
+  });
+});
+
+describe("finding what is left (fenceHolds)", () => {
+  it("nothing stored: false; a record: true; after a finished erase: false", async () => {
+    expect(await fenceHolds(S)).toBe(false);
+    await append(0, "x");
+    expect(await fenceHolds(S)).toBe(true);
+    expect(await fenceHolds("guest")).toBe(false);
+    await eraseFenced(S, async () => undefined);
+    expect(await fenceHolds(S)).toBe(false);
+  });
+
+  it("a database of a newer version that this code cannot open: rejects, never «nothing left»", async () => {
+    await new Promise<void>((resolve, reject) => {
+      const req = idb.open("ayra_space_fence", 2); // left by a newer app version
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore("spaces");
+        req.result.createObjectStore("records");
+      };
+      req.onsuccess = () => {
+        req.result.close();
+        resolve();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    expect(await refusal(fenceHolds(S))).toBe("unavailable");
+    expect(await refusal(readFenced(S, ["log"]))).toBe("unavailable");
+    expect(await refusal(append(0, "x"))).toBe("unavailable");
+    expect(await refusal(eraseFenced(S, async () => undefined))).toBe("unavailable"); // never reported erased
+  });
+
+  it("a database that cannot be opened: rejects", async () => {
+    setFenceDepsForTests({ idb: { open: () => { throw new Error("SecurityError"); } } as unknown as IDBFactory, locks });
+    expect(await refusal(fenceHolds(S))).toBe("unavailable");
+  });
+
+  it("without IndexedDB nothing fenced can be stored: false", async () => {
+    setFenceDepsForTests({ idb: null, locks });
+    expect(await fenceHolds(S)).toBe(false);
   });
 });
 

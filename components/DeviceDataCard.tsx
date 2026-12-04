@@ -11,7 +11,8 @@ import { formatNumber, formatString } from "@/lib/i18n";
 import { deviceJournalCounts } from "@/lib/journal/device-counts";
 import { signOutWarningState } from "@/lib/journal/cloud/account-notice";
 import { focusStorage } from "@/lib/storage/market-focus";
-import { AppStorage } from "@/lib/storage";
+import { AppStorage, GUEST_SPACE_ID } from "@/lib/storage";
+import { academyProgressHeld } from "@/lib/storage/academy-progress";
 import {
   accountHasProgress,
   copyGuestToAccount,
@@ -69,6 +70,8 @@ export function DeviceDataCard() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>(null);
   const [guestFocus, setGuestFocus] = useState<"absent" | "present" | "error">("absent");
+  // AC-4a: the guest's Academy progress (or an unfinished erase of it) counts as guest data: export and delete stay offered
+  const [guestAcademy, setGuestAcademy] = useState<"absent" | "present" | "error">("absent");
   const inspection = useRef(0);
 
   const refresh = useCallback(() => {
@@ -78,6 +81,9 @@ export function DeviceDataCard() {
     void focusStorage.exportSpace("guest").then(snapshot => {
       if (request === inspection.current && space === AppStorage.getActiveSpaceId()) setGuestFocus(snapshot.entries.length || snapshot.preferences !== null ? "present" : "absent");
     }, () => { if (request === inspection.current && space === AppStorage.getActiveSpaceId()) setGuestFocus("error"); });
+    void academyProgressHeld(GUEST_SPACE_ID).then(held => {
+      if (request === inspection.current && space === AppStorage.getActiveSpaceId()) setGuestAcademy(held ? "present" : "absent");
+    }, () => { if (request === inspection.current && space === AppStorage.getActiveSpaceId()) setGuestAcademy("error"); });
   }, [user]);
 
   useEffect(() => {
@@ -142,7 +148,10 @@ export function DeviceDataCard() {
     });
   };
 
-  const hasGuest = !!guest?.hasData || guestFocus !== "absent";
+  const hasGuest = !!guest?.hasData || guestFocus !== "absent" || guestAcademy !== "absent";
+  const academyNote = guestAcademy !== "absent" && (
+    <p className="text-xs text-mu" data-testid="guest-academy">{guestAcademy === "error" ? t.guestAcademyError : t.guestAcademy}</p>
+  );
   const btnBase =
     "text-xs py-2 px-3.5 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
 
@@ -215,9 +224,10 @@ export function DeviceDataCard() {
             </p>
           ) : guestFocus !== "absent" ? (
             <p className="text-xs text-mu">{guestFocus === "error" ? dict.market.focus.guestInspectError : dict.market.focus.guestData}</p>
-          ) : (
+          ) : guestAcademy === "absent" ? (
             <p className="text-xs text-mu">{t.guestNone}</p>
-          )}
+          ) : null}
+          {academyNote}
           {hasGuest && guestButtons}
           {guest?.hasData && !accountHasData && <p className="text-[11px] text-mu">{t.copyHint}</p>}
         </div>
@@ -233,9 +243,10 @@ export function DeviceDataCard() {
               </div>
             ) : guestFocus !== "absent" ? (
               <p className="text-xs text-mu">{guestFocus === "error" ? dict.market.focus.guestInspectError : dict.market.focus.guestData}</p>
-            ) : (
+            ) : guestAcademy === "absent" ? (
               <p className="text-xs text-mu">{t.noGuestData}</p>
-            )}
+            ) : null}
+            {academyNote}
           </div>
           {hasGuest && guestButtons}
         </>
