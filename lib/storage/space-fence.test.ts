@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { eraseFenced, FenceError, fenceHolds, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
+import { eraseFenced, FENCE_OPEN_TIMEOUT_MS, FenceError, fenceHolds, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
 import { fakeLocks, type FakeLocks } from "./fake-locks.test-helper";
 
 // The space fence (lib/storage/space-fence.ts): serialized writes between tabs, erase as a commit point, crash and timeout.
@@ -255,9 +255,9 @@ describe("finding what is left (fenceHolds)", () => {
     expect(await refusal(fenceHolds(S))).toBe("unavailable");
   });
 
-  it("without IndexedDB, for a space this device never wrote fenced records for: false", async () => {
+  it("without IndexedDB: rejects (whether anything is left cannot be checked)", async () => {
     setFenceDepsForTests({ idb: null, locks });
-    expect(await fenceHolds(S)).toBe(false);
+    expect(await refusal(fenceHolds(S))).toBe("unavailable");
   });
 });
 
@@ -267,79 +267,111 @@ describe("support checked at run time", () => {
     expect(await refusal(append(0, "x"))).toBe("unsupported");
   });
 
-  it("without IndexedDB nothing is read or written, and an erase of a space never written here still runs the caller's part", async () => {
+  it("without IndexedDB nothing is read or written, and an erase is refused before the caller's part runs", async () => {
     setFenceDepsForTests({ idb: null, locks });
     expect(await refusal(readFenced(S, ["log"]))).toBe("unsupported");
     expect(await refusal(append(0, "x"))).toBe("unsupported");
     let ran = false;
-    await eraseFenced(S, async () => {
+    expect(await refusal(eraseFenced(S, async () => {
       ran = true;
-    });
-    expect(ran).toBe(true);
+    }))).toBe("unavailable");
+    expect(ran).toBe(false);
   });
 
   it("a database that cannot be opened is unavailable, not a success", async () => {
     const broken = { open: () => { throw new Error("SecurityError"); } } as unknown as IDBFactory;
     setFenceDepsForTests({ idb: broken, locks });
     expect(await refusal(append(0, "x"))).toBe("unavailable");
-    expect(await refusal(eraseFenced(S, async () => undefined))).toBe("unavailable");
+    let ran = false;
+    expect(await refusal(eraseFenced(S, async () => { ran = true; }))).toBe("unavailable");
+    expect(ran).toBe(false);
   });
 });
 
-describe("without IndexedDB, unreachable records are not taken for none (final audit P0)", () => {
-  const WRITTEN = "ayra_space_fence_spaces";
+describe("the state cannot be checked: unknown, never empty (final audit P0, owner decision 2026-12-05)", () => {
+  /** The old device registry of round 4 (removed): whatever it holds must change nothing. */
+  const OLD_REGISTRY = "ayra_space_fence_spaces";
+  const registries: [string, string | null][] = [
+    ["absent", null],
+    ["empty []", "[]"],
+    ["damaged", "{broken"],
+    ["listing another space only", JSON.stringify(["guest"])],
+    ["listing this space", JSON.stringify([S])],
+  ];
+  const off = () => setFenceDepsForTests({ idb: null, locks });
+  const on = () => setFenceDepsForTests({ idb, locks, lockTimeoutMs: 200 });
 
-  it("a space written here, then IndexedDB gone: holds rejects, the erase is refused before anything runs; IndexedDB back: all still there, the erase works", async () => {
-    await append(0, "kept");
-    expect(JSON.parse(localStorage.getItem(WRITTEN)!)).toEqual([S]);
-    setFenceDepsForTests({ idb: null, locks });
+  for (const [what, value] of registries) {
+    it(`records stored, old registry ${what}, IndexedDB off: unknown → check rejects, erase refused before anything runs; on again: all there, the repeat erases`, async () => {
+      await append(0, "kept");
+      if (value === null) localStorage.removeItem(OLD_REGISTRY);
+      else localStorage.setItem(OLD_REGISTRY, value);
+      off();
+      expect(await refusal(fenceHolds(S))).toBe("unavailable");
+      let ran = false;
+      expect(await refusal(eraseFenced(S, async () => { ran = true; }))).toBe("unavailable");
+      expect(ran).toBe(false); // the caller's erase never ran
+      expect(locks.held()).toEqual([]);
+      on(); // the same database, reachable again
+      expect(await readFenced(S, ["log"])).toMatchObject({ epoch: 0, erase: "done", records: { log: "kept;" } });
+      await eraseFenced(S, async () => undefined);
+      expect(await fenceHolds(S)).toBe(false);
+      expect(await readFenced(S, ["log"])).toMatchObject({ epoch: 1, erase: "done", records: { log: null } });
+    });
+  }
+
+  it("only an erase stopped after its commit point («started»), IndexedDB off: refused; on again: the repeat reaches «done»", async () => {
+    await append(0, "x");
+    expect(await refusal(eraseFenced(S, async () => { throw new Error("tab closed"); }))).toContain("tab closed");
+    expect(await readFenced(S, [])).toMatchObject({ erase: "started" });
+    off();
+    expect(await refusal(fenceHolds(S))).toBe("unavailable");
+    expect(await refusal(eraseFenced(S, async () => undefined))).toBe("unavailable");
+    on();
+    expect(await readFenced(S, [])).toMatchObject({ epoch: 1, erase: "started" }); // not touched by the refused repeat
+    await eraseFenced(S, async () => undefined);
+    expect(await readFenced(S, [])).toMatchObject({ epoch: 2, erase: "done" });
+  });
+
+  it("a browser that never had IndexedDB: nothing is read or written (unsupported), and an erase is refused too (unknown)", async () => {
+    off();
+    expect(await refusal(readFenced(S, ["log"]))).toBe("unsupported");
+    expect(await refusal(append(0, "x"))).toBe("unsupported");
     expect(await refusal(fenceHolds(S))).toBe("unavailable");
     let ran = false;
     expect(await refusal(eraseFenced(S, async () => { ran = true; }))).toBe("unavailable");
-    expect(ran).toBe(false); // the caller's erase never ran
-    expect(locks.held()).toEqual([]);
-    setFenceDepsForTests({ idb, locks, lockTimeoutMs: 200 }); // the same database, reachable again
-    expect(await readFenced(S, ["log"])).toMatchObject({ epoch: 0, erase: "done", records: { log: "kept;" } });
-    await eraseFenced(S, async () => undefined);
-    expect(await fenceHolds(S)).toBe(false);
-    expect(JSON.parse(localStorage.getItem(WRITTEN)!)).toEqual([]); // erased to «done»: no longer listed
-    setFenceDepsForTests({ idb: null, locks }); // proved empty: without IndexedDB nothing is in the way
-    expect(await fenceHolds(S)).toBe(false);
-    expect(await refusal(eraseFenced(S, async () => undefined))).toBe("ok");
+    expect(ran).toBe(false);
   });
 
-  it("a browser that never had IndexedDB (nothing listed) is never blocked; another space's listing does not block it", async () => {
-    localStorage.setItem(WRITTEN, JSON.stringify(["guest"]));
-    setFenceDepsForTests({ idb: null, locks });
-    expect(await fenceHolds(S)).toBe(false);
+  it("the database does not open in time (temporarily unavailable): the erase is refused, the caller's part never runs", async () => {
+    const hanging = { open: () => ({}) } as unknown as IDBFactory; // never answers
+    setFenceDepsForTests({ idb: hanging, locks, lockTimeoutMs: 200 });
     let ran = false;
-    await eraseFenced(S, async () => { ran = true; });
-    expect(ran).toBe(true);
-    expect(await refusal(fenceHolds("guest"))).toBe("unavailable");
-  });
-
-  it("an unreadable list: without IndexedDB nothing can be proved absent (refused); with it the list is not needed", async () => {
-    localStorage.setItem(WRITTEN, "{broken");
-    setFenceDepsForTests({ idb: null, locks });
+    expect(await refusal(eraseFenced(S, async () => { ran = true; }))).toBe("unavailable");
+    expect(ran).toBe(false);
     expect(await refusal(fenceHolds(S))).toBe("unavailable");
-    expect(await refusal(eraseFenced(S, async () => undefined))).toBe("unavailable");
-    setFenceDepsForTests({ idb, locks, lockTimeoutMs: 200 });
+  }, FENCE_OPEN_TIMEOUT_MS * 3);
+
+  it("two spaces erased at once while IndexedDB is off: both refused, nothing changed; on again: both erased, each on its own", async () => {
+    const G = "guest";
+    await append(0, "s");
+    await writeFenced(G, ["log"], 0, () => ({ puts: { log: "g;" }, value: null }));
+    off();
+    const both = await Promise.all([refusal(eraseFenced(S, async () => undefined)), refusal(eraseFenced(G, async () => undefined))]);
+    expect(both).toEqual(["unavailable", "unavailable"]);
+    on();
+    expect((await readFenced(G, ["log"])).records.log).toBe("g;");
+    expect(await log()).toBe("s;");
+    await Promise.all([eraseFenced(S, async () => undefined), eraseFenced(G, async () => undefined)]);
     expect(await fenceHolds(S)).toBe(false);
-    expect(await refusal(eraseFenced(S, async () => undefined))).toBe("ok");
+    expect(await fenceHolds(G)).toBe(false);
+    expect(await readFenced(G, [])).toMatchObject({ epoch: 1, erase: "done" });
+    expect(await readFenced(S, [])).toMatchObject({ epoch: 1, erase: "done" });
   });
 
-  it("a write whose space cannot be listed (storage full) is refused and writes nothing", async () => {
-    const setItem = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key: string, value: string) {
-      if (key === WRITTEN) throw new DOMException("full", "QuotaExceededError");
-      return setItem.call(this, key, value);
-    };
-    try {
-      expect(await refusal(append(0, "x"))).toBe("unavailable");
-    } finally {
-      Storage.prototype.setItem = setItem;
-    }
-    expect(await log()).toBeNull();
+  it("no marker of its own: a fenced write stores nothing outside the database", async () => {
+    await append(0, "x");
+    expect(Object.keys(localStorage)).toEqual([]);
   });
 });
 

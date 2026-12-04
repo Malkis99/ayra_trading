@@ -1,7 +1,7 @@
 import { AppStorage, validateUserId } from "./index";
 import { planDrafts } from "./plan-drafts";
 import { clearFocusSpace, FOCUS_DATABASE } from "./market-focus-db";
-import { eraseFenced, fenceHolds } from "./space-fence";
+import { eraseFenced, fenceHolds, fenceUnavailable } from "./space-fence";
 
 /**
  * Erasing an account's copy from this device. Light on purpose (no Market Focus logic, no Temporal): the deleted-account
@@ -74,7 +74,8 @@ export async function clearSpaceDatabases(spaceId: string, attachmentDb: string)
  *
  * It runs inside the space fence (lib/storage/space-fence.ts): it waits for Academy progress writes already running, erases
  * the space's fenced records at its commit point and refuses every such write begun before it. Whether the account is still
- * the active space is checked inside the fence's lock before that commit point, so a refused erase changes nothing.
+ * the active space is checked inside the fence's lock before that commit point, so a refused erase changes nothing. When the
+ * browser's database cannot be checked (no IndexedDB, it does not open) the erase is refused before anything is changed.
  */
 export async function deleteAccountDeviceData(userId: string): Promise<{ removedKeys: number }> {
   validateUserId(userId);
@@ -103,12 +104,18 @@ export async function deleteAccountDeviceData(userId: string): Promise<{ removed
  * The server already deleted the account; erases this device's copy. True only when the copy is fully gone. Never asks the
  * server again. When even the «deleted» mark could not be stored (storage full), the keys are cleared to make room, the
  * mark is stored again and the erase repeated, so whatever is left stays offered by the notice instead of being forgotten.
+ * An erase refused because the browser's database cannot be checked changes nothing at all: false, keys kept.
  */
 export async function eraseAfterServerDeletion(userId: string): Promise<boolean> {
   try {
     await deleteAccountDeviceData(userId);
     return true;
-  } catch {
+  } catch (e) {
+    if (fenceUnavailable(e)) {
+      // nothing was changed; the mark (not destructive) keeps the copy found and offered until the erase can finish
+      if (!AppStorage.isAccountDeleted(userId)) AppStorage.markAccountDeleted(userId);
+      return false;
+    }
     if (AppStorage.isAccountDeleted(userId)) return false;
   }
   AppStorage.clear(userId);
@@ -212,10 +219,9 @@ export async function deletedAccountsWithDeviceCopy(): Promise<string[]> {
     } catch {
       continue;
     }
-    // without IndexedDB nothing of the databases can be confirmed absent: the account is not remembered as erased, and it is
-    // offered when this device wrote fenced records for it (Academy progress that cannot be reached is still here)
+    // without IndexedDB nothing of the databases can be confirmed absent: the copy stays offered, never remembered as erased
     if (typeof indexedDB === "undefined") {
-      if (await fenceHolds(`account:${id}`).catch(() => true)) out.push(id);
+      out.push(id);
       continue;
     }
     const left = await databasesHold(id).catch(() => true);

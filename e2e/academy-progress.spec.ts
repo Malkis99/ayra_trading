@@ -589,7 +589,7 @@ const hideIndexedDb = (page: Page) => page.addInitScript(() => {
   Object.defineProperty(window, "indexedDB", { configurable: true, get: () => undefined });
 });
 
-test("IndexedDB turned off after the guest studied a topic: the delete is refused, nothing is lost; back on, the delete finishes (RU 1440, EN 360)", async ({ page }) => {
+test("IndexedDB turned off after the guest studied a topic: the delete is refused and says why, nothing is lost; back on, the delete finishes (RU 1440, EN 360)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await visitor(page, "ru");
   await hideIndexedDb(page);
@@ -608,7 +608,7 @@ test("IndexedDB turned off after the guest studied a topic: the delete is refuse
   const dialog = page.getByRole("dialog");
   await dialog.locator("input").fill("УДАЛИТЬ");
   await dialog.getByRole("button", { name: "Удалить данные гостя" }).click();
-  await expect(deviceCard(page, "Данные на этом устройстве").getByRole("alert")).toContainText("Не удалось выполнить действие");
+  await expect(deviceCard(page, "Данные на этом устройстве").getByRole("alert")).toContainText("Удаление не выполнено: хранилище браузера недоступно, ничего не удалено.");
   await expect(block.getByTestId("guest-academy")).toBeVisible(); // still offered, not reported deleted
 
   await page.setViewportSize({ width: 360, height: 780 });
@@ -632,4 +632,88 @@ test("IndexedDB turned off after the guest studied a topic: the delete is refuse
   await page.getByRole("dialog").getByRole("button", { name: "Удалить данные гостя" }).click();
   await expect(again).toContainText("Гостевых данных на этом устройстве нет.");
   expect(await stored(page)).toBeNull();
+});
+
+test("the deleted-account notice while IndexedDB is off: nothing is erased and it says why; back on, the erase finishes (RU 1440, EN 360)", async ({ page }) => {
+  const gone = "mock-academy-gone";
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await visitor(page, "ru");
+  await hideIndexedDb(page);
+  await page.goto("/academy");
+  await page.evaluate((id) => {
+    localStorage.setItem("ayra_deleted_accounts", JSON.stringify([id])); // deleted on the server, its copy still here
+    localStorage.setItem(`ayra:${id}:ayra_journal_v1`, JSON.stringify({ trades: [] }));
+    localStorage.setItem("e2e_no_idb", "1");
+  }, gone);
+  await page.goto("/academy");
+  const notice = page.getByTestId("deleted-account-notice");
+  await notice.getByTestId("deleted-account-erase").click();
+  await expect(notice.getByTestId("deleted-account-erase-failed")).toContainText("Стирание не выполнено: хранилище браузера недоступно, ничего не удалено.");
+  expect(await page.evaluate((id) => localStorage.getItem(`ayra:${id}:ayra_journal_v1`), gone)).not.toBeNull(); // nothing removed
+
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.evaluate(() => localStorage.setItem("ayra_lang", "en"));
+  await page.reload();
+  await notice.getByTestId("deleted-account-erase").click();
+  await expect(notice.getByTestId("deleted-account-erase-failed")).toContainText("Nothing was erased: the browser's storage is unavailable.");
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  if (shots) await page.screenshot({ path: `${shots}/notice-idb-off-en-360.png`, fullPage: true });
+
+  // IndexedDB back: the same notice, the repeat checks the database and finishes
+  await page.evaluate(() => localStorage.removeItem("e2e_no_idb"));
+  await page.reload();
+  await notice.getByTestId("deleted-account-erase").click();
+  await expect(notice).toHaveCount(0);
+  expect(await page.evaluate((id) => localStorage.getItem(`ayra:${id}:ayra_journal_v1`), gone)).toBeNull();
+});
+
+/** Leaves the Academy database at a version this app cannot open (a newer AYRA): only Academy is unreadable, the rest is not. */
+const newerFenceDb = (page: Page) => page.evaluate(() => new Promise<void>((resolve, reject) => {
+  const req = indexedDB.open("ayra_space_fence", 2);
+  req.onupgradeneeded = () => {
+    if (!req.result.objectStoreNames.contains("spaces")) req.result.createObjectStore("spaces");
+    if (!req.result.objectStoreNames.contains("records")) req.result.createObjectStore("records");
+  };
+  req.onsuccess = () => { req.result.close(); resolve(); };
+  req.onerror = () => reject(req.error);
+}));
+
+test("Academy unreadable (a newer database), the rest readable: a partial export says so; the delete is refused and changes nothing (RU 1440, EN 360)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await visitor(page, "ru");
+  await page.goto(MATERIAL);
+  await page.getByTestId("academy-mark").click();
+  await expect(page.getByTestId("academy-study-mark")).toHaveAttribute("data-studied", "true");
+  await signInAs(page, "mock-academy-partial");
+  await page.goto("/settings/cloud");
+  await page.evaluate(() => localStorage.setItem("ayra_journal_v1", JSON.stringify({ trades: [{ id: "g1" }] })));
+  await newerFenceDb(page);
+  await page.reload();
+  const card = deviceCard(page, "Данные на этом устройстве");
+  const block = card.getByTestId("guest-block");
+  await expect(block.getByTestId("guest-academy")).toContainText("Не удалось проверить прогресс Академии гостя");
+  // owner decision (variant a): the rest is exported, Academy is marked unavailable, the file is not shown as a full backup
+  const download = page.waitForEvent("download");
+  await block.getByRole("button", { name: "Экспортировать" }).click();
+  const file = JSON.parse(await (await (await download).createReadStream()).toArray().then((parts) => Buffer.concat(parts).toString("utf8")));
+  expect(file.academyProgress).toEqual({ status: "unavailable" });
+  expect(file.data.ayra_journal_v1).toEqual({ trades: [{ id: "g1" }] });
+  await expect(card).toContainText("Прогресс Академии в файл не включён: хранилище браузера недоступно. Это неполная резервная копия.");
+  // the delete is refused before anything changes: the guest's Journal stays
+  await block.getByRole("button", { name: "Удалить данные гостя" }).click();
+  await page.getByRole("dialog").locator("input").fill("УДАЛИТЬ");
+  await page.getByRole("dialog").getByRole("button", { name: "Удалить данные гостя" }).click();
+  await expect(card.getByRole("alert")).toContainText("Удаление не выполнено: хранилище браузера недоступно, ничего не удалено.");
+  expect(await page.evaluate(() => localStorage.getItem("ayra_journal_v1"))).toContain("g1");
+
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.evaluate(() => localStorage.setItem("ayra_lang", "en"));
+  await page.reload();
+  const cardEn = deviceCard(page, "Data on this device");
+  const downloadEn = page.waitForEvent("download");
+  await cardEn.getByTestId("guest-block").getByRole("button", { name: "Export" }).click();
+  await downloadEn;
+  await expect(cardEn).toContainText("Academy progress is not included: the browser's storage is unavailable. This is not a complete backup.");
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  if (shots) await page.screenshot({ path: `${shots}/partial-export-en-360.png`, fullPage: true });
 });

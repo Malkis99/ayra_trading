@@ -1,5 +1,5 @@
 import { eraseFenced } from "./space-fence";
-import { exportAcademyProgress } from "./academy-progress";
+import { exportAcademyProgress, type AcademyExport } from "./academy-progress";
 import { AppStorage, parseKey, validateUserId, STORAGE_SCHEMA_KEY, GUEST_SPACE_ID } from "./index";
 import { IndexedDBAttachmentRepository } from "./indexeddb-repository";
 import { INITIAL_GAME_STATE } from "@/lib/game";
@@ -208,8 +208,11 @@ export interface GuestExport {
   attachmentsCount: number;
   data: Record<string, unknown>;
   marketFocus: FocusSnapshot;
-  /** Academy progress of the guest (AC-4a), null when none is stored. */
-  academyProgress: unknown;
+  /**
+   * Academy progress of the guest (AC-4a): null when the database was read and none is stored; `{ status: "unavailable" }`
+   * when it could not be checked — the file then is a partial export, not a full backup (the UI says so).
+   */
+  academyProgress: AcademyExport;
 }
 
 /**

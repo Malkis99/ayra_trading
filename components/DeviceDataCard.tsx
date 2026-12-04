@@ -12,7 +12,8 @@ import { deviceJournalCounts } from "@/lib/journal/device-counts";
 import { signOutWarningState } from "@/lib/journal/cloud/account-notice";
 import { focusStorage } from "@/lib/storage/market-focus";
 import { AppStorage, GUEST_SPACE_ID } from "@/lib/storage";
-import { academyProgressHeld } from "@/lib/storage/academy-progress";
+import { ACADEMY_EXPORT_UNAVAILABLE, academyProgressHeld } from "@/lib/storage/academy-progress";
+import { fenceUnavailable } from "@/lib/storage/space-fence";
 import {
   accountHasProgress,
   copyGuestToAccount,
@@ -98,8 +99,9 @@ export function DeviceDataCard() {
     try {
       const okText = await action();
       if (okText) setStatus({ kind: "ok", text: okText });
-    } catch {
-      setStatus({ kind: "error", text: t.actionError });
+    } catch (e) {
+      // the browser's database could not be checked: nothing was erased, and the person is told why
+      setStatus({ kind: "error", text: fenceUnavailable(e) ? t.storageUnavailableError : t.actionError });
     } finally {
       setBusy(false);
       refresh();
@@ -110,9 +112,11 @@ export function DeviceDataCard() {
     run(async () => {
       const data = await exportGuestData();
       downloadJson(`ayra-guest-${data.exportedAt.slice(0, 10)}.json`, data);
-      return data.attachmentsCount > 0
+      const done = data.attachmentsCount > 0
         ? `${t.exportDone} ${formatString(t.exportScreenshotsNote, { count: formatNumber(lang, data.attachmentsCount) })}`
         : t.exportDone;
+      // a partial export is never shown as a full backup
+      return data.academyProgress === ACADEMY_EXPORT_UNAVAILABLE ? `${done} ${t.exportAcademyUnavailable}` : done;
     });
 
   const handleCopy = () =>

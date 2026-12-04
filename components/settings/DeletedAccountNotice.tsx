@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { DELETED_ACCOUNTS_EVENT, AppStorage } from "@/lib/storage";
 // the light erase (no Market Focus logic, no Temporal): it is part of every page, never fetched at the moment of erasing
 import { deleteAccountDeviceData, deletedAccountsWithDeviceCopy } from "@/lib/storage/account-erase";
+import { fenceUnavailable } from "@/lib/storage/space-fence";
 
 /**
  * Q4.7-Б1 — on a device of an account that was deleted elsewhere: its copy is still kept here (the journal, the game,
@@ -18,7 +19,7 @@ export function DeletedAccountNotice() {
   const [ids, setIds] = useState<string[]>([]);
   const [hidden, setHidden] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<false | "partial" | "storage">(false);
 
   useEffect(() => {
     // on every change of who is signed in, and whenever an account is marked deleted — here or in another tab; the mark
@@ -48,11 +49,16 @@ export function DeletedAccountNotice() {
   const erase = async () => {
     setBusy(true);
     setFailed(false);
-    let ok = true;
-    // a copy whose erase failed keeps its keys, so the notice stays and offers the erase again (never a partial "done")
-    for (const id of ids) await deleteAccountDeviceData(id).catch(() => { ok = false; });
+    let failure: "none" | "partial" | "storage" = "none";
+    // a copy whose erase failed keeps its keys, so the notice stays and offers the erase again (never a partial "done"); an
+    // erase refused because the browser's database cannot be checked changed nothing, and says so
+    for (const id of ids) {
+      await deleteAccountDeviceData(id).catch((e) => {
+        if (failure !== "partial") failure = fenceUnavailable(e) ? "storage" : "partial";
+      });
+    }
     setBusy(false);
-    setFailed(!ok);
+    setFailed(failure === "none" ? false : failure);
     // this and any other notice of this tab (the page may have changed meanwhile) read again what is really left
     window.dispatchEvent(new CustomEvent(DELETED_ACCOUNTS_EVENT));
   };
@@ -61,7 +67,7 @@ export function DeletedAccountNotice() {
       data-testid="deleted-account-notice">
       <div>
         <p>{t.otherDevice}</p>
-        {failed && <p role="alert" className="mt-1 text-red-300" data-testid="deleted-account-erase-failed">{t.eraseFailed}</p>}
+        {failed && <p role="alert" className="mt-1 text-red-300" data-testid="deleted-account-erase-failed">{failed === "storage" ? t.eraseStorageUnavailable : t.eraseFailed}</p>}
       </div>
       <div className="flex shrink-0 gap-2">
         <button type="button" onClick={erase} disabled={busy} className="btn-danger px-3 py-1.5 text-xs" data-testid="deleted-account-erase">{t.eraseCopy}</button>

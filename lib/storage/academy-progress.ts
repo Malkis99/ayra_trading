@@ -85,12 +85,8 @@ export function loadAcademyProgress(spaceId: string): Promise<ProgressSnapshot> 
   const running = loads.get(spaceId);
   if (running) return running;
   const load = (async (): Promise<ProgressSnapshot> => {
+    if (!fenceReadable()) return { space: spaceId, epoch: 0, support: "unsupported", available: false, reading: emptyReading(), backups: 0 };
     try {
-      // no IndexedDB: unsupported, unless this device wrote progress of the space before (then it is there, unreadable)
-      if (!fenceReadable()) {
-        await fenceHolds(spaceId);
-        return { space: spaceId, epoch: 0, support: "unsupported", available: false, reading: emptyReading(), backups: 0 };
-      }
       const state = await readFenced(spaceId, [ACADEMY_RECORD, ACADEMY_BACKUPS]);
       return snapshotOf(spaceId, state.epoch, state.records[ACADEMY_RECORD], state.records[ACADEMY_BACKUPS], state.erase);
     } catch {
@@ -181,13 +177,21 @@ export const academyProgressHeld = (spaceId: string): Promise<boolean> => {
   return fenceHolds(spaceId);
 };
 
-/** A space's progress for its export: null when nothing is stored; a read failure rejects (never a silent gap). */
-export async function exportAcademyProgress(spaceId: string): Promise<unknown> {
-  if (!fenceReadable()) {
-    await fenceHolds(spaceId); // rejects when progress of the space was written here and cannot be reached now
-    return null;
+/** In an export, instead of the progress: the browser's database could not be checked, so the progress is not included. */
+export const ACADEMY_EXPORT_UNAVAILABLE = { status: "unavailable" } as const;
+export type AcademyExport = null | typeof ACADEMY_EXPORT_UNAVAILABLE | { record: unknown; backups?: ProgressBackup[] };
+
+/**
+ * A space's progress for its export: null only when the database was read and nothing is stored; ACADEMY_EXPORT_UNAVAILABLE
+ * when it could not be checked (no IndexedDB, an open or read error) — never null or an empty progress in its place.
+ */
+export async function exportAcademyProgress(spaceId: string): Promise<AcademyExport> {
+  let state;
+  try {
+    state = await readFenced(spaceId, [ACADEMY_RECORD, ACADEMY_BACKUPS]);
+  } catch {
+    return ACADEMY_EXPORT_UNAVAILABLE;
   }
-  const state = await readFenced(spaceId, [ACADEMY_RECORD, ACADEMY_BACKUPS]);
   const raw = state.records[ACADEMY_RECORD];
   const backups = backupsOf(state.records[ACADEMY_BACKUPS]);
   if (raw === null && !backups.length) return null;

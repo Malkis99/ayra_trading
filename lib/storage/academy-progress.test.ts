@@ -5,10 +5,12 @@ import { AppStorage } from "./index";
 import { deleteAccountDeviceData, deletedAccountsWithDeviceCopy, eraseAfterServerDeletion } from "./account-erase";
 import { deleteGuestData, exportGuestData } from "./profile-transfer";
 import {
-  ACADEMY_BACKUPS, ACADEMY_RECORD, loadAcademyProgress, MAX_BACKUPS, resetAcademyProgressForTests, subscribeAcademyProgress, updateAcademyProgress,
+  ACADEMY_BACKUPS, ACADEMY_EXPORT_UNAVAILABLE, ACADEMY_RECORD, loadAcademyProgress, MAX_BACKUPS, resetAcademyProgressForTests, subscribeAcademyProgress, updateAcademyProgress,
 } from "./academy-progress";
 import { eraseFenced, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
 import { fakeLocks, type FakeLocks } from "./fake-locks.test-helper";
+import { planDrafts } from "./plan-drafts";
+import { ayraTradesFrom } from "@/lib/journal/import/parsers/ayra";
 import { PRACTICE_SETS } from "@/content/academy/practice";
 import { draftOf, finishAttempt, markStudied, MAX_TOPICS, putDraft, type AcademyProgress, type PracticeDraft } from "@/lib/academy/progress";
 import type { Answer, Verdict } from "@/lib/academy/practice";
@@ -455,7 +457,7 @@ describe("several tabs", () => {
   });
 });
 
-describe("IndexedDB turned off with progress already stored: no erase is confirmed without proof (final audit P0)", () => {
+describe("IndexedDB cannot be checked: unknown, never empty — every erase refused before any change (final audit P0, owner decision 2026-12-05)", () => {
   /** The IndexedDB API goes away (blocked, disabled) while the database and its data stay. */
   const ways: [string, () => void][] = [
     ["the fence is given no IndexedDB", () => setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 })],
@@ -464,19 +466,24 @@ describe("IndexedDB turned off with progress already stored: no erase is confirm
       setFenceDepsForTests({ locks, lockTimeoutMs: 300 }); // the fence then looks at the browser's (missing) API itself
     }],
   ];
+  const off = ways[0][1];
   const back = () => {
     vi.unstubAllGlobals();
     setFenceDepsForTests({ idb, locks, lockTimeoutMs: 300 });
   };
+  /** The old device registry of round 4 (removed); whatever it holds must change nothing. */
+  const OLD_REGISTRY = "ayra_space_fence_spaces";
+  type Draft = Parameters<typeof planDrafts.put>[0];
+  const draft = (id: string, scope: string) => ({ id, scope, updatedAt: T } as unknown as Draft);
 
-  for (const [how, off] of ways) {
-    it(`eraseAfterServerDeletion(A) while IndexedDB is off (${how}): false, the copy stays offered; back on: the progress is there, the repeat erases it`, async () => {
+  for (const [how, turnOff] of ways) {
+    it(`eraseAfterServerDeletion(A) while IndexedDB is off (${how}): false, nothing of A removed, the copy stays offered; back on: the repeat erases it`, async () => {
       AppStorage.setUserId(A);
       await update(SA, mark());
       localStorage.setItem(`ayra:${A}:ayra_lang_note`, "x");
       AppStorage.setUserId(null); // the guest is active
       AppStorage.markAccountDeleted(A);
-      off();
+      turnOff();
       expect(await eraseAfterServerDeletion(A)).toBe(false);
       expect(accountKeys(A)).toContain(`ayra:${A}:ayra_lang_note`); // refused before anything was erased
       expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
@@ -492,75 +499,148 @@ describe("IndexedDB turned off with progress already stored: no erase is confirm
     });
   }
 
-  it("the audit's sequence as given (A not marked deleted first): false, and after IndexedDB is back the progress of A is still there", async () => {
+  for (const [what, value] of [["absent", null], ["empty []", "[]"], ["damaged", "{broken"], ["listing only the guest", '["guest"]']] as const) {
+    it(`the audit's sequence with the old registry ${what}: data of A, IndexedDB off → false, no key cleared, A stays offered; back on: still there`, async () => {
+      AppStorage.setUserId(A);
+      await update(SA, mark());
+      localStorage.setItem(`ayra:${A}:ayra_lang_note`, "x");
+      AppStorage.setUserId(null);
+      if (value === null) localStorage.removeItem(OLD_REGISTRY);
+      else localStorage.setItem(OLD_REGISTRY, value);
+      off();
+      expect(await eraseAfterServerDeletion(A)).toBe(false); // A was not marked deleted first: no fallback clear either
+      expect(accountKeys(A)).toContain(`ayra:${A}:ayra_lang_note`);
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+      back();
+      expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+    });
+  }
+
+  it("only Academy backups stored, IndexedDB off: refused and offered; back on: erased", async () => {
     AppStorage.setUserId(A);
-    await update(SA, mark());
+    await writeFenced(SA, [ACADEMY_BACKUPS], 0, () => ({ puts: { [ACADEMY_BACKUPS]: JSON.stringify([{ at: T, raw: "{" }]) }, value: null }));
     AppStorage.setUserId(null);
-    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
+    AppStorage.markAccountDeleted(A);
+    off();
     expect(await eraseAfterServerDeletion(A)).toBe(false);
     expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
     back();
-    expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
-    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+    expect(await rawOf(SA, ACADEMY_BACKUPS)).not.toBeNull();
+    expect(await eraseAfterServerDeletion(A)).toBe(true);
+    expect(await rawOf(SA, ACADEMY_BACKUPS)).toBeNull();
   });
 
-  it("deleteAccountDeviceData and deleteGuestData reject while IndexedDB is off and change nothing", async () => {
-    await update("guest", mark("topic_biases"));
-    AppStorage.setItem("ayra_lang_note", "g", null);
+  it("only an unfinished erase («started»), IndexedDB off: refused, still «started»; back on: the repeat reaches «done»", async () => {
     AppStorage.setUserId(A);
     await update(SA, mark());
-    localStorage.setItem(`ayra:${A}:ayra_lang_note`, "x");
-    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
+    AppStorage.setUserId(B);
+    await stopErase(SA);
+    off();
+    await expect(deleteAccountDeviceData(A)).rejects.toMatchObject({ reason: "unavailable" });
+    back();
+    expect(await readFenced(SA, [])).toMatchObject({ epoch: 1, erase: "started" });
+    await deleteAccountDeviceData(A);
+    expect(await readFenced(SA, [])).toMatchObject({ epoch: 2, erase: "done" });
+  });
+
+  it("a refused erase removes nothing of any other part: game and Journal keys, Plan drafts, the other space, Academy", async () => {
+    await update("guest", mark("topic_biases"));
+    AppStorage.setItem("ayra_demo_v1", JSON.stringify({ name: "g" }), null);
+    AppStorage.setItem("ayra_journal_v1", JSON.stringify({ trades: [{ id: "t1" }] }), null);
+    AppStorage.setUserId(A);
+    await update(SA, mark());
+    localStorage.setItem(`ayra:${A}:ayra_journal_v1`, JSON.stringify({ trades: [{ id: "a1" }] }));
+    await planDrafts.put(draft("draft-guest", "guest"));
+    await planDrafts.put(draft("draft-a", SA));
+    off();
     await expect(deleteGuestData()).rejects.toMatchObject({ reason: "unavailable" });
-    await expect(exportGuestData()).rejects.toMatchObject({ reason: "unavailable" }); // never an export with a silent gap
     AppStorage.setUserId(B);
     await expect(deleteAccountDeviceData(A)).rejects.toMatchObject({ reason: "unavailable" });
-    expect(AppStorage.getItem("ayra_lang_note", null)).toBe("g");
-    expect(accountKeys(A)).toContain(`ayra:${A}:ayra_lang_note`);
     back();
+    expect(AppStorage.getItem("ayra_demo_v1", null)).toBe(JSON.stringify({ name: "g" }));
+    expect(AppStorage.getItem("ayra_journal_v1", null)).toBe(JSON.stringify({ trades: [{ id: "t1" }] }));
+    expect(localStorage.getItem(`ayra:${A}:ayra_journal_v1`)).toBe(JSON.stringify({ trades: [{ id: "a1" }] }));
+    expect((await planDrafts.list("guest")).map((d) => d.id)).toEqual(["draft-guest"]);
+    expect((await planDrafts.list(SA)).map((d) => d.id)).toEqual(["draft-a"]);
     expect(await studied("guest")).toEqual(["topic_biases"]);
     expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
     expect(await readFenced("guest", [])).toMatchObject({ epoch: 0, erase: "done" });
     expect(await readFenced(SA, [])).toMatchObject({ epoch: 0, erase: "done" });
     // the repeat with IndexedDB back finishes both
+    AppStorage.setUserId(B);
     await deleteGuestData();
     await deleteAccountDeviceData(A);
     expect(await rawOf("guest")).toBeNull();
     expect(await rawOf(SA)).toBeNull();
+    expect(await planDrafts.list("guest")).toEqual([]);
+    expect(await planDrafts.list(SA)).toEqual([]);
   });
 
-  it("an unfinished erase («started») stays repeatable: off → refused; back on → the repeat reaches «done»", async () => {
+  it("the guest and A erased at the same time while IndexedDB is off: both refused, both kept; back on: both erased", async () => {
+    await update("guest", mark("topic_biases"));
     AppStorage.setUserId(A);
     await update(SA, mark());
     AppStorage.setUserId(B);
-    await stopErase(SA);
-    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
-    await expect(deleteAccountDeviceData(A)).rejects.toMatchObject({ reason: "unavailable" });
+    off();
+    const results = await Promise.allSettled([deleteGuestData(), deleteAccountDeviceData(A), eraseAfterServerDeletion(A)]);
+    expect(results.map((r) => (r.status === "fulfilled" ? r.value : (r.reason as { reason?: string }).reason))).toEqual(["unavailable", "unavailable", false]);
     back();
-    expect(await readFenced(SA, [])).toMatchObject({ erase: "started" });
-    await deleteAccountDeviceData(A);
-    expect(await readFenced(SA, [])).toMatchObject({ erase: "done" });
+    expect(await studied("guest")).toEqual(["topic_biases"]);
+    expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
+    await Promise.all([deleteGuestData(), deleteAccountDeviceData(A)]);
+    expect(await rawOf("guest")).toBeNull();
+    expect(await rawOf(SA)).toBeNull();
   });
 
-  it("a browser that never had IndexedDB (no Academy record could be made): erases and the export are not blocked", async () => {
+  it("a browser that never had IndexedDB: nothing saved (unsupported), deletes refused (unknown), the account stays offered", async () => {
     setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
     expect(await update("guest", mark())).toEqual({ ok: false, reason: "unsupported" });
-    expect((await loadAcademyProgress("guest")).support).toBe("unsupported");
+    expect(await loadAcademyProgress("guest")).toMatchObject({ support: "unsupported", available: false });
+    AppStorage.setItem("ayra_lang_note", "g", null);
     AppStorage.setUserId(A);
     localStorage.setItem(`ayra:${A}:ayra_lang_note`, "x");
-    expect((await exportGuestData()).academyProgress).toBeNull();
-    await deleteGuestData();
+    await expect(deleteGuestData()).rejects.toMatchObject({ reason: "unavailable" });
+    expect(AppStorage.getItem("ayra_lang_note", null)).toBe("g");
     AppStorage.setUserId(null);
     AppStorage.markAccountDeleted(A);
-    expect(await eraseAfterServerDeletion(A)).toBe(true);
-    expect(accountKeys(A)).toEqual([]);
+    expect(await eraseAfterServerDeletion(A)).toBe(false);
+    expect(accountKeys(A)).toContain(`ayra:${A}:ayra_lang_note`);
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+  });
+});
+
+describe("the guest export while Academy cannot be checked (owner decision 2026-12-05: partial export, variant a)", () => {
+  it("IndexedDB off: the rest is exported, academyProgress is { status: \"unavailable\" } (not null, {} or empty progress)", async () => {
+    await update("guest", mark());
+    AppStorage.setItem("ayra_journal_v1", JSON.stringify({ trades: [{ id: "t1" }] }), null);
+    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
+    const file = await exportGuestData();
+    expect(file.academyProgress).toEqual({ status: "unavailable" });
+    expect(file.academyProgress).toBe(ACADEMY_EXPORT_UNAVAILABLE);
+    expect(file.data.ayra_journal_v1).toEqual({ trades: [{ id: "t1" }] });
+    // IndexedDB back: a full export again, with the progress
+    setFenceDepsForTests({ idb, locks, lockTimeoutMs: 300 });
+    expect(JSON.stringify((await exportGuestData()).academyProgress)).toContain("topic_risk_mgmt");
   });
 
-  it("the progress page of a space written here, IndexedDB off: unreadable (not «nothing studied»)", async () => {
+  it("the database does not open (an error, not a missing API): also { status: \"unavailable\" }", async () => {
+    setFenceDepsForTests({ idb: { open: () => { throw new Error("SecurityError"); } } as unknown as IDBFactory, locks, lockTimeoutMs: 300 });
+    expect((await exportGuestData()).academyProgress).toEqual({ status: "unavailable" });
+  });
+
+  it("nothing stored and the database read: academyProgress is null (the only case that means «none»)", async () => {
+    expect((await exportGuestData()).academyProgress).toBeNull();
+  });
+
+  it("restoring from a partial file never erases progress: no import reads academyProgress, the AYRA JSON import ignores the file", async () => {
     await update("guest", mark());
-    resetAcademyProgressForTests();
+    const before = await rawOf("guest");
     setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
-    expect(await loadAcademyProgress("guest")).toMatchObject({ support: "unreadable", available: false });
+    const file = JSON.parse(JSON.stringify(await exportGuestData()));
+    setFenceDepsForTests({ idb, locks, lockTimeoutMs: 300 });
+    expect(ayraTradesFrom(file)).toBeNull(); // the guest export is not an AYRA JSON trades file
+    expect(await rawOf("guest")).toBe(before);
   });
 });
 
