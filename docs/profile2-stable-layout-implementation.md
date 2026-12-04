@@ -45,3 +45,13 @@ CharacterStage, Character/Figure, SlotPicker, анимации, внешний �
 Overview 2.0, исправления P1 Statistics, Wardrobe 2.0 и переработка Achievements/Coins/Editor остаются отдельными этапами. Известные старые проблемы содержания Statistics этим layout-PR не исправляются. Новых пользовательских строк, зависимостей, наград, покупок, изменений данных или финансовых формул нет. Production, SQL, Auth, Cloud sync и экономика не изменены.
 
 Полный GitHub CI и Vercel Preview проверяются на опубликованном HEAD. По AGENTS.md после подтверждения старта CI агент сообщает фактический статус и останавливается без polling; локальные проверки не заменяют CI 7/7. Merge выполняет владелец.
+
+## Исправление CI после первого ревью
+
+Первый CI выявил два пробела: отсутствие matchMedia в jsdom и прямой доступ к браузерному хранилищу из hook, запрещённый архитектурными scanners. Исходные проверки и их исключения не изменены.
+
+- Viewport getSnapshot возвращает boolean, серверный snapshot стабильно false. При отсутствии matchMedia используется innerWidth с подпиской/отпиской resize; в браузере сохраняется подписка MediaQueryList change. ResizeObserver необязателен в средах без этого API.
+- Чтение/запись вынесены в lib/storage/profile-scroll.ts. Сохранены прежние ключи и tab-local формат, отдельные режимы desktop/mobile, owner guard. Устаревший владелец не может читать или перезаписывать позицию другого пространства. Блокировка хранилища и SSR обрабатываются без ошибок; product storage и Cloud не задействованы.
+- Добавлены регрессии на resize без matchMedia/ResizeObserver, очистку подписки, совместимость прежних ключей, известный ноль, владельцев, некорректные значения, запрет browser storage и серверную среду.
+- Целевой набор расширен до 66 unit/integration: PASS, включая i18n-leakage.test.tsx (RU/EN), source-scanner.test.ts, storage-access.test.ts и Profile.
+- TypeScript, ESLint, новая production-сборка и 40 mock-auth Profile E2E: PASS, включая все шесть вкладок, RU/EN × пять ширин, desktop/mobile resize, Back/Forward и reload. Логика сцены, layout, финансовые показатели и экономика не менялись.

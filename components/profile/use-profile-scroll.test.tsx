@@ -19,6 +19,23 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("profile scroll restoration integration", () => {
+  it("subscribes to resize without matchMedia and restores the matching viewport position", () => {
+    vi.stubGlobal("matchMedia", undefined);
+    vi.stubGlobal("ResizeObserver", undefined);
+    vi.stubGlobal("innerWidth", 390);
+    sessionStorage.setItem(profileScrollKey("guest", "stats", false), "200");
+    sessionStorage.setItem(profileScrollKey("guest", "stats", true), "600");
+    const view = render(<View />);
+    expect(view.container.querySelector("main")!.scrollTop).toBe(200);
+    expect(view.getByTestId("pane").scrollTop).toBe(0);
+    act(() => { vi.stubGlobal("innerWidth", 1440); fireEvent.resize(window); });
+    expect(view.getByTestId("pane").scrollTop).toBe(600);
+    act(() => { vi.stubGlobal("innerWidth", 390); fireEvent.resize(window); });
+    expect(view.container.querySelector("main")!.scrollTop).toBe(200);
+    const remove = vi.spyOn(window, "removeEventListener");
+    view.unmount();
+    expect(remove).toHaveBeenCalledWith("resize", expect.any(Function));
+  });
   it("restores a tab and reloads its updated position without writing profile data", () => {
     const key = profileScrollKey("guest", "stats", true);
     sessionStorage.setItem(key, "600");

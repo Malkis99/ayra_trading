@@ -3,11 +3,20 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { AppStorage } from "@/lib/storage";
-import { profileScrollKey, readProfileScroll } from "@/lib/profile-scroll";
+import { profileScrollStorage } from "@/lib/storage/profile-scroll";
 
 const subscribeOwner = (notify: () => void) => spaceTabChannel.subscribe(notify);
 const desktopQuery = "(min-width: 1024px)";
+const desktopSnapshot = () => typeof window !== "undefined" && (
+  typeof window.matchMedia === "function" ? window.matchMedia(desktopQuery).matches : window.innerWidth >= 1024
+);
+const serverDesktopSnapshot = () => false;
 const subscribeViewport = (notify: () => void) => {
+  if (typeof window === "undefined") return () => {};
+  if (typeof window.matchMedia !== "function") {
+    window.addEventListener("resize", notify);
+    return () => window.removeEventListener("resize", notify);
+  }
   const media = window.matchMedia(desktopQuery);
   media.addEventListener("change", notify);
   return () => media.removeEventListener("change", notify);
@@ -19,7 +28,7 @@ export function useProfileScroll(view: string) {
   const stage = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const owner = useSyncExternalStore(subscribeOwner, () => AppStorage.getActiveSpaceId(), () => "guest");
-  const desktop = useSyncExternalStore(subscribeViewport, () => window.matchMedia(desktopQuery).matches, () => false);
+  const desktop = useSyncExternalStore(subscribeViewport, desktopSnapshot, serverDesktopSnapshot);
 
   useLayoutEffect(() => {
     const main = root.current?.closest("main");
@@ -27,14 +36,13 @@ export function useProfileScroll(view: string) {
     if (!pane) return;
     const url = window.location.pathname + window.location.search;
     const cleanups: (() => void)[] = [];
-    const remember = (element: HTMLElement, key: string) => {
-      let target = 0;
-      try { target = readProfileScroll(sessionStorage.getItem(key)); } catch { /* Storage can be unavailable. */ }
+    const remember = (element: HTMLElement, scrollView: string) => {
+      const target = profileScrollStorage.read(owner, scrollView, desktop);
       let restoring = true;
       const current = () => AppStorage.getActiveSpaceId() === owner && window.location.pathname + window.location.search === url;
       const save = () => {
         if (restoring || !current()) return;
-        try { sessionStorage.setItem(key, String(element.scrollTop)); } catch { /* Scrolling still works. */ }
+        profileScrollStorage.write(owner, scrollView, desktop, element.scrollTop);
       };
       const restore = () => {
         if (!restoring || !current()) return;
@@ -43,22 +51,22 @@ export function useProfileScroll(view: string) {
       };
       // Late journal/fonts/content may expand the pane after mount. User input wins.
       const cancel = () => { restoring = false; };
-      const observer = new ResizeObserver(restore);
-      observer.observe(element);
-      if (element.firstElementChild) observer.observe(element.firstElementChild);
+      const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(restore);
+      observer?.observe(element);
+      if (element.firstElementChild) observer?.observe(element.firstElementChild);
       restore();
       element.addEventListener("scroll", save, { passive: true });
       for (const event of ["wheel", "pointerdown", "keydown"] as const) element.addEventListener(event, cancel, { passive: true });
       window.addEventListener("pagehide", save);
       cleanups.push(() => {
-        observer.disconnect();
+        observer?.disconnect();
         element.removeEventListener("scroll", save);
         for (const event of ["wheel", "pointerdown", "keydown"] as const) element.removeEventListener(event, cancel);
         window.removeEventListener("pagehide", save);
       });
     };
-    remember(pane, profileScrollKey(owner, view, desktop));
-    if (desktop && stage.current) remember(stage.current, profileScrollKey(owner, "stage", true));
+    remember(pane, view);
+    if (desktop && stage.current) remember(stage.current, "stage");
     return () => cleanups.forEach((cleanup) => cleanup());
   }, [owner, view, desktop]);
 
