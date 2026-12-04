@@ -29,7 +29,17 @@ test.describe("Game day and time zones", () => {
     expect(g.lastQuestDate).toBe("2026-11-13");
 
     await page.goto("/profile");
-    await expect(page.getByText(questsTitle!, { exact: true }).first()).toBeVisible();
+    // Overview keeps today's quests in a compact disclosure; reveal the actual quest list.
+    const profileQuests = page.getByTestId("overview-quests");
+    await profileQuests.locator("summary").click();
+    await expect(profileQuests).toHaveAttribute("open", "");
+    await expect(profileQuests.getByText(questsTitle!, { exact: true })).toBeVisible();
+    const profileGame = await readGame(page);
+    expect(profileGame.lastQuestDate).toBe("2026-11-13");
+    expect(profileGame.lastRewardClaimDate).toBe("2026-11-13");
+    expect(profileGame.completedQuestsToday).toEqual(g.completedQuestsToday);
+    expect(totalXp(profileGame)).toBe(totalXp(g));
+    expect(profileGame.coins).toBe(g.coins);
   });
 
   test("a zone behind keeps today's quests open; switching back and forth gives no extra day", async ({ context, page }) => {

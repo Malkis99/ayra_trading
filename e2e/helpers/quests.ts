@@ -10,6 +10,7 @@ export type SavedGame = {
   replacementsUsedToday: number;
   questReplacements?: Record<string, string>;
   lastQuestDate: string;
+  lastRewardClaimDate?: string;
   isRestDay: boolean;
   history: Array<{ questId: string; xp: number; coins: number; completedAt: string; at?: string }>;
   customGoals: Array<{ id: string; title: string }>;

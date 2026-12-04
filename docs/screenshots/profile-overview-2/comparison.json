@@ -1,0 +1,83 @@
+[
+  {
+    "lang": "ru",
+    "width": 1440,
+    "fixture": "empty",
+    "before": {
+      "client": 690,
+      "height": 1193,
+      "width": 508
+    },
+    "after": {
+      "client": 690,
+      "height": 919,
+      "width": 508
+    },
+    "stageBefore": {
+      "x": 244,
+      "y": 80,
+      "width": 633.59375,
+      "height": 702
+    },
+    "stageAfter": {
+      "x": 244,
+      "y": 80,
+      "width": 633.59375,
+      "height": 702
+    }
+  },
+  {
+    "lang": "ru",
+    "width": 1440,
+    "fixture": "journal",
+    "before": {
+      "client": 690,
+      "height": 1165,
+      "width": 508
+    },
+    "after": {
+      "client": 690,
+      "height": 1007,
+      "width": 508
+    },
+    "stageBefore": {
+      "x": 244,
+      "y": 80,
+      "width": 633.59375,
+      "height": 702
+    },
+    "stageAfter": {
+      "x": 244,
+      "y": 80,
+      "width": 633.59375,
+      "height": 702
+    }
+  },
+  {
+    "lang": "en",
+    "width": 390,
+    "fixture": "journal",
+    "before": {
+      "client": 1263,
+      "height": 1263,
+      "width": 358
+    },
+    "after": {
+      "client": 1076,
+      "height": 1076,
+      "width": 358
+    },
+    "stageBefore": {
+      "x": 16,
+      "y": 72,
+      "width": 358,
+      "height": 407
+    },
+    "stageAfter": {
+      "x": 16,
+      "y": 72,
+      "width": 358,
+      "height": 407
+    }
+  }
+]
