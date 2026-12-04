@@ -3,7 +3,7 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_risk_mgmt",
-  version: "1.1",
+  version: "1.2",
   reviewedAt: "2026-12-03",
   tasks: [
     {
@@ -11,7 +11,7 @@ export const practice: PracticeSet = {
       context: [l("Счёт 8 000 $, риск 1,5% на сделку. EUR/USD, стоп 35 пунктов, стоимость пункта 10 $ на лот, шаг лота 0,01.",
         "Account $8,000, risk 1.5% per trade. EUR/USD, stop 35 pips, pip value $10 per lot, lot step 0.01.")],
       prompt: l("Какой объём в лотах открыть?", "What size in lots do you open?"),
-      answer: 0.34, tolerance: 0.0001, decimals: 2, unit: l("лота", "lot"),
+      answer: 0.34, decimals: 2, unit: "lot",
       solution: [
         l("Риск: 8 000 × 1,5% = 120 $.", "Risk: 8,000 × 1.5% = $120."),
         l("Убыток до стопа на 1 лот: 35 × 10 = 350 $.", "Loss to the stop per lot: 35 × 10 = $350."),
@@ -31,7 +31,7 @@ export const practice: PracticeSet = {
         l("На новости стоп исполнился на 6 пунктов хуже — выход в 41 пункте от входа.", "On a news release the stop filled 6 pips worse — the exit came 41 pips from entry."),
       ],
       prompt: l("Каким был убыток в R (два знака после запятой, без знака минус)?", "What was the loss in R (two decimals, without the minus sign)?"),
-      answer: 1.17, tolerance: 0.005, decimals: 2, unit: l("R", "R"),
+      answer: 1.17, decimals: 2, unit: "r",
       solution: [
         l("Фактический убыток: 41 × 10 × 0,34 = 139,40 $.", "Actual loss: 41 × 10 × 0.34 = $139.40."),
         l("1R — плановый риск выбранного объёма: 119 $.", "1R is the planned risk of the chosen size: $119."),
@@ -42,13 +42,14 @@ export const practice: PracticeSet = {
     },
     {
       id: "pr-risk-mgmt-03", kind: "numeric", section: "risk-reward",
-      prompt: l("Цель — 1,5R. Какая доля прибыльных сделок нужна, чтобы выйти в ноль (в процентах)?", "The target is 1.5R. What win rate is needed to break even (in percent)?"),
-      answer: 40, tolerance: 0.05, decimals: 0, unit: l("%", "%"),
+      prompt: l("Модель: средний выигрыш +1,5R, средний проигрыш −1R, издержек нет. Какая доля прибыльных сделок нужна, чтобы выйти в ноль (в процентах)?", "Model: the average win is +1.5R, the average loss −1R, no costs. What win rate is needed to break even (in percent)?"),
+      answer: 40, decimals: 0, unit: "percent",
       solution: [l("1 ÷ (1 + 1,5) = 1 ÷ 2,5 = 0,40 = 40%.", "1 ÷ (1 + 1.5) = 1 ÷ 2.5 = 0.40 = 40%.")],
       assumptions: l("Модель: выигрыш +1,5R, проигрыш −1R; без спреда, комиссий и проскальзывания — они поднимают нужную долю.", "Model: a win is +1.5R, a loss is −1R; spread, fees and slippage excluded — they raise the required rate."),
       traps: [
         { value: 60, feedback: l("60% — это доля убыточных сделок в точке безубытка.", "60% is the share of losing trades at break-even.") },
         { value: 66.67, feedback: l("1 ÷ 1,5 — без единицы в знаменателе. Формула: 1 ÷ (1 + R).", "That is 1 ÷ 1.5 — without the one in the denominator. The formula is 1 ÷ (1 + R).") },
+        { value: 67, feedback: l("1 ÷ 1,5 ≈ 67% — без единицы в знаменателе. Формула: 1 ÷ (1 + R).", "1 ÷ 1.5 ≈ 67% leaves out the one in the denominator. The formula is 1 ÷ (1 + R).") },
       ],
       explanation: l("Чем дальше цель, тем меньше нужна доля прибыльных — но дальняя цель и достигается реже. Важна пара «доля + R» на ваших данных.", "The farther the target, the lower the needed win rate — but a distant target is also reached less often. What matters is the pair «rate + R» on your data."),
     },
@@ -59,7 +60,7 @@ export const practice: PracticeSet = {
         l("Издержки (спред и комиссия) — 8 $ на сделку.", "Costs (spread and commission) — $8 per trade."),
       ],
       prompt: l("Каково ожидание на сделку с учётом издержек, в долларах?", "What is the expectancy per trade after costs, in dollars?"),
-      answer: 14.5, tolerance: 0.01, decimals: 1, unit: l("$", "$"),
+      answer: 14.5, decimals: 1, unit: "usd",
       solution: [
         l("0,35 × 250 − 0,65 × 100 = 87,5 − 65 = 22,5 $.", "0.35 × 250 − 0.65 × 100 = 87.5 − 65 = $22.5."),
         l("22,5 − 8 = 14,5 $ на сделку в среднем.", "22.5 − 8 = $14.5 per trade on average."),
@@ -69,7 +70,7 @@ export const practice: PracticeSet = {
         { value: 22.5, feedback: l("Это ожидание без издержек. По условию их нужно вычесть.", "That is expectancy before costs. The task says to subtract them.") },
         { value: 6.5, feedback: l("Издержки вычтены дважды.", "Costs were subtracted twice.") },
       ],
-      explanation: l("Положительное ожидание — среднее по многим сделкам, а не обещание по каждой. На малой выборке оно случайно.", "Positive expectancy is an average over many trades, not a promise for each one. On a small sample it is random."),
+      explanation: l("14,5 $ — ожидание этой модели с заданными параметрами. Если доля прибыльных и средние взяты из ваших сделок, это лишь оценка: на малой выборке она может заметно отличаться от настоящего значения. И ожидание — среднее по многим сделкам, а не обещание по каждой.", "$14.5 is the expectancy of this model with the given parameters. If the win rate and the averages come from your own trades, it is only an estimate: on a small sample it can differ noticeably from the true value. And expectancy is an average over many trades, not a promise for each one."),
     },
     {
       id: "pr-risk-mgmt-05", kind: "single", section: "risk",

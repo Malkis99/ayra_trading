@@ -3,7 +3,7 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_policy_rate",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   tasks: [
     {
@@ -22,7 +22,7 @@ export const practice: PracticeSet = {
       id: "pr-policy-rate-02", kind: "numeric", section: "real-rate",
       context: [l("Номинальная ставка 5%, инфляция 3% (условные числа).", "Nominal rate 5%, inflation 3% (hypothetical numbers).")],
       prompt: l("Чему равна реальная ставка по точной формуле, в процентах (два знака после запятой)?", "What is the real rate by the exact formula, in percent (two decimals)?"),
-      answer: 1.94, tolerance: 0.01, decimals: 2, unit: l("%", "%"),
+      answer: 1.94, decimals: 2, unit: "percent",
       solution: [
         l("Точно: (1 + 0,05) ÷ (1 + 0,03) − 1 = 0,019417… ≈ 1,94%.", "Exactly: (1 + 0.05) ÷ (1 + 0.03) − 1 = 0.019417… ≈ 1.94%."),
         l("Приближённо: 5% − 3% = 2%.", "Approximately: 5% − 3% = 2%."),

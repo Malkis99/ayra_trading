@@ -3,7 +3,7 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_journal",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   tasks: [
     {
@@ -22,7 +22,7 @@ export const practice: PracticeSet = {
       id: "pr-journal-02", kind: "numeric", section: "review",
       context: [l("За 25 сделок: 18 по плану — в сумме +5R, 7 вне плана — в сумме −6R.", "Over 25 trades: 18 on plan — +5R in total, 7 off plan — −6R in total.")],
       prompt: l("Каков средний результат одной сделки вне плана, в R (два знака после запятой)?", "What is the average result of one off-plan trade, in R (two decimals)?"),
-      answer: -0.86, tolerance: 0.005, decimals: 2, unit: l("R", "R"),
+      answer: -0.86, decimals: 2, unit: "r",
       solution: [l("−6R ÷ 7 = −0,857… ≈ −0,86R.", "−6R ÷ 7 = −0.857… ≈ −0.86R.")],
       assumptions: l("Числа условные; на семи сделках среднее сильно зависит от случайности.", "Hypothetical numbers; over seven trades the average depends heavily on chance."),
       traps: [

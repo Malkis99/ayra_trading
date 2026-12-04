@@ -3,7 +3,7 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_liquidity_behavior",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   tasks: [
     {
@@ -32,8 +32,8 @@ export const practice: PracticeSet = {
     },
     {
       id: "pr-liquidity-behavior-03", kind: "scenario", section: "liquidity",
-      context: [l("Спред у брокера узкий — 0,2 пункта. За лучшей ценой стоит мало заявок. Вы отправляете крупную рыночную покупку.",
-        "Your broker's spread is narrow — 0.2 pip. There are few orders behind the best price. You send a large market buy.")],
+      context: [l("Спред у брокера узкий — 0,2 пункта. По лучшему ask продают 1 лот, на каждом следующем уровне — ещё по 1 лоту, каждый на 0,3 пункта дороже. Вы покупаете 5 лотов по рынку.",
+        "Your broker's spread is narrow — 0.2 pip. 1 lot is offered at the best ask, and 1 more lot at each next level, each 0.3 pip higher. You buy 5 lots at market.")],
       prompt: l("Чего разумно ожидать?", "What is reasonable to expect?"),
       choices: [
         ch("a", "Исполнения по лучшему ask: спред узкий, значит рынок глубокий", "A fill at the best ask: the spread is narrow, so the market is deep", "Узкий спред — это цена небольшой сделки, он не гарантирует глубины.", "A narrow spread is the cost of a small trade; it does not guarantee depth."),
@@ -53,8 +53,8 @@ export const practice: PracticeSet = {
         ch("c", "«Сняли ликвидность, теперь пойдёт вниз»", "«Liquidity was taken, now it will fall»", "Это догадка без условия опровержения, поданная как факт.", "A guess without a refutation condition, presented as fact."),
       ],
       correct: ["a"],
-      explanation: l("Честная схема: наблюдение → гипотеза → условие опровержения → проверка на истории. Риск и объём — по плану, а не по уверенности в гипотезе.",
-        "The honest scheme: observation → hypothesis → refutation condition → test on history. Risk and size follow the plan, not your confidence in the hypothesis."),
+      explanation: l("Честная схема: наблюдение → гипотеза → условие опровержения → проверка на истории. Риск и объём — по плану, а не по уверенности в гипотезе. Если цена потом пойдёт вниз, это не подтверждает «покупатели закончились» — гипотеза лишь не опровергнута.",
+        "The honest scheme: observation → hypothesis → refutation condition → test on history. Risk and size follow the plan, not your confidence in the hypothesis. If price then falls, that does not confirm «buyers ran out» — the hypothesis is only not refuted."),
     },
     {
       id: "pr-liquidity-behavior-05", kind: "single", section: "interpretation",

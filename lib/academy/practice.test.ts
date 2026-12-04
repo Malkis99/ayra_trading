@@ -4,10 +4,12 @@ import { describe, expect, it } from "vitest";
 import { PRACTICE_SETS } from "@/content/academy/practice";
 import { PRACTICE_CATALOG } from "@/content/academy/practice/catalog";
 import { PUBLISHED_TOPIC_IDS } from "@/content/academy/published";
-import type { ChoiceTask, Localized, NumericTask, PracticeTask, TaskKind } from "@/content/academy/types";
+import type { AnswerUnit, ChoiceTask, Localized, NumericTask, PracticeTask, TaskKind } from "@/content/academy/types";
+import { en } from "@/lib/i18n/dictionaries/en";
+import { ru } from "@/lib/i18n/dictionaries/ru";
 import { materialOf } from "./materials";
 import { topicById } from "./registry";
-import { answered, check, checkChoice, checkNumeric, formatNumber, parseNumber, summarize, takesMany } from "./practice";
+import { answered, check, checkChoice, checkNumeric, formatNumber, readAnswer, summarize, takesMany, UNIT_SUFFIXES } from "./practice";
 
 // AC-3 editorial checks of the practice sets: what a reviewer would otherwise verify by hand in every task.
 
@@ -106,17 +108,32 @@ describe("Academy practice sets (AC-3)", () => {
   it("numeric tasks: the shown answer appears in the worked solution in both languages; traps are really wrong", () => {
     for (const t of numericTasks) {
       expect(Number.isFinite(t.answer), t.id).toBe(true);
-      expect(t.tolerance, t.id).toBeGreaterThanOrEqual(0);
+      // the stored answer is already at the asked precision
+      expect(t.answer, t.id).toBe(Math.round(t.answer * 10 ** t.decimals) / 10 ** t.decimals);
       expect(t.solution.length, t.id).toBeGreaterThan(0);
-      const en = formatNumber(Math.abs(t.answer), t.decimals, "en");
-      const ru = formatNumber(Math.abs(t.answer), t.decimals, "ru");
-      expect(t.solution.map((x) => x.en).join(" "), `${t.id} ${en}`).toContain(en);
-      expect(t.solution.map((x) => x.ru).join(" "), `${t.id} ${ru}`).toContain(ru);
-      for (const trap of t.traps ?? []) expect(Math.abs(trap.value - t.answer), `${t.id} trap ${trap.value}`).toBeGreaterThan(t.tolerance);
-      // the right answer itself is accepted, and every trap gets its own explanation
-      expect(checkNumeric(t, formatNumber(t.answer, t.decimals, "ru")).correct, t.id).toBe(true);
-      expect(checkNumeric(t, formatNumber(t.answer, t.decimals, "en")).correct, t.id).toBe(true);
+      const enShown = formatNumber(Math.abs(t.answer), t.decimals, "en");
+      const ruShown = formatNumber(Math.abs(t.answer), t.decimals, "ru");
+      expect(t.solution.map((x) => x.en).join(" "), `${t.id} ${enShown}`).toContain(enShown);
+      expect(t.solution.map((x) => x.ru).join(" "), `${t.id} ${ruShown}`).toContain(ruShown);
+      for (const trap of t.traps ?? []) expect(trap.value, `${t.id} trap`).not.toBe(t.answer);
+      // the right answer is accepted in both languages, bare and with the unit as the interface shows it
+      for (const lang of ["ru", "en"] as const) {
+        const number = formatNumber(t.answer, t.decimals, lang).replace(/ /g, " ");
+        expect(checkNumeric(t, number).correct, `${t.id} ${number}`).toBe(true);
+        const unit = (lang === "ru" ? ru : en).academy.practice.units[t.unit];
+        if (unit) expect(checkNumeric(t, `${number} ${unit}`).correct, `${t.id} ${number} ${unit}`).toBe(true);
+      }
       for (const trap of t.traps ?? []) expect(checkNumeric(t, String(trap.value)).trap, `${t.id} ${trap.value}`).toBe(trap.feedback);
+    }
+  });
+
+  it("every unit the interface shows is one the answer check accepts", () => {
+    for (const unit of Object.keys(UNIT_SUFFIXES) as AnswerUnit[]) {
+      for (const dict of [ru, en]) {
+        const shown = dict.academy.practice.units[unit].toLowerCase();
+        if (unit === "none") expect(shown).toBe("");
+        else expect(UNIT_SUFFIXES[unit], `${unit}: ${shown}`).toContain(shown);
+      }
     }
   });
 });
@@ -145,17 +162,49 @@ describe("self-review fixes stay fixed (review package, 2026-12-03)", () => {
 });
 
 describe("checking answers", () => {
-  it("reads numbers the way people type them", () => {
-    expect(parseNumber("0,34")).toBe(0.34);
-    expect(parseNumber(" 0.34 ")).toBe(0.34);
-    expect(parseNumber("1 234,5")).toBe(1234.5);
-    expect(parseNumber("−0,86")).toBe(-0.86);
-    expect(parseNumber("+15 $")).toBe(15);
-    expect(parseNumber("40%")).toBe(40);
-    expect(parseNumber("1.17R")).toBe(1.17);
-    expect(parseNumber("abc")).toBeNull();
-    expect(parseNumber("")).toBeNull();
-    expect(parseNumber("1,2,3")).toBeNull();
+  // the numeric input contract (lib/academy/practice.ts → readAnswer), right and wrong formats per unit
+  const READS: [string, AnswerUnit, number, number][] = [
+    ["0,34", "lot", 0.34, 2], [" 0.34 ", "lot", 0.34, 2], ["0,34 лота", "lot", 0.34, 2], ["0.34lot", "lot", 0.34, 2], ["0,340", "lot", 0.34, 2],
+    ["1 234,5", "usd", 1234.5, 1], ["1 234 567", "none", 1234567, 0], ["−0,86", "r", -0.86, 2], ["-0.86 R", "r", -0.86, 2], ["−0,86R", "r", -0.86, 2],
+    ["+15 $", "usd", 15, 0], ["$80", "usd", 80, 0], ["80 USD", "usd", 80, 0], ["−$5", "usd", -5, 0], ["40%", "percent", 40, 0], ["40 %", "percent", 40, 0],
+    ["30k", "thousands", 30, 0], ["30 тыс.", "thousands", 30, 0], ["30 тыс", "thousands", 30, 0], ["20 pips", "pips", 20, 0], ["20 пунктов", "pips", 20, 0],
+    ["1,1004", "none", 1.1004, 4], ["2", "none", 2, 0],
+  ];
+  for (const [input, unit, value, decimals] of READS) {
+    it(`reads «${input}» as ${value} (${unit})`, () => expect(readAnswer(input, unit)).toEqual({ ok: true, value, decimals }));
+  }
+  const REJECTS: [string, AnswerUnit, "unreadable" | "unit"][] = [
+    ["80%", "usd", "unit"], ["80 $", "percent", "unit"], ["$40", "percent", "unit"], ["30k", "usd", "unit"], ["1,1004 pips", "none", "unit"], ["0,34 R", "lot", "unit"],
+    ["1R.17", "r", "unreadable"], ["3 0", "thousands", "unreadable"], ["1 23", "none", "unreadable"], ["1,2,3", "none", "unreadable"], ["1.2.3", "none", "unreadable"],
+    ["$80$", "usd", "unreadable"], ["80 $ $", "usd", "unreadable"], ["abc", "none", "unreadable"], ["", "none", "unreadable"], [",5", "none", "unreadable"],
+    ["0,34 лотаx", "lot", "unreadable"], ["1e3", "none", "unreadable"], ["около трети", "lot", "unreadable"],
+  ];
+  for (const [input, unit, reason] of REJECTS) {
+    it(`rejects «${input}» for ${unit}: ${reason}`, () => expect(readAnswer(input, unit)).toEqual({ ok: false, reason }));
+  }
+
+  it("MAJOR 1 (Codex): a foreign unit, a broken number and an over-precise answer are not counted as right", () => {
+    const slippage = numericTasks.find((x) => x.id === "pr-order-types-02")!; // $80
+    expect(checkNumeric(slippage, "80").correct).toBe(true);
+    expect(checkNumeric(slippage, "$80").correct).toBe(true);
+    expect(checkNumeric(slippage, "80%")).toEqual({ correct: false, wrongUnit: true });
+    const loss = numericTasks.find((x) => x.id === "pr-risk-mgmt-02")!; // 1.17R
+    expect(checkNumeric(loss, "1R.17")).toEqual({ correct: false, unreadable: true });
+    expect(checkNumeric(loss, "1,17 R").correct).toBe(true);
+    const surprise = numericTasks.find((x) => x.id === "pr-macro-indicators-02")!; // 30k
+    expect(checkNumeric(surprise, "3 0")).toEqual({ correct: false, unreadable: true });
+    expect(checkNumeric(surprise, "30k").correct).toBe(true);
+    expect(checkNumeric(surprise, "30 тыс.").correct).toBe(true);
+    // MINOR 1: the asked precision is exact — 1,95 is not 1,94, and 0,3401 lot is not a size on a 0,01 step
+    const real = numericTasks.find((x) => x.id === "pr-policy-rate-02")!;
+    expect(checkNumeric(real, "1,95").correct).toBe(false);
+    expect(checkNumeric(real, "1,9417")).toEqual({ correct: false, tooPrecise: true });
+    const size = numericTasks.find((x) => x.id === "pr-risk-mgmt-01")!;
+    expect(checkNumeric(size, "0,3401")).toEqual({ correct: false, tooPrecise: true });
+    expect(checkNumeric(size, "0,340").correct).toBe(true);
+    expect(checkNumeric(size, "0,3428")).toEqual({ correct: false, tooPrecise: true }); // the exact 120 ÷ 350, not yet on the 0,01 step
+    expect(checkNumeric(size, "0,347").trap?.en).toContain("Round down"); // a size that would round up to 0,35
+    expect(checkNumeric(size, "0,33")).toEqual({ correct: false, tooPrecise: false });
   });
 
   it("accepts a choice only when the chosen set equals the right one", () => {
@@ -170,7 +219,7 @@ describe("checking answers", () => {
     const t = numericTasks.find((x) => x.id === "pr-risk-mgmt-01")!;
     expect(checkNumeric(t, "0,34")).toEqual({ correct: true });
     expect(checkNumeric(t, "0.35").trap?.en).toContain("Round down");
-    expect(checkNumeric(t, "0,5")).toEqual({ correct: false, trap: undefined });
+    expect(checkNumeric(t, "0,5")).toEqual({ correct: false, tooPrecise: false });
     expect(checkNumeric(t, "около трети")).toEqual({ correct: false, unreadable: true });
   });
 

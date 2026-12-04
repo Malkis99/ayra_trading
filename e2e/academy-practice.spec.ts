@@ -143,6 +143,44 @@ test("keyboard: choose with the arrows, check with Enter; focus moves to the rev
   await expect(page.getByTestId("academy-feedback")).toHaveAttribute("data-correct", "true");
 });
 
+test("numeric input: the field names its unit for screen readers, a foreign unit is refused, the answer is shown with its unit once", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await visitor(page, "ru");
+  const set = PRACTICE_SETS.find((s) => s.topic === "topic_order_types")!;
+  await page.goto(practiceUrl(set));
+  await answerRight(page, set.tasks[0], "ru");
+  await page.getByTestId("academy-next").click();
+  // $80: the field says «in dollars» to a screen reader; the hint gives the precision and the accepted unit
+  const field = page.getByRole("textbox", { name: "Ваш ответ, в долларах" });
+  await expect(field).toBeVisible();
+  await expect(page.getByTestId("academy-number-hint")).toHaveText("Целое число. Можно с единицей «$» или без неё; дробную часть отделите запятой или точкой");
+  await field.fill("80%");
+  await page.getByTestId("academy-check").click();
+  await expect(page.getByTestId("academy-feedback")).toHaveAttribute("data-correct", "false");
+  await expect(page.getByTestId("academy-wrong-unit")).toHaveText("Ответ записан в другой единице. Здесь нужен ответ в «$».");
+  await expect(page.getByTestId("academy-right-answer")).toHaveText("80 $");
+  if (shots) await page.screenshot({ path: `${shots}/practice-wrong-unit-ru-1440.png`, fullPage: true });
+  await page.getByTestId("academy-next").click();
+  // the next exercise (20 pips) with its unit typed in: right, and the review writes the unit once
+  await page.getByTestId("academy-number").fill("20 пунктов");
+  await page.getByTestId("academy-check").click();
+  await expect(page.getByTestId("academy-feedback")).toHaveAttribute("data-correct", "true");
+  for (const task of set.tasks.slice(3)) { await page.getByTestId("academy-next").click(); await answerRight(page, task, "ru"); }
+  await page.getByTestId("academy-next").click();
+  const review = page.getByTestId("academy-review-item");
+  await review.nth(1).locator("summary").click();
+  await expect(review.nth(1)).toContainText("Ваш ответ: 80%"); // a foreign unit is shown as typed
+  await review.nth(2).locator("summary").click();
+  await expect(review.nth(2)).toContainText("Ваш ответ: 20 пунктов");
+  await expect(review.nth(2)).not.toContainText("пунктов пунктов");
+  // an over-precise size is not a size on the 0,01 step
+  const risk = PRACTICE_SETS.find((s) => s.topic === "topic_risk_mgmt")!;
+  await page.goto(practiceUrl(risk));
+  await page.getByTestId("academy-number").fill("0,3401");
+  await page.getByTestId("academy-check").click();
+  await expect(page.getByTestId("academy-too-precise")).toHaveText("Ответ нужен с точностью до 0,01: округлите его.");
+});
+
 test("the topic page leads to its practice; a topic without a material has no practice page", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await visitor(page, "ru");

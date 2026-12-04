@@ -9,7 +9,7 @@ import type { Language } from "@/lib/i18n/types";
 import { Button, cn } from "@/components/ui";
 import type { Localized } from "@/content/academy/types";
 import {
-  answered, check, formatNumber, summarize, takesMany,
+  answered, check, formatNumber, precisionStep, readAnswer, summarize, takesMany,
   type Answer, type ChoiceTask, type NumericTask, type PracticeSet, type PracticeTask, type Verdict,
 } from "@/lib/academy/practice";
 
@@ -162,20 +162,28 @@ function NumericInput({ task, answer, verdict, onChange }: { task: NumericTask; 
   const t = dict.academy.practice;
   const id = useId();
   const text = answer?.kind === "numeric" ? answer.text : "";
+  const unit = t.units[task.unit];
+  const precision = task.decimals === 0 ? t.wholeNumber : formatString(t.precision, { step: precisionStep(task.decimals, lang) });
   return (
     <div className="space-y-1">
-      <label htmlFor={id} className="text-xs text-mu">{t.numberLabel}</label>
+      <label htmlFor={id} className="text-xs text-mu">
+        {/* one text node: the unit is part of the field's accessible name, and it reads the same on screen */}
+        {unit ? `${t.numberLabel}, ${formatString(t.inUnit, { unit: t.unitNames[task.unit] })}` : t.numberLabel}
+      </label>
       <div className="flex items-center gap-2">
         <input id={id} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} value={text} onChange={(e) => onChange(e.target.value)}
           readOnly={!!verdict} aria-describedby={`${id}-hint`} data-testid="academy-number"
           className={cn("input w-40 tabular-nums", verdict && (verdict.correct ? "border-success/60" : "border-danger/60"))} />
-        {task.unit[lang] && <span className="text-sm text-mu">{task.unit[lang]}</span>}
+        {unit && <span className="text-sm text-mu" aria-hidden="true" data-testid="academy-unit">{unit}</span>}
       </div>
-      <p id={`${id}-hint`} className="text-[11px] text-mu">{t.numberHint}</p>
+      <p id={`${id}-hint`} className="text-[11px] text-mu" data-testid="academy-number-hint">
+        {precision}. {unit ? formatString(t.numberHintUnit, { unit }) : t.numberHint}
+      </p>
     </div>
   );
 }
 
+const withUnit = (number: string, unit: string) => (unit ? `${number} ${unit}` : number);
 const choiceTexts = (task: ChoiceTask, ids: string[], lang: Language) => task.choices.filter((c) => ids.includes(c.id)).map((c) => c.text[lang]);
 
 /** Right or wrong, why, the typical mistake behind a wrong number, the calculation and where the material teaches it. */
@@ -191,6 +199,8 @@ function Feedback({ task, answer, verdict, sections, materialHref }: { task: Pra
       {task.kind === "numeric" ? (
         <>
           {verdict.unreadable && <p className="text-[14px] text-tx">{t.unreadable}</p>}
+          {verdict.wrongUnit && <p className="text-[14px] text-tx" data-testid="academy-wrong-unit">{task.unit === "none" ? t.wrongUnitNone : formatString(t.wrongUnit, { unit: t.units[task.unit] })}</p>}
+          {verdict.tooPrecise && <p className="text-[14px] text-tx" data-testid="academy-too-precise">{formatString(t.tooPrecise, { step: precisionStep(task.decimals, lang) })}</p>}
           {verdict.trap && (
             <p className="flex gap-2 rounded-md bg-danger/10 px-3 py-2 text-[14px] text-tx">
               <CircleAlert size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" /><span><span className="font-semibold">{t.trap}. </span>{verdict.trap[lang]}</span>
@@ -198,7 +208,7 @@ function Feedback({ task, answer, verdict, sections, materialHref }: { task: Pra
           )}
           <p className="text-[14px] text-tx">
             <span className="text-mu">{t.rightAnswer}: </span>
-            <strong className="tabular-nums" data-testid="academy-right-answer">{formatNumber(task.answer, task.decimals, lang)}{task.unit[lang] ? ` ${task.unit[lang]}` : ""}</strong>
+            <strong className="tabular-nums" data-testid="academy-right-answer">{withUnit(formatNumber(task.answer, task.decimals, lang), t.units[task.unit])}</strong>
           </p>
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-mu">{t.solution}</p>
@@ -256,11 +266,15 @@ function Results({ tasks, attempt, sections, materialHref, headingRef, onRetry, 
   const given = (task: PracticeTask) => {
     const a = attempt.answers[task.id];
     if (!a) return t.noAnswer;
-    if (task.kind === "numeric") return a.kind === "numeric" ? `${a.text}${task.unit[lang] ? ` ${task.unit[lang]}` : ""}` : t.noAnswer;
+    if (task.kind === "numeric") {
+      if (a.kind !== "numeric") return t.noAnswer;
+      const reading = readAnswer(a.text, task.unit);
+      return reading.ok ? withUnit(formatNumber(reading.value, reading.decimals, lang), t.units[task.unit]) : a.text.trim();
+    }
     return a.kind === "choice" ? choiceTexts(task, a.ids, lang).join("; ") : t.noAnswer;
   };
   const right = (task: PracticeTask) => task.kind === "numeric"
-    ? `${formatNumber(task.answer, task.decimals, lang)}${task.unit[lang] ? ` ${task.unit[lang]}` : ""}`
+    ? withUnit(formatNumber(task.answer, task.decimals, lang), t.units[task.unit])
     : choiceTexts(task, task.correct, lang).join("; ");
 
   return (

@@ -3,14 +3,14 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_order_types",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   tasks: [
     {
       id: "pr-order-types-01", kind: "scenario", section: "stop-orders",
       context: [
-        l("Длинная позиция по GBP/USD. Защита — стоп-лимит на продажу: стоп 1,2700, лимит 1,2695.", "A long GBP/USD position. Protection: a sell stop-limit with stop 1.2700 and limit 1.2695."),
-        l("После новости рынок открывается сразу на 1,2670 и там торгуется.", "After a news release the market opens straight at 1.2670 and trades there."),
+        l("Длинная позиция по GBP/USD. Защита — стоп-лимит на продажу: стоп 1,2700, лимит 1,2695. У вашего брокера стоп на продажу срабатывает, когда bid достигает стоп-цены или проходит её.", "A long GBP/USD position. Protection: a sell stop-limit with stop 1.2700 and limit 1.2695. Your broker triggers a sell stop when the bid reaches or passes the stop price."),
+        l("После новости bid открывается сразу на 1,2670 и там торгуется.", "After a news release the bid opens straight at 1.2670 and trades there."),
       ],
       prompt: l("Что произойдёт с позицией?", "What happens to the position?"),
       choices: [
@@ -26,10 +26,10 @@ export const practice: PracticeSet = {
       id: "pr-order-types-02", kind: "numeric", section: "slippage",
       context: [
         l("Предложения GBP/USD: 1,2501 — 1 лот, 1,2502 — 2 лота, 1,2504 — 5 лотов.", "GBP/USD offers: 1.2501 — 1 lot, 1.2502 — 2 lots, 1.2504 — 5 lots."),
-        l("Вы покупаете 5 лотов по рынку и ожидали цену 1,2501. Стоимость пункта — 10 $ на лот.", "You buy 5 lots at market and expected 1.2501. Pip value: $10 per lot."),
+        l("Вы покупаете 5 лотов по рынку и ожидали цену 1,2501; заявка исполняется частями по нескольким ценам. Стоимость пункта — 10 $ на лот.", "You buy 5 lots at market and expected 1.2501; the order fills in parts at several prices. Pip value: $10 per lot."),
       ],
-      prompt: l("Во сколько долларов обошлось проскальзывание?", "How many dollars did the slippage cost?"),
-      answer: 80, tolerance: 0.01, decimals: 0, unit: l("$", "$"),
+      prompt: l("Во сколько долларов обошлось проскальзывание (целое число)?", "How many dollars did the slippage cost (a whole number)?"),
+      answer: 80, decimals: 0, unit: "usd",
       solution: [
         l("Исполнение: 1 лот по 1,2501 + 2 лота по 1,2502 + 2 лота по 1,2504.", "Fills: 1 lot at 1.2501 + 2 lots at 1.2502 + 2 lots at 1.2504."),
         l("Средняя цена: (1,2501 + 2 × 1,2502 + 2 × 1,2504) ÷ 5 = 1,25026.", "Average: (1.2501 + 2 × 1.2502 + 2 × 1.2504) ÷ 5 = 1.25026."),
@@ -50,7 +50,7 @@ export const practice: PracticeSet = {
         l("На графике (по bid) в момент входа было 1,2000.", "The chart (bid) showed 1.2000 at entry."),
       ],
       prompt: l("Сколько пунктов составил убыток по ценам исполнения?", "How many pips was the loss by fill prices?"),
-      answer: 20, tolerance: 0.01, decimals: 0, unit: l("пунктов", "pips"),
+      answer: 20, decimals: 0, unit: "pips",
       solution: [
         l("По ценам исполнения: 1,2003 − 1,1983 = 0,0020 = 20 пунктов. Спред уже внутри.", "By fill prices: 1.2003 − 1.1983 = 0.0020 = 20 pips. The spread is already inside."),
         l("Проверка по графику: 1,2000 − 1,1983 = 17 пунктов, плюс спред на входе 3 пункта = 20.", "Check on the chart: 1.2000 − 1.1983 = 17 pips, plus the entry spread of 3 pips = 20."),
@@ -80,7 +80,7 @@ export const practice: PracticeSet = {
       prompt: l("Какой ордер лучше подходит под эту задачу?", "Which order fits this need best?"),
       choices: [
         ch("a", "Лимитный по текущей цене", "A limit at the current price", "Лимит контролирует цену, но на быстром рынке может не исполниться — а задача выйти сейчас.", "A limit controls the price but may not fill in a fast market — and the task is to get out now."),
-        ch("b", "Рыночный, с учётом широкого спреда и возможного проскальзывания", "A market order, allowing for a wide spread and possible slippage", "Верно: когда важнее исполнение, выбирают рыночный ордер и принимают неизвестную точную цену.", "Right: when the fill matters more, you use a market order and accept an unknown exact price."),
+        ch("b", "Рыночный, с учётом широкого спреда и возможного проскальзывания", "A market order, allowing for a wide spread and possible slippage", "Верно: когда важнее исполнение, выбирают рыночный ордер и принимают неизвестную точную цену. Он может исполниться частями по разным ценам, а при остановке торгов — не исполниться сразу.", "Right: when the fill matters more, you use a market order and accept an unknown exact price. It may fill in parts at different prices, and while trading is halted it will not fill at once."),
         ch("c", "Стоп-лимит чуть ниже рынка", "A stop-limit slightly below the market", "Он может не исполниться совсем — противоположно задаче.", "It may not fill at all — the opposite of the task."),
       ],
       correct: ["b"],
@@ -89,14 +89,14 @@ export const practice: PracticeSet = {
     {
       id: "pr-order-types-06", kind: "mistake", section: "spread",
       context: [
-        l("1. Вошёл по рынку в ту же секунду, когда вышли данные по занятости, хотя план не про новости.", "1. Entered at market the very second the jobs data came out, though the plan is not about news."),
+        l("1. Вошёл по рынку в ту же секунду, когда вышли данные по занятости, хотя план запрещает входить в момент публикаций.", "1. Entered at market the very second the jobs data came out, though the plan forbids entries at the moment of releases."),
         l("2. Посчитал стоимость спреда: 1 пункт × 10 $ × 0,5 лота = 5 $.", "2. Worked out the spread cost: 1 pip × $10 × 0.5 lot = $5."),
         l("3. Измерил стоп по ценам исполнения, а потом добавил к нему спред ещё раз.", "3. Measured the stop by fill prices, then added the spread to it again."),
         l("4. Проверил, какие типы ордеров поддерживает брокер.", "4. Checked which order types the broker supports."),
       ],
       prompt: l("Какие пункты — ошибки?", "Which points are mistakes?"),
       choices: [
-        ch("a", "Пункт 1", "Point 1", "Ошибка: в момент выхода данных спред шире, а проскальзывание вероятнее; план этого не предусматривал.", "A mistake: at the release spreads are wider and slippage more likely; the plan did not allow for it."),
+        ch("a", "Пункт 1", "Point 1", "Ошибка: вход нарушил правило плана; к тому же в момент выхода данных спред шире, а проскальзывание вероятнее.", "A mistake: the entry broke a plan rule; at the release spreads are also wider and slippage more likely."),
         ch("b", "Пункт 2", "Point 2", "Не ошибка: расчёт верный.", "Not a mistake: the calculation is right."),
         ch("c", "Пункт 3", "Point 3", "Ошибка: спред учтён дважды — по ценам исполнения он уже внутри.", "A mistake: the spread is counted twice — fill prices already include it."),
         ch("d", "Пункт 4", "Point 4", "Не ошибка: тип ордера и его срабатывание проверяют до сделки.", "Not a mistake: order types and triggers are checked before trading."),

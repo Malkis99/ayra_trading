@@ -3,7 +3,7 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_macro_indicators",
-  version: "1.1",
+  version: "1.2",
   reviewedAt: "2026-12-03",
   tasks: [
     {
@@ -22,7 +22,7 @@ export const practice: PracticeSet = {
       id: "pr-macro-indicators-02", kind: "numeric", section: "expectations",
       context: [l("Рост рабочих мест за месяц: ожидание 180 тыс., факт 210 тыс.", "Monthly job growth: expected 180k, actual 210k.")],
       prompt: l("Чему равен сюрприз (факт − ожидание), в тысячах?", "What is the surprise (actual − expectation), in thousands?"),
-      answer: 30, tolerance: 0, decimals: 0, unit: l("тыс.", "k"),
+      answer: 30, decimals: 0, unit: "thousands",
       solution: [l("210 − 180 = +30 тыс.", "210 − 180 = +30k.")],
       traps: [
         { value: 210, feedback: l("210 — это сам факт. Рынок сравнивает его с ожиданием.", "210 is the actual figure itself. The market compares it with the expectation.") },
@@ -33,17 +33,17 @@ export const practice: PracticeSet = {
     {
       id: "pr-macro-indicators-03", kind: "scenario", section: "revisions",
       context: [
-        l("Тот же отчёт: новый месяц +210 тыс. при ожидании 180 тыс.", "The same report: the new month is +210k against an expected 180k."),
-        l("Прошлый месяц пересмотрен со 150 тыс. до 110 тыс.", "The previous month is revised from 150k to 110k."),
+        l("Консенсус по новому месяцу: +180 тыс. Факт: +210 тыс.", "Consensus for the new month: +180k. Actual: +210k."),
+        l("Прошлый месяц пересмотрен: прежняя оценка +150 тыс., новая +110 тыс. Прогноза пересмотра в консенсусе нет.", "The previous month is revised: earlier estimate +150k, new +110k. The consensus has no forecast of the revision."),
       ],
-      prompt: l("Какой вывод наиболее обоснован?", "Which conclusion is best grounded?"),
+      prompt: l("Как оценить релиз относительно того, что было известно до него?", "How do you judge the release against what was known before it?"),
       choices: [
         ch("a", "Данные однозначно сильные: важна только новая цифра", "The data are clearly strong: only the new figure matters", "Пересмотр — тоже часть новости; его нельзя пропускать.", "The revision is part of the news too; it cannot be skipped."),
-        ch("b", "Пересмотр −40 тыс. больше сюрприза +30 тыс.: вместе рабочих мест на 10 тыс. меньше, чем рынок ожидал; реакция может быть сдержанной или даже обратной", "The −40k revision outweighs the +30k surprise: together there are 10k fewer jobs than the market expected; the reaction may be muted or even negative", "Верно, но это интерпретация: реакция зависит и от контекста, и от других данных дня.", "Right, but it is an interpretation: the reaction also depends on context and other data that day."),
+        ch("b", "Новый месяц на 30 тыс. выше консенсуса, но прошлый пересмотрен на 40 тыс. вниз: за два месяца рабочих мест на 10 тыс. меньше, чем следовало из консенсуса и прежней оценки; реакция может быть сдержанной или даже обратной", "The new month is 30k above consensus, but the previous one is revised 40k lower: over the two months there are 10k fewer jobs than the consensus and the earlier estimate implied; the reaction may be muted or even negative", "Верно, но это интерпретация: реакция зависит и от контекста, и от других данных дня.", "Right, but it is an interpretation: the reaction also depends on context and other data that day."),
         ch("c", "Данные плохие, валюта обязательно упадёт", "The data are bad, the currency must fall", "«Обязательно» не следует ни из одной цифры.", "«Must» does not follow from any single figure."),
       ],
       correct: ["b"],
-      explanation: l("Релиз — это новое значение и изменения прошлых. BLS пересматривает число рабочих мест по мере поступления ответов работодателей.", "A release is the new value plus changes to past ones. BLS revises payrolls as employer responses come in."),
+      explanation: l("Релиз — это новое значение и изменения прошлых: BLS пересматривает число рабочих мест по мере поступления ответов работодателей. База сравнения здесь — консенсус по новому месяцу и прежняя оценка прошлого. −10 тыс. — сумма сюрприза и пересмотра, а не «сюрприз» в строгом смысле.", "A release is the new value plus changes to past ones: BLS revises payrolls as employer responses come in. The basis here is the consensus for the new month and the earlier estimate of the previous one. −10k is the surprise plus the revision, not a «surprise» in the strict sense."),
     },
     {
       id: "pr-macro-indicators-04", kind: "single", section: "what-they-measure",
@@ -72,15 +72,15 @@ export const practice: PracticeSet = {
     {
       id: "pr-macro-indicators-06", kind: "mistake", section: "using",
       context: [
-        l("1. Не открыл календарь перед сессией.", "1. Did not open the calendar before the session."),
-        l("2. Вошёл за минуту до публикации CPI, хотя план не про новости.", "2. Entered a minute before the CPI release, though the plan is not about news."),
+        l("1. Не открыл календарь перед сессией, хотя план требует это делать.", "1. Did not open the calendar before the session, though the plan requires it."),
+        l("2. Вошёл за минуту до публикации CPI, хотя план запрещает открывать сделки за 15 минут до важных публикаций.", "2. Entered a minute before the CPI release, though the plan forbids opening trades 15 minutes before major releases."),
         l("3. Назвал данные «хорошими», не сравнив с ожиданием.", "3. Called the data «good» without comparing with the expectation."),
         l("4. Отметил в журнале, что в день сделки выходил CPI.", "4. Noted in the journal that CPI came out on the trade day."),
       ],
       prompt: l("Какие пункты — ошибки?", "Which points are mistakes?"),
       choices: [
-        ch("a", "Пункт 1", "Point 1", "Ошибка: календарь проверяют до сессии.", "A mistake: the calendar is checked before the session."),
-        ch("b", "Пункт 2", "Point 2", "Ошибка: в момент публикации спред и проскальзывание выше; план этого не предусматривал.", "A mistake: spreads and slippage are higher at the release; the plan did not allow for it."),
+        ch("a", "Пункт 1", "Point 1", "Ошибка: план требует проверять календарь до сессии.", "A mistake: the plan requires checking the calendar before the session."),
+        ch("b", "Пункт 2", "Point 2", "Ошибка: вход нарушил правило плана; к тому же в момент публикации спред и проскальзывание выше.", "A mistake: the entry broke a plan rule; spreads and slippage are also higher at the release."),
         ch("c", "Пункт 3", "Point 3", "Ошибка: без ожидания «хорошо» и «плохо» мало что значат.", "A mistake: without the expectation «good» and «bad» mean little."),
         ch("d", "Пункт 4", "Point 4", "Не ошибка: так при разборе видно, какие сделки совпали с данными.", "Not a mistake: the review then shows which trades met major data."),
       ],

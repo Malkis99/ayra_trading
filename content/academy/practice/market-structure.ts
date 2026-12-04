@@ -6,14 +6,14 @@ export const SWING_TASK_HIGHS = [10, 12, 15, 13, 14, 12, 11, 16, 13, 12];
 
 export const practice: PracticeSet = {
   topic: "topic_market_structure",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   tasks: [
     {
       id: "pr-market-structure-01", kind: "single", section: "break",
       context: [
         l("H1, отмечено по одному правилу. Минимумы: 1,2000 → 1,2040 → 1,2070. Максимумы: 1,2100 → 1,2150 → 1,2180.", "H1, marked by one rule. Lows: 1.2000 → 1.2040 → 1.2070. Highs: 1.2100 → 1.2150 → 1.2180."),
-        l("Затем цена опускается до 1,2055.", "Then the price drops to 1.2055."),
+        l("Ваше правило: слом — закрытие свечи ниже последнего повышающегося минимума. Затем свеча H1 закрывается на 1,2055.", "Your rule: a break is a candle close below the last higher low. Then an H1 candle closes at 1.2055."),
       ],
       prompt: l("Как описать ситуацию?", "How do you describe the situation?"),
       choices: [
@@ -43,7 +43,7 @@ export const practice: PracticeSet = {
       id: "pr-market-structure-03", kind: "numeric", section: "swings",
       context: [l("Максимумы десяти свечей подряд (условные числа): 10, 12, 15, 13, 14, 12, 11, 16, 13, 12.", "Highs of ten candles in a row (hypothetical numbers): 10, 12, 15, 13, 14, 12, 11, 16, 13, 12.")],
       prompt: l("Сколько локальных максимумов по правилу N = 2 (выше двух свечей слева и двух справа)?", "How many swing highs by the N = 2 rule (above two candles to the left and two to the right)?"),
-      answer: 2, tolerance: 0, decimals: 0, unit: l("", ""),
+      answer: 2, decimals: 0, unit: "none",
       solution: [
         l("15 (третья свеча): слева 10 и 12, справа 13 и 14 — выше всех, это точка.", "15 (third candle): left 10 and 12, right 13 and 14 — above all, a point."),
         l("14 (пятая свеча): слева есть 15 — не точка.", "14 (fifth candle): 15 is on its left — not a point."),

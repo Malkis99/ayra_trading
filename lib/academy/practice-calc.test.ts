@@ -60,11 +60,41 @@ describe("numeric practice answers, recomputed", () => {
       const compute = RECOMPUTED[t.id];
       expect(compute, "no independent recomputation for this task").toBeDefined();
       const value = compute();
-      // the stored answer is the recomputed value at the shown precision, and the recomputed value is accepted
-      expect(t.answer).toBeCloseTo(round(value, t.decimals), 10);
-      expect(Math.abs(value - t.answer)).toBeLessThanOrEqual(t.tolerance + 10 ** -t.decimals / 2 + 1e-9);
+      // the stored answer is exactly the recomputed value rounded to the asked precision
+      expect(t.answer).toBe(round(value, t.decimals));
     });
   }
+
+  it("MAJOR 2 (Codex) pr-drawdown-02: six planned losses from the peak — 5,85% at 1%, 16,70% at 3%, 26,49% at 5%", () => {
+    expect((drawdownAfterLosses(0.01, 6) * 100).toFixed(2)).toBe("5.85");
+    expect((drawdownAfterLosses(0.03, 6) * 100).toFixed(2)).toBe("16.70");
+    expect((drawdownAfterLosses(0.05, 6) * 100).toFixed(2)).toBe("26.49");
+    const task = PRACTICE_SETS.flatMap((s) => s.tasks).find((t) => t.id === "pr-drawdown-02")!;
+    for (const [en, ru] of [["5.85%", "5,85%"], ["16.70%", "16,70%"], ["26.49%", "26,49%"]]) {
+      expect(task.explanation.en).toContain(en);
+      expect(task.explanation.ru).toContain(ru);
+    }
+    // the old claim — five percent losses wipe out nearly half the account in this streak — is gone
+    expect(JSON.stringify(task)).not.toMatch(/почти половина|nearly half/);
+    expect(task.context![0].en).toContain("at its peak");
+    expect(task.context![0].en).toContain("every loss equals the planned one");
+    expect(task.prompt.ru).toContain("от максимума");
+  });
+
+  it("MAJOR 3 (Codex) pr-risk-mgmt-03: the question itself states the model behind 40%", () => {
+    const task = PRACTICE_SETS.flatMap((s) => s.tasks).find((t) => t.id === "pr-risk-mgmt-03")!;
+    expect(task.prompt.ru).toContain("средний выигрыш +1,5R, средний проигрыш −1R, издержек нет");
+    expect(task.prompt.en).toContain("the average win is +1.5R, the average loss −1R, no costs");
+    expect(breakevenWinRate(1.5)).toBeCloseTo(0.4, 12);
+  });
+
+  it("MAJOR 4 (Codex) pr-macro-indicators-03: the basis of comparison is given, and −10k is called surprise plus revision", () => {
+    const task = PRACTICE_SETS.flatMap((s) => s.tasks).find((t) => t.id === "pr-macro-indicators-03")!;
+    expect(task.context!.map((c) => c.en).join(" ")).toContain("Consensus for the new month: +180k. Actual: +210k.");
+    expect(task.context!.map((c) => c.en).join(" ")).toContain("The consensus has no forecast of the revision.");
+    expect(task.explanation.en).toContain("−10k is the surprise plus the revision");
+    expect(task.explanation.ru).toContain("−10 тыс. — сумма сюрприза и пересмотра");
+  });
 
   it("recomputes every numeric task and nothing else", () => {
     expect(Object.keys(RECOMPUTED).sort()).toEqual(numeric.map((t) => t.id).sort());

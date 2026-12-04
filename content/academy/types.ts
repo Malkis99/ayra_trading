@@ -139,14 +139,16 @@ export interface ChoiceTask extends TaskBase {
   correct: string[];
 }
 
+/** What a numeric answer is measured in; it decides the suffixes an answer may carry (lib/academy/practice.ts). */
+export type AnswerUnit = "none" | "usd" | "percent" | "r" | "lot" | "pips" | "thousands";
+
 export interface NumericTask extends TaskBase {
   kind: "numeric";
+  /** The right answer at the stated precision; an answer counts only when it equals this exactly. */
   answer: number;
-  /** Accepted distance from the answer, in the answer's unit. */
-  tolerance: number;
-  /** Decimals the answer is shown with. */
+  /** The precision the answer is asked for: 0 = a whole number, 2 = hundredths. More decimals are not accepted. */
   decimals: number;
-  unit: Localized;
+  unit: AnswerUnit;
   /** The calculation step by step. */
   solution: Localized[];
   /** What the model leaves out (costs, slippage…), when it matters. */

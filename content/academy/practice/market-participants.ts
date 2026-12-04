@@ -3,7 +3,7 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_market_participants",
-  version: "1.0",
+  version: "1.1",
   reviewedAt: "2026-12-03",
   tasks: [
     {
@@ -27,7 +27,7 @@ export const practice: PracticeSet = {
         l("Приходит рыночная покупка на 4 лота; других заявок нет.", "A 4-lot market buy arrives; no other orders come in."),
       ],
       prompt: l("Какой станет лучшая цена продажи (ask) после этой покупки?", "What is the best ask after this buy?"),
-      answer: 1.1004, tolerance: 0.00001, decimals: 4, unit: l("", ""),
+      answer: 1.1004, decimals: 4, unit: "none",
       solution: [
         l("Покупка забирает 1 лот по 1,1002 и 2 лота по 1,1003 — уже 3 лота.", "The buy takes 1 lot at 1.1002 and 2 lots at 1.1003 — 3 lots so far."),
         l("Оставшийся 1 лот берётся по 1,1004; там остаётся 2 лота.", "The last lot is taken at 1.1004; 2 lots remain there."),

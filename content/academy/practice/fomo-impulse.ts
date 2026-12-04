@@ -3,7 +3,7 @@ import { ch, l } from "./h";
 
 export const practice: PracticeSet = {
   topic: "topic_psychology",
-  version: "1.1",
+  version: "1.2",
   reviewedAt: "2026-12-03",
   tasks: [
     {
@@ -35,7 +35,7 @@ export const practice: PracticeSet = {
       id: "pr-psychology-03", kind: "single", section: "what-is-fomo",
       prompt: l("Что показали Барбер и Один (2008)?", "What did Barber and Odean (2008) show?"),
       choices: [
-        ch("a", "Что частные инвесторы чаще покупают бумаги, привлекающие внимание: в новостях, с необычным объёмом или резким дневным изменением цены", "That individual investors are net buyers of attention-grabbing stocks: in the news, with unusual volume or an extreme one-day return", "Верно: это результат исследования; связь с FOMO — наша интерпретация.", "Right: that is the finding; the link to FOMO is our interpretation."),
+        ch("a", "Что частные инвесторы — чистые покупатели бумаг, привлекающих внимание (покупают их больше, чем продают): в новостях, с необычным объёмом или резким дневным изменением цены", "That individual investors are net buyers of attention-grabbing stocks: in the news, with unusual volume or an extreme one-day return", "Верно: это результат исследования; связь с FOMO — наша интерпретация.", "Right: that is the finding; the link to FOMO is our interpretation."),
         ch("b", "Что FOMO приводит к убыткам у трейдеров Forex", "That FOMO causes losses for Forex traders", "Исследование не изучало FOMO у трейдеров Forex.", "The study did not examine FOMO among Forex traders."),
         ch("c", "Что покупки на новостях прибыльнее остальных", "That buying on news is more profitable than other buying", "Исследование не об этом.", "The study is not about that."),
       ],
