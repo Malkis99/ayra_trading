@@ -15,9 +15,9 @@ import {
 } from "@/lib/academy/progress";
 import { topicById, topicHref, loc } from "@/lib/academy/registry";
 import { useAcademyProgress } from "@/lib/academy/use-progress";
-import type { ProgressWrite } from "@/lib/storage/academy-progress";
+import type { ProgressRefusal, ProgressSnapshot, ProgressWrite } from "@/lib/storage/academy-progress";
 
-type Errors = { unavailable: string; full: string; future: string; space: string; deleted: string };
+type Errors = Record<ProgressRefusal, string>;
 /** The reason a write was refused, in the reader's language. */
 export const writeError = (write: ProgressWrite, errors: Errors) => (write.ok ? "" : errors[write.reason]);
 
@@ -50,13 +50,18 @@ export function StudyMark({ topicId }: { topicId: string }) {
   const t = dict.academy.progress;
   const { ready, snapshot, update } = useAcademyProgress();
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const version = PUBLISHED_MATERIAL_VERSIONS[topicId];
   if (!version) return null;
   if (!ready || !snapshot) return <div className="card p-3 text-[13px] text-mu" aria-busy="true">{t.loading}</div>;
-  if (!snapshot.available) return <p className="card p-3 text-[13px] text-mu" role="status" data-testid="academy-progress-unavailable">{t.unavailableRead}</p>;
+  if (snapshot.support !== "ok") return <SupportNote snapshot={snapshot} card />;
   const studied = snapshot.reading.progress.topics[topicId]?.studied;
-  const run = (change: Parameters<typeof update>[0]) => {
-    const write = update(change);
+  // the mark shows only what was committed: while saving the button waits, a refusal leaves the mark as it was
+  const run = async (change: Parameters<typeof update>[1]) => {
+    setSaving(true);
+    setError("");
+    const write = await update(snapshot.epoch, change);
+    setSaving(false);
     setError(writeError(write, t.errors));
   };
   return (
@@ -69,7 +74,7 @@ export function StudyMark({ topicId }: { topicId: string }) {
           <p className="flex items-center gap-1.5 text-[14px] font-semibold text-success" data-testid="academy-marked">
             <CheckCircle2 size={16} aria-hidden="true" />{formatString(t.marked, { date: formatDate(lang, new Date(studied.at), { day: "numeric", month: "long", year: "numeric" }) })}
           </p>
-          <Button type="button" variant="ghost" size="sm" onClick={() => run((p) => unmarkStudied(p, topicId))} data-testid="academy-unmark">{t.unmark}</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void run((p) => unmarkStudied(p, topicId))} data-testid="academy-unmark">{t.unmark}</Button>
           {studied.materialVersion !== version && (
             <p className="w-full text-[13px] text-mu" data-testid="academy-marked-older">{formatString(t.markedOlder, { old: studied.materialVersion, current: version })}</p>
           )}
@@ -77,24 +82,46 @@ export function StudyMark({ topicId }: { topicId: string }) {
       ) : (
         <div className="space-y-2">
           <p className="text-[13px] text-mu">{t.markHint}</p>
-          <Button type="button" onClick={() => run((p) => markStudied(p, topicId, version, new Date().toISOString()))} className="gap-2" data-testid="academy-mark">
+          <Button type="button" disabled={saving} aria-busy={saving} onClick={() => void run((p) => markStudied(p, topicId, version, new Date().toISOString()))} className="gap-2" data-testid="academy-mark">
             <CheckCircle2 size={16} aria-hidden="true" />{t.mark}
           </Button>
         </div>
       )}
-      {snapshot.reading.status === "corrupt" && <p className="text-[13px] text-mu" role="status">{t.unreadable}</p>}
+      {saving && <p className="text-[13px] text-mu" role="status" data-testid="academy-saving">{t.saving}</p>}
+      <ReadingNote snapshot={snapshot} />
       {error && <p className="text-[13px] text-danger" role="alert" data-testid="academy-progress-error">{error}</p>}
     </section>
   );
+}
+
+/** Why progress is not shown or not saved here: the browser lacks a needed feature, or reading failed. */
+export function SupportNote({ snapshot, card }: { snapshot: ProgressSnapshot; card?: boolean }) {
+  const t = useApp().dict.academy.progress;
+  if (snapshot.support === "ok") return null;
+  const unsupported = snapshot.support === "unsupported";
+  return (
+    <p className={cn("text-[13px] text-mu", card && "card p-3")} role="status" data-testid={unsupported ? "academy-progress-unsupported" : "academy-progress-unavailable"}>
+      {unsupported ? t.unsupported : t.unavailableRead}
+    </p>
+  );
+}
+
+/** A stored record that was not read whole: what happens to it. */
+export function ReadingNote({ snapshot }: { snapshot: ProgressSnapshot }) {
+  const t = useApp().dict.academy.progress;
+  const { reading } = snapshot;
+  if (reading.status === "corrupt") return <p className="text-[13px] text-mu" role="status" data-testid="academy-progress-unreadable">{t.unreadable}</p>;
+  if (reading.status === "ok" && reading.dropped > 0) return <p className="text-[13px] text-mu" role="status" data-testid="academy-progress-partly">{t.partlyUnreadable}</p>;
+  return null;
 }
 
 /** What the practice of a topic stands at: unfinished, the latest result, or an earlier version's result. */
 export function practiceState(entry: TopicProgress | undefined, set: { tasks: number; version: string }) {
   const draft = openDraft(entry, set.version);
   if (draft) return { kind: "draft" as const, answered: draft.checked.length, total: draft.ids.length };
-  const last = lastFullResult(entry, set.version);
+  const last = lastFullResult(entry, set);
   if (last) return { kind: "result" as const, correct: last.correct, total: last.total };
-  const older = lastOlderResult(entry, set.version);
+  const older = lastOlderResult(entry, set);
   if (older) return { kind: "older" as const, correct: older.correct, total: older.total };
   return { kind: "none" as const };
 }

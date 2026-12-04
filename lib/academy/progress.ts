@@ -1,5 +1,5 @@
-import type { Answer, PracticeSet, Verdict } from "./practice";
-import { check, MAX_ANSWER_TEXT } from "./practice";
+import type { Answer, PracticeSet, PracticeTask, Verdict } from "./practice";
+import { answered, check, MAX_ANSWER_TEXT, summarize, takesMany as takesManyChoices } from "./practice";
 
 /**
  * AC-4a Learning Progress, the data model (pure: no storage, no React). lib/storage/academy-progress.ts keeps it per
@@ -37,9 +37,14 @@ export interface PracticeResult {
   wrongIds: string[];
 }
 
-/** An unfinished attempt: what was answered and checked. Verdicts are recomputed from the answers, never stored. */
+/**
+ * An unfinished attempt: what was answered and checked. Verdicts are recomputed from the answers, never stored. `rev` grows
+ * with every save of the attempt: a tab may only save over the revision it knows (see putDraft), so an older tab never
+ * replaces a newer state.
+ */
 export interface PracticeDraft {
   id: string;
+  rev: number;
   setVersion: string;
   round: Round;
   ids: string[];
@@ -88,9 +93,15 @@ function readResult(v: unknown): PracticeResult | undefined {
   return { id: v.id, setVersion: v.setVersion, round: v.round, finishedAt: v.finishedAt, total: v.total, correct: v.correct, wrongIds: [...v.wrongIds] };
 }
 
+/**
+ * A stored numeric answer keeps at most one character past MAX_ANSWER_TEXT: an over-long answer stays over-long (and is checked
+ * as «number too long») without the record growing with whatever was pasted.
+ */
+export const MAX_STORED_ANSWER = MAX_ANSWER_TEXT + 1;
+
 function readAnswerEntry(v: unknown): Answer | undefined {
   if (!isObject(v)) return undefined;
-  if (v.kind === "numeric" && typeof v.text === "string" && v.text.length <= MAX_ANSWER_TEXT) return { kind: "numeric", text: v.text };
+  if (v.kind === "numeric" && typeof v.text === "string" && v.text.length <= MAX_STORED_ANSWER) return { kind: "numeric", text: v.text };
   if (v.kind === "choice" && Array.isArray(v.ids) && v.ids.length <= 10 && v.ids.every((x) => typeof x === "string" && /^[a-z]$/.test(x))) {
     return { kind: "choice", ids: [...new Set(v.ids as string[])] };
   }
@@ -100,6 +111,7 @@ function readAnswerEntry(v: unknown): Answer | undefined {
 function readDraft(v: unknown): PracticeDraft | undefined {
   if (!isObject(v) || typeof v.id !== "string" || !ATTEMPT_ID.test(v.id) || typeof v.setVersion !== "string" || !VERSION.test(v.setVersion)) return undefined;
   if (!isRound(v.round) || !taskIds(v.ids) || v.ids.length === 0 || !isCount(v.index, v.ids.length - 1) || !isTime(v.updatedAt)) return undefined;
+  if (!Number.isSafeInteger(v.rev) || (v.rev as number) < 1) return undefined;
   if (!isObject(v.answers) || !taskIds(v.checked)) return undefined;
   const ids = v.ids;
   const answers: Record<string, Answer> = {};
@@ -109,7 +121,7 @@ function readDraft(v: unknown): PracticeDraft | undefined {
     answers[id] = answer;
   }
   if (!v.checked.every((id) => id in answers)) return undefined;
-  return { id: v.id, setVersion: v.setVersion, round: v.round, ids: [...ids], index: v.index, answers, checked: [...v.checked], updatedAt: v.updatedAt };
+  return { id: v.id, rev: v.rev as number, setVersion: v.setVersion, round: v.round, ids: [...ids], index: v.index, answers, checked: [...v.checked], updatedAt: v.updatedAt };
 }
 
 export type ProgressReading =
@@ -117,7 +129,8 @@ export type ProgressReading =
   | { status: "ok"; progress: AcademyProgress; /** entries that did not pass the checks and were left out */ dropped: number }
   /** Not JSON or not this app's shape: shown as empty; the raw text is kept aside before anything new is written. */
   | { status: "corrupt"; progress: AcademyProgress }
-  /** Written by a newer version of the app: shown as unavailable and never overwritten. */
+  /** Written by a newer version of the app (any JSON object whose `version` is a whole number above PROGRESS_VERSION, whatever
+   * its other fields): shown as unavailable and never overwritten. */
   | { status: "future"; progress: AcademyProgress };
 
 export function readProgress(raw: string | null): ProgressReading {
@@ -128,9 +141,9 @@ export function readProgress(raw: string | null): ProgressReading {
   } catch {
     return { status: "corrupt", progress: emptyProgress() };
   }
-  if (!isObject(data) || !Number.isSafeInteger(data.version) || !isObject(data.topics)) return { status: "corrupt", progress: emptyProgress() };
-  if ((data.version as number) > PROGRESS_VERSION) return { status: "future", progress: emptyProgress() };
-  if (data.version !== PROGRESS_VERSION) return { status: "corrupt", progress: emptyProgress() };
+  // the version first: a newer app may store any shape, and its record must stay untouched even if it means nothing here
+  if (isObject(data) && Number.isSafeInteger(data.version) && (data.version as number) > PROGRESS_VERSION) return { status: "future", progress: emptyProgress() };
+  if (!isObject(data) || data.version !== PROGRESS_VERSION || !isObject(data.topics)) return { status: "corrupt", progress: emptyProgress() };
   const progress = emptyProgress();
   let dropped = 0;
   const entries = Object.entries(data.topics);
@@ -202,29 +215,107 @@ export const markStudied = (p: AcademyProgress, topic: string, materialVersion: 
 export const unmarkStudied = (p: AcademyProgress, topic: string) =>
   withTopic(p, topic, ({ studied: _studied, ...e }) => e);
 
-/** Keeps the topic's unfinished attempt; an attempt already finished (in this or another tab) is not reopened as a draft. */
-export const saveDraft = (p: AcademyProgress, topic: string, draft: PracticeDraft) => {
-  if (!readDraft(draft)) throw new Error("Invalid practice draft");
-  return withTopic(p, topic, (e) => (e.results.some((r) => r.id === draft.id) ? e : { ...e, draft }));
-};
+/** A save that would replace a state this tab has not seen (another tab moved on, or the attempt was finished or reset). */
+export class ProgressConflict extends Error {
+  constructor(message = "The stored attempt changed") {
+    super(message);
+    this.name = "ProgressConflict";
+  }
+}
 
-/** Removes the topic's draft, only if it is still the given attempt (another tab may have started a newer one). */
-export const clearDraft = (p: AcademyProgress, topic: string, attemptId?: string) =>
-  withTopic(p, topic, ({ draft, ...e }) => (draft && attemptId && draft.id !== attemptId ? { ...e, draft } : e));
+/** The saved state of an attempt a tab builds on: its id and revision, or null for a new attempt not saved yet. */
+export type DraftRef = { id: string; rev: number } | null;
 
-/** Records a finished round once per attempt id, keeps the latest MAX_RESULTS_PER_TOPIC and drops that attempt's draft. */
-export const addResult = (p: AcademyProgress, topic: string, result: PracticeResult) => {
-  if (!readResult(result)) throw new Error("Invalid practice result");
-  return withTopic(p, topic, ({ draft, ...e }) => {
-    const results = e.results.some((r) => r.id === result.id) ? e.results : [...e.results, result].slice(-MAX_RESULTS_PER_TOPIC);
-    return draft && draft.id !== result.id ? { ...e, results, draft } : { ...e, results };
+const sameRef = (draft: PracticeDraft | undefined, ref: DraftRef) => (ref === null ? draft === undefined : !!draft && draft.id === ref.id && draft.rev === ref.rev);
+
+/**
+ * Saves the attempt over the state `base` the tab knows, with the next revision. Throws ProgressConflict when the stored draft
+ * is not that state: another tab saved a newer position or answer, started another attempt, reset or finished this one.
+ * `replace` names a stored draft a new attempt may take over (one of an older set version the tab was told about).
+ */
+export const putDraft = (p: AcademyProgress, topic: string, draft: Omit<PracticeDraft, "rev">, base: DraftRef, replace?: DraftRef): AcademyProgress =>
+  withTopic(p, topic, (e) => {
+    if (e.results.some((r) => r.id === draft.id)) throw new ProgressConflict("The attempt is already finished");
+    if (!sameRef(e.draft, base) && !(base === null && replace && sameRef(e.draft, replace))) throw new ProgressConflict();
+    const next: PracticeDraft = { ...draft, rev: (base?.rev ?? 0) + 1 };
+    if (!readDraft(next)) throw new Error("Invalid practice draft");
+    return { ...e, draft: next };
   });
-};
+
+/** «Start over»: removes the attempt the tab shows. Nothing stored is fine; another attempt or revision is a conflict. */
+export const dropDraft = (p: AcademyProgress, topic: string, base: DraftRef): AcademyProgress =>
+  withTopic(p, topic, ({ draft, ...e }) => {
+    if (!draft) return e;
+    if (!sameRef(draft, base)) throw new ProgressConflict();
+    return e;
+  });
+
+/**
+ * Finishes the attempt saved as `base`: its stored draft must be that revision and a complete, valid round of the set; the
+ * result is counted from the stored answers (never from what a tab reports) and the draft is consumed. A second finish of
+ * the same attempt finds no draft and is a conflict, however long ago the first result left the bounded history.
+ */
+export const finishAttempt = (p: AcademyProgress, set: PracticeSet, base: { id: string; rev: number }, finishedAt: string): AcademyProgress =>
+  withTopic(p, set.topic, ({ draft, ...e }) => {
+    if (!draft || !sameRef(draft, base)) throw new ProgressConflict();
+    const valid = validDraftFor(draft, set);
+    if (!valid || draft.checked.length !== draft.ids.length) throw new ProgressConflict("The stored attempt is not a complete round of this set");
+    const summary = summarize(valid.tasks, valid.verdicts);
+    const result: PracticeResult = { id: draft.id, setVersion: draft.setVersion, round: draft.round, finishedAt, total: summary.total, correct: summary.correct, wrongIds: summary.wrongIds };
+    if (!readResult(result)) throw new Error("Invalid practice result");
+    return { ...e, results: [...e.results, result].slice(-MAX_RESULTS_PER_TOPIC) };
+  });
+
+/**
+ * Whether a stored draft is an honest state of this set's attempt, and its re-checked verdicts. A full round is every task
+ * of the current version in the set's order; a mistakes round is some of them in that order. Every task before the current
+ * one is checked, nothing after it is answered or checked, every checked task has an answer of its kind with choices of
+ * that task. Anything else (a one-task «full» round, a reordered or foreign task, a skipped check) cannot be continued.
+ */
+export function validDraftFor(draft: PracticeDraft, set: PracticeSet): { tasks: PracticeTask[]; verdicts: Record<string, Verdict> } | null {
+  if (draft.setVersion !== set.version) return null;
+  const order = set.tasks.map((t) => t.id);
+  if (draft.round === "all" ? draft.ids.join(" ") !== order.join(" ") : !inOrder(draft.ids, order)) return null;
+  const byId = new Map(set.tasks.map((t) => [t.id, t]));
+  const tasks = draft.ids.map((id) => byId.get(id)!);
+  const checked = new Set(draft.checked);
+  for (let i = 0; i < tasks.length; i++) {
+    const task = tasks[i];
+    const answer = draft.answers[task.id];
+    if (i < draft.index && !checked.has(task.id)) return null;
+    if (i > draft.index && (answer || checked.has(task.id))) return null;
+    if (answer && !fits(task, answer)) return null;
+    if (checked.has(task.id) && !answered(task, answer)) return null;
+  }
+  const verdicts: Record<string, Verdict> = {};
+  for (const id of draft.checked) verdicts[id] = check(byId.get(id)!, draft.answers[id]);
+  return { tasks, verdicts };
+}
+
+/** Distinct ids of `order`, at least one, in that order. */
+function inOrder(ids: string[], order: string[]): boolean {
+  let at = -1;
+  for (const id of ids) {
+    const i = order.indexOf(id);
+    if (i <= at) return false;
+    at = i;
+  }
+  return ids.length > 0;
+}
+
+/** An answer of the task's kind; a choice answer names only that task's choices (one, unless it takes many). */
+function fits(task: PracticeTask, answer: Answer): boolean {
+  if (task.kind === "numeric") return answer.kind === "numeric";
+  if (answer.kind !== "choice") return false;
+  const ids = new Set(task.choices.map((c) => c.id));
+  return answer.ids.every((id) => ids.has(id)) && (takesManyChoices(task) || answer.ids.length <= 1);
+}
 
 // ---- an attempt and its draft ----
 
 export interface RestoredAttempt {
   id: string;
+  rev: number;
   round: Round;
   ids: string[];
   index: number;
@@ -233,16 +324,13 @@ export interface RestoredAttempt {
 }
 
 /**
- * The draft back as an attempt of this set, or null when it cannot be continued honestly: the set changed version, or a task
- * of the draft is no longer in it. Verdicts are checked again from the saved answers.
+ * The draft back as an attempt of this set, or null when it cannot be continued honestly (validDraftFor): another set
+ * version, a task no longer in the set, or a state no real attempt can reach. Verdicts are checked again from the saved answers.
  */
 export function restoreDraft(draft: PracticeDraft | undefined, set: PracticeSet): RestoredAttempt | null {
-  if (!draft || draft.setVersion !== set.version) return null;
-  const byId = new Map(set.tasks.map((t) => [t.id, t]));
-  if (!draft.ids.every((id) => byId.has(id))) return null;
-  const verdicts: Record<string, Verdict> = {};
-  for (const id of draft.checked) verdicts[id] = check(byId.get(id)!, draft.answers[id]);
-  return { id: draft.id, round: draft.round, ids: [...draft.ids], index: draft.index, answers: { ...draft.answers }, verdicts };
+  const valid = draft && validDraftFor(draft, set);
+  if (!draft || !valid) return null;
+  return { id: draft.id, rev: draft.rev, round: draft.round, ids: [...draft.ids], index: draft.index, answers: { ...draft.answers }, verdicts: valid.verdicts };
 }
 
 /** A draft is kept only once something was answered: opening a practice page records nothing. */
@@ -250,8 +338,9 @@ export const draftOf = (
   attempt: { id: string; round: Round; ids: string[]; index: number; answers: Record<string, Answer>; verdicts: Record<string, Verdict> },
   setVersion: string,
   updatedAt: string,
-): PracticeDraft | null => {
-  const answers = Object.fromEntries(Object.entries(attempt.answers).filter(([, a]) => a.kind !== "numeric" || a.text.length <= MAX_ANSWER_TEXT));
+): Omit<PracticeDraft, "rev"> | null => {
+  // an over-long numeric answer is kept over-long (one character past the limit), never cut down to a different number
+  const answers = Object.fromEntries(Object.entries(attempt.answers).map(([id, a]) => [id, a.kind === "numeric" ? { ...a, text: a.text.slice(0, MAX_STORED_ANSWER) } : a]));
   if (!Object.keys(answers).length) return null;
   return { id: attempt.id, setVersion, round: attempt.round, ids: attempt.ids, index: attempt.index, answers, checked: Object.keys(attempt.verdicts).filter((id) => id in answers), updatedAt };
 };
@@ -272,13 +361,22 @@ export function topicStatus(entry: TopicProgress | undefined): TopicStatus {
   return entry && (entry.draft || entry.results.length) ? "inProgress" : "notStarted";
 }
 
-/** The latest finished full round of the set's current version: the result the interface calls «last result». */
-export const lastFullResult = (entry: TopicProgress | undefined, setVersion: string) =>
-  entry?.results.filter((r) => r.round === "all" && r.setVersion === setVersion).at(-1);
+/** A set as the light catalog knows it: how many tasks its current version has. */
+export interface SetInfo {
+  tasks: number;
+  version: string;
+}
+
+/**
+ * The latest finished full round of the set's current version: the result the interface calls «last result». A stored
+ * «full» round that does not have exactly the set's number of tasks is not one (a damaged or foreign record) and is ignored.
+ */
+export const lastFullResult = (entry: TopicProgress | undefined, set: SetInfo) =>
+  entry?.results.filter((r) => r.round === "all" && r.setVersion === set.version && r.total === set.tasks).at(-1);
 
 /** The latest finished full round of an earlier version, shown only as such. */
-export const lastOlderResult = (entry: TopicProgress | undefined, setVersion: string) =>
-  entry?.results.filter((r) => r.round === "all" && r.setVersion !== setVersion).at(-1);
+export const lastOlderResult = (entry: TopicProgress | undefined, set: SetInfo) =>
+  entry?.results.filter((r) => r.round === "all" && r.setVersion !== set.version).at(-1);
 
 /** The draft of this set's current version, if one can be continued. */
 export const openDraft = (entry: TopicProgress | undefined, setVersion: string) =>
@@ -312,7 +410,7 @@ export function overview(progress: AcademyProgress, catalog: Catalog, topics?: (
   const answers = { correct: 0, wrong: 0 };
   let completed = 0;
   for (const s of sets) {
-    const last = lastFullResult(progress.topics[s.topic], s.version);
+    const last = lastFullResult(progress.topics[s.topic], s);
     if (!last) continue;
     completed++;
     answers.correct += last.correct;

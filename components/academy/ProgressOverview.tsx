@@ -11,7 +11,7 @@ import { overview, percentOf, type Tally } from "@/lib/academy/progress";
 import { directions, loc, topicById } from "@/lib/academy/registry";
 import { useAcademyProgress } from "@/lib/academy/use-progress";
 import { DirectionIcon } from "./parts";
-import { DeviceNote, TopicProgressRow } from "./ProgressParts";
+import { DeviceNote, TopicProgressRow, ReadingNote, SupportNote } from "./ProgressParts";
 
 const CATALOG = { materials: PUBLISHED_MATERIAL_VERSIONS, practice: PRACTICE_CATALOG };
 
@@ -39,7 +39,7 @@ export function ProgressOverview({ toMap }: { toMap: React.ReactNode }) {
   const t = dict.academy.progress;
   const { ready, snapshot } = useAcademyProgress();
   if (!ready || !snapshot) return <p className="text-sm text-mu" aria-busy="true" data-testid="academy-progress-loading">{t.loading}</p>;
-  if (!snapshot.available) return <p className="card p-3 text-sm text-mu" role="status" data-testid="academy-progress-unavailable">{t.unavailableRead}</p>;
+  if (snapshot.support !== "ok") return <SupportNote snapshot={snapshot} card />;
   const { progress, status } = snapshot.reading;
   const o = overview(progress, CATALOG);
   const nothing = o.materials.done === 0 && o.practice.done === 0 && o.inProgress.length === 0
@@ -48,7 +48,8 @@ export function ProgressOverview({ toMap }: { toMap: React.ReactNode }) {
   return (
     <div className="space-y-4" data-testid="academy-progress">
       {status === "future" && <p className="card p-3 text-sm text-mu" role="status">{t.errors.future}</p>}
-      {status === "corrupt" && <p className="card p-3 text-sm text-mu" role="status">{t.unreadable}</p>}
+      <ReadingNote snapshot={snapshot} />
+      {snapshot.backups > 0 && <p className="text-xs text-mu" data-testid="academy-progress-backups">{formatString(t.backedUp, { n: snapshot.backups })}</p>}
       {nothing ? (
         <EmptyState icon={<BarChart3 size={18} />} title={dict.academy.progressEmptyTitle} description={dict.academy.progressEmptyText} action={toMap} />
       ) : (

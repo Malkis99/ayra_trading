@@ -1,114 +1,203 @@
-import { AppStorage, buildKey, GUEST_SPACE_ID, parseKey, validateUserId, type StorageSpace } from "./index";
+import { AppStorage, GUEST_SPACE_ID, validateUserId } from "./index";
+import { FenceError, fenceReadable, fenceWritable, readFenced, subscribeFence, writeFenced } from "./space-fence";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
-import { emptyProgress, readProgress, serializeProgress, type AcademyProgress, type ProgressReading } from "@/lib/academy/progress";
+import { emptyProgress, ProgressConflict, readProgress, serializeProgress, type AcademyProgress, type ProgressReading } from "@/lib/academy/progress";
 
 /**
- * AC-4a: Academy Learning Progress on this device, one record per storage space (guest, or account:<id>) under the space's
- * own key, so signing in, out or into another account never shows another space's progress. The keys start with «ayra_»:
- * the guest profile's export and erase and an account's erase on this device already take them.
+ * AC-4a: Academy Learning Progress on this device, one record per storage space (guest, or account:<id>), kept in the space
+ * fence (lib/storage/space-fence.ts): one IndexedDB transaction reads the record, applies the change and stores it, for all
+ * tabs one after another, and an erase of the space (account erase, guest delete) deletes it and refuses every write begun
+ * before. Contract: docs/academy-ac4a-progress.md.
  *
- * Writes are honest: a change is only reported saved after the browser stored it and it reads back the same. A full or
- * blocked storage, another active space, a deleted account or a record of a newer app version leave everything as it was.
+ * Writes are honest: a change is reported saved only after its transaction committed. A missing browser feature, another
+ * active space, a deleted or erased account, a conflict with another tab, a record of a newer app version or a full record
+ * leave everything as it was and are reported as such.
  */
-export const ACADEMY_PROGRESS_KEY = "ayra_academy_progress_v1";
-/** One slot: a stored record this version could not read, kept aside before anything new is written over it. */
-export const ACADEMY_PROGRESS_BACKUP_KEY = "ayra_academy_progress_unreadable";
-const CHANGED_EVENT = "ayra:academy-progress";
+export const ACADEMY_RECORD = "academy-progress";
+/** Stored texts a write could not keep as they were (unreadable, or partly unreadable), kept aside first. */
+export const ACADEMY_BACKUPS = "academy-progress-backups";
+export const MAX_BACKUPS = 2;
+/** A stored text longer than this is not copied aside: the write is refused instead (nothing is lost silently). */
+export const MAX_BACKUP_BYTES = 256 * 1024;
 
-function spaceOf(spaceId: string): StorageSpace {
-  if (spaceId === GUEST_SPACE_ID) return { isGuest: true };
-  if (!spaceId.startsWith("account:")) throw new Error(`Not a storage space: ${spaceId}`);
-  const userId = spaceId.slice("account:".length);
-  validateUserId(userId);
-  return { isGuest: false, userId };
+export interface ProgressBackup {
+  at: string;
+  raw: string;
 }
+
+function checkSpace(spaceId: string) {
+  if (spaceId === GUEST_SPACE_ID) return;
+  if (!spaceId.startsWith("account:")) throw new Error(`Not a storage space: ${spaceId}`);
+  validateUserId(spaceId.slice("account:".length));
+}
+
+export type ProgressSupport = "ok" | "unsupported" | "unreadable";
 
 export interface ProgressSnapshot {
   space: string;
-  /** False when the browser storage cannot be read at all (blocked, private mode limits, no window). */
+  /** The epoch the space was read in: writes based on this snapshot name it (lib/storage/space-fence.ts). */
+  epoch: number;
+  /** ok: read, and writes are possible; unsupported: this browser cannot keep progress reliably; unreadable: reading failed. */
+  support: ProgressSupport;
+  /** True when the record was read (whether or not writes are possible). */
   available: boolean;
   reading: ProgressReading;
+  /** How many stored texts were kept aside as backups. */
+  backups: number;
 }
 
-const cache = new Map<string, { raw: string | null; snapshot: ProgressSnapshot }>();
+const snapshots = new Map<string, ProgressSnapshot>();
+const loads = new Map<string, Promise<ProgressSnapshot>>();
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
 
-/** The space's progress as stored now. The same object is returned while nothing changed (for useSyncExternalStore). */
-export function readAcademyProgress(spaceId: string): ProgressSnapshot {
-  let raw: string | null;
+function backupsOf(raw: string | null | undefined): ProgressBackup[] {
+  if (!raw) return [];
   try {
-    raw = window.localStorage.getItem(buildKey(spaceOf(spaceId), ACADEMY_PROGRESS_KEY));
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? list.filter((b): b is ProgressBackup => !!b && typeof b.at === "string" && typeof b.raw === "string") : [];
   } catch {
-    const cached = cache.get(spaceId);
-    if (cached && !cached.snapshot.available) return cached.snapshot;
-    const snapshot: ProgressSnapshot = { space: spaceId, available: false, reading: { status: "empty", progress: emptyProgress() } };
-    cache.set(spaceId, { raw: null, snapshot });
-    return snapshot;
+    return [];
   }
-  const cached = cache.get(spaceId);
-  if (cached && cached.snapshot.available && cached.raw === raw) return cached.snapshot;
-  const snapshot: ProgressSnapshot = { space: spaceId, available: true, reading: readProgress(raw) };
-  cache.set(spaceId, { raw, snapshot });
-  return snapshot;
 }
 
-export type ProgressWrite =
-  | { ok: true; progress: AcademyProgress }
-  | { ok: false; reason: "space" | "deleted" | "unavailable" | "future" | "full" };
+function snapshotOf(space: string, epoch: number, raw: string | null, backups: string | null | undefined): ProgressSnapshot {
+  return { space, epoch, support: fenceWritable() ? "ok" : "unsupported", available: true, reading: readProgress(raw), backups: backupsOf(backups).length };
+}
 
-/**
- * Reads the space's record, applies the change and stores it, in one synchronous step: another tab's change made in the
- * meantime is read first and kept. Refused unless the space is still the active one.
- */
-export function updateAcademyProgress(spaceId: string, change: (progress: AcademyProgress) => AcademyProgress): ProgressWrite {
-  if (typeof window === "undefined" || AppStorage.getActiveSpaceId() !== spaceId) return { ok: false, reason: "space" };
-  const space = spaceOf(spaceId);
-  if (!space.isGuest && AppStorage.isAccountDeleted(space.userId)) return { ok: false, reason: "deleted" };
-  const key = buildKey(space, ACADEMY_PROGRESS_KEY);
-  let storage: Storage;
-  let raw: string | null;
-  try {
-    storage = window.localStorage;
-    raw = storage.getItem(key);
-  } catch {
-    return { ok: false, reason: "unavailable" };
-  }
-  const reading = readProgress(raw);
-  if (reading.status === "future") return { ok: false, reason: "future" };
-  if (reading.status === "corrupt" && raw !== null) {
+const emptyReading = (): ProgressReading => ({ status: "empty", progress: emptyProgress() });
+
+/** The last read of the space, or null before the first one finished (for useSyncExternalStore). */
+export const peekAcademyProgress = (spaceId: string): ProgressSnapshot | null => snapshots.get(spaceId) ?? null;
+
+const sameSnapshot = (a: ProgressSnapshot, b: ProgressSnapshot) =>
+  a.epoch === b.epoch && a.support === b.support && a.available === b.available && a.backups === b.backups && a.reading.status === b.reading.status &&
+  JSON.stringify(a.reading.progress) === JSON.stringify(b.reading.progress) &&
+  (a.reading.status === "ok" ? a.reading.dropped : 0) === (b.reading.status === "ok" ? b.reading.dropped : 0);
+
+/** Reads the space's progress as committed now and keeps it as the space's snapshot. Never rejects. */
+export function loadAcademyProgress(spaceId: string): Promise<ProgressSnapshot> {
+  checkSpace(spaceId);
+  const running = loads.get(spaceId);
+  if (running) return running;
+  const load = (async (): Promise<ProgressSnapshot> => {
+    if (!fenceReadable()) return { space: spaceId, epoch: 0, support: "unsupported", available: false, reading: emptyReading(), backups: 0 };
     try {
-      storage.setItem(buildKey(space, ACADEMY_PROGRESS_BACKUP_KEY), raw);
+      const state = await readFenced(spaceId, [ACADEMY_RECORD, ACADEMY_BACKUPS]);
+      return snapshotOf(spaceId, state.epoch, state.records[ACADEMY_RECORD], state.records[ACADEMY_BACKUPS]);
     } catch {
-      return { ok: false, reason: "unavailable" };
+      return { space: spaceId, epoch: -1, support: "unreadable", available: false, reading: emptyReading(), backups: 0 };
     }
+  })();
+  loads.set(spaceId, load);
+  void load.then((snapshot) => {
+    if (loads.get(spaceId) === load) loads.delete(spaceId);
+    const known = snapshots.get(spaceId);
+    if (!known || !sameSnapshot(known, snapshot)) {
+      snapshots.set(spaceId, snapshot);
+      notify();
+    }
+  });
+  return load;
+}
+
+export type ProgressRefusal = "space" | "deleted" | "unsupported" | "unavailable" | "busy" | "erased" | "conflict" | "future" | "full";
+export type ProgressWrite = { ok: true; progress: AcademyProgress } | { ok: false; reason: ProgressRefusal };
+
+class Refused extends Error {
+  constructor(public readonly reason: ProgressRefusal) {
+    super(reason);
   }
-  const next = change(reading.progress);
-  const text = serializeProgress(next);
-  if (text === null) return { ok: false, reason: "full" };
-  try {
-    storage.setItem(key, text);
-    if (storage.getItem(key) !== text) return { ok: false, reason: "unavailable" };
-  } catch {
-    return { ok: false, reason: "unavailable" };
-  }
-  window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: spaceId }));
-  return { ok: true, progress: readProgress(text).progress };
 }
 
 /**
- * Calls back when the active space's progress may have changed: a write in this tab, a write in another tab (the browser's
- * storage event), a switch of space in this or another tab, or an erase of the stored keys.
+ * Applies the change to the space's committed record and stores it, in one transaction of the space fence. `epoch` is the
+ * epoch of the snapshot the change is based on. Refused unless the space is still the active one and was not erased since.
+ * A stored text that cannot be kept as it is (unreadable, or with entries that do not pass the checks) is first kept aside
+ * in the backups, in the same transaction; a record of a newer app version is never written over.
+ */
+export async function updateAcademyProgress(spaceId: string, epoch: number, change: (progress: AcademyProgress) => AcademyProgress): Promise<ProgressWrite> {
+  checkSpace(spaceId);
+  if (typeof window === "undefined" || AppStorage.getActiveSpaceId() !== spaceId) return { ok: false, reason: "space" };
+  if (spaceId !== GUEST_SPACE_ID && AppStorage.isAccountDeleted(spaceId.slice("account:".length))) return { ok: false, reason: "deleted" };
+  if (!fenceWritable()) return { ok: false, reason: "unsupported" };
+  try {
+    const saved = await writeFenced(spaceId, [ACADEMY_RECORD, ACADEMY_BACKUPS], epoch, (state) => {
+      const raw = state.records[ACADEMY_RECORD];
+      const reading = readProgress(raw);
+      if (reading.status === "future") throw new Refused("future");
+      const puts: Record<string, string | null> = {};
+      const damaged = raw !== null && (reading.status === "corrupt" || (reading.status === "ok" && reading.dropped > 0));
+      if (damaged) {
+        if (raw.length > MAX_BACKUP_BYTES) throw new Refused("full");
+        const backups = [...backupsOf(state.records[ACADEMY_BACKUPS]), { at: new Date().toISOString(), raw }].slice(-MAX_BACKUPS);
+        puts[ACADEMY_BACKUPS] = JSON.stringify(backups);
+      }
+      const text = serializeProgress(change(reading.progress));
+      if (text === null) throw new Refused("full");
+      puts[ACADEMY_RECORD] = text;
+      return { puts, value: { text, backups: puts[ACADEMY_BACKUPS] ?? state.records[ACADEMY_BACKUPS] } };
+    });
+    const snapshot = snapshotOf(spaceId, epoch, saved.text, saved.backups);
+    snapshots.set(spaceId, snapshot);
+    notify();
+    return { ok: true, progress: snapshot.reading.progress };
+  } catch (e) {
+    if (e instanceof Refused) return { ok: false, reason: e.reason };
+    if (e instanceof ProgressConflict) return { ok: false, reason: "conflict" };
+    if (e instanceof FenceError) {
+      if (e.reason === "erased") void loadAcademyProgress(spaceId); // show what is stored now
+      return { ok: false, reason: e.reason };
+    }
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+/** A space's progress for its export: null when nothing is stored; a read failure rejects (never a silent gap). */
+export async function exportAcademyProgress(spaceId: string): Promise<unknown> {
+  if (!fenceReadable()) return null;
+  const state = await readFenced(spaceId, [ACADEMY_RECORD, ACADEMY_BACKUPS]);
+  const raw = state.records[ACADEMY_RECORD];
+  const backups = backupsOf(state.records[ACADEMY_BACKUPS]);
+  if (raw === null && !backups.length) return null;
+  let record: unknown = raw;
+  try {
+    record = raw === null ? null : JSON.parse(raw);
+  } catch {
+    // kept as text
+  }
+  return backups.length ? { record, backups } : { record };
+}
+
+/**
+ * Calls back when the active space's progress may have changed: a write or an erase in this or another tab, a switch of
+ * space, or the tab coming back into view. Each of them reads the record again.
  */
 export function subscribeAcademyProgress(changed: () => void): () => void {
-  const local = () => changed();
-  const other = (event: StorageEvent) => {
-    if (event.key === null || parseKey(event.key).keyName === ACADEMY_PROGRESS_KEY) changed();
+  listeners.add(changed);
+  const reload = (spaceId?: string) => {
+    const active = AppStorage.getActiveSpaceId();
+    if (!spaceId || spaceId === active) void loadAcademyProgress(active);
   };
-  window.addEventListener(CHANGED_EVENT, local);
-  window.addEventListener("storage", other);
-  const unsubscribe = spaceTabChannel.subscribe(() => changed());
+  const offFence = subscribeFence(reload);
+  const offSpace = spaceTabChannel.subscribe(() => {
+    changed();
+    reload();
+  });
+  const visible = () => {
+    if (document.visibilityState === "visible") reload();
+  };
+  document.addEventListener("visibilitychange", visible);
   return () => {
-    window.removeEventListener(CHANGED_EVENT, local);
-    window.removeEventListener("storage", other);
-    unsubscribe();
+    listeners.delete(changed);
+    offFence();
+    offSpace();
+    document.removeEventListener("visibilitychange", visible);
   };
+}
+
+/** Tests: forget every snapshot read so far. */
+export function resetAcademyProgressForTests() {
+  snapshots.clear();
+  loads.clear();
 }

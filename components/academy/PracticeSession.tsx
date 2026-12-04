@@ -9,12 +9,13 @@ import type { Language } from "@/lib/i18n/types";
 import { Button, cn } from "@/components/ui";
 import type { Localized } from "@/content/academy/types";
 import {
-  MAX_ANSWER_TEXT, MAX_DECIMALS, MAX_WHOLE_DIGITS, answered, check, formatNumber, givenNumber, precisionStep, summarize, takesMany,
+  MAX_DECIMALS, MAX_WHOLE_DIGITS, answered, check, formatNumber, givenNumber, precisionStep, summarize, takesMany,
   type Answer, type ChoiceTask, type NumericTask, type PracticeSet, type PracticeTask, type Verdict,
 } from "@/lib/academy/practice";
 import {
-  addResult, clearDraft, draftOf, newAttemptId, restoreDraft, saveDraft, type AcademyProgress, type Round,
+  draftOf, dropDraft, finishAttempt, newAttemptId, putDraft, restoreDraft, type DraftRef, type PracticeDraft, type Round,
 } from "@/lib/academy/progress";
+import type { ProgressUpdate } from "@/lib/academy/use-progress";
 import type { ProgressSnapshot, ProgressWrite } from "@/lib/storage/academy-progress";
 import { writeError } from "./ProgressParts";
 
@@ -30,28 +31,49 @@ interface Attempt {
 const fresh = (ids: string[], round: Round): Attempt => ({ id: newAttemptId(), round, ids, index: 0, answers: {}, verdicts: {}, done: false });
 
 export interface SessionStore {
-  /** The space's progress when the session opened (the session is remounted on a space switch). */
+  /** The space's progress when the session opened (the session is remounted on a space switch and on «load the saved state»). */
   snapshot: ProgressSnapshot;
-  update: (change: (progress: AcademyProgress) => AcademyProgress) => ProgressWrite;
+  update: ProgressUpdate;
+  /** Reads the stored progress again and starts this page over from it. */
+  reload: () => void;
 }
+
+type Stop = "conflict" | "erased";
 
 /**
  * One topic's practice (AC-3). AC-4a keeps the attempt on this device: an unfinished one is saved after every change and
  * restored on the next visit, a finished round goes into the topic's history. Nothing is sent or rewarded.
+ *
+ * Saves run one after another, each over the revision of the attempt this tab saved last (putDraft): when another tab moved
+ * the same attempt on, finished, reset or erased it, the save is refused, saving stops here and the page offers to load
+ * the saved state. The result is counted from the stored attempt and shown as saved only after it committed.
  */
 export function PracticeSession({ set, sections, materialHref, store }: { set: PracticeSet; sections: Record<string, Localized>; materialHref: string; store: SessionStore }) {
   const { dict, lang } = useApp();
   const t = dict.academy.practice;
   const tp = dict.academy.progress;
+  const { snapshot, update } = store;
+  const canSave = snapshot.support === "ok";
   const [start] = useState(() => {
-    const entry = store.snapshot.available ? store.snapshot.reading.progress.topics[set.topic] : undefined;
+    const entry = snapshot.available ? snapshot.reading.progress.topics[set.topic] : undefined;
     const restored = restoreDraft(entry?.draft, set);
-    return { restored, stale: !!entry?.draft && !restored };
+    const left = entry?.draft && !restored ? entry.draft : undefined;
+    return { restored, left: left ? { id: left.id, rev: left.rev, older: left.setVersion !== set.version } : null };
   });
   const [attempt, setAttempt] = useState<Attempt>(() => (start.restored ? { ...start.restored, done: false } : fresh(set.tasks.map((x) => x.id), "all")));
-  const [notice, setNotice] = useState<"resumed" | "stale" | null>(start.restored ? "resumed" : start.stale ? "stale" : null);
+  const [notice, setNotice] = useState<"resumed" | "stale" | "invalid" | null>(start.restored ? "resumed" : start.left ? (start.left.older ? "stale" : "invalid") : null);
   const [saveError, setSaveError] = useState("");
+  const [stopped, setStopped] = useState<Stop | null>(null);
   const [resultSaved, setResultSaved] = useState<boolean | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  const [restartError, setRestartError] = useState("");
+  /** The stored state of the attempt this tab knows (null: nothing of it is stored). */
+  const known = useRef<DraftRef>(start.restored ? { id: start.restored.id, rev: start.restored.rev } : null);
+  /** A stored draft a new attempt may take over: one this page said cannot be continued, or one whose finish was not saved. */
+  const replace = useRef<DraftRef>(start.left ? { id: start.left.id, rev: start.left.rev } : null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const latest = useRef<Omit<PracticeDraft, "rev"> | null>(null);
+  const halted = useRef(false);
   const byId = new Map(set.tasks.map((x) => [x.id, x]));
   const tasks = attempt.ids.map((id) => byId.get(id)!);
   const task = tasks[attempt.index];
@@ -69,33 +91,92 @@ export function PracticeSession({ set, sections, materialHref, store }: { set: P
     else headingRef.current?.focus();
   }, [attempt.done, attempt.index, attempt.round, verdict]);
 
-  // the attempt is saved after every change; a finished round goes into the history and takes its draft along
-  const { update } = store;
+  const enqueue = (op: () => Promise<void>) => {
+    queue.current = queue.current.then(op, op);
+  };
+  const refused = (write: ProgressWrite) => {
+    if (write.ok) return false;
+    if (write.reason === "conflict" || write.reason === "erased") {
+      halted.current = true;
+      setStopped(write.reason);
+    }
+    setSaveError(writeError(write, tp.errors));
+    return true;
+  };
+  const baseFor = (id: string): DraftRef => (known.current && known.current.id === id ? known.current : null);
+
+  // the attempt is saved after every change (the latest state only, one save at a time); a finished round is counted once.
+  // Opening the page is not a change: a restored attempt is not written again (another tab may be continuing it).
+  const opened = useRef(attempt);
   useEffect(() => {
+    if (attempt === opened.current) return;
+    if (!canSave || halted.current) return;
     if (attempt.done) {
-      const summary = summarize(attempt.ids.map((id) => byId.get(id)!), attempt.verdicts);
-      const write = update((p) => addResult(p, set.topic, {
-        id: attempt.id, setVersion: set.version, round: attempt.round, finishedAt: new Date().toISOString(),
-        total: summary.total, correct: summary.correct, wrongIds: summary.wrongIds,
-      }));
-      setResultSaved(write.ok);
-      setSaveError(writeError(write, tp.errors));
+      const id = attempt.id;
+      enqueue(async () => {
+        const base = baseFor(id);
+        if (halted.current || !base) {
+          setResultSaved(false);
+          return;
+        }
+        const write = await update(snapshot.epoch, (p) => finishAttempt(p, set, base, new Date().toISOString()));
+        if (refused(write)) {
+          setResultSaved(false);
+          return;
+        }
+        known.current = null;
+        setSaveError("");
+        setResultSaved(true);
+      });
       return;
     }
     const draft = draftOf(attempt, set.version, new Date().toISOString());
     if (!draft) return;
-    const write = update((p) => saveDraft(p, set.topic, draft));
-    setSaveError(writeError(write, tp.errors));
+    const waiting = latest.current !== null;
+    latest.current = draft;
+    if (waiting) return; // a save is already queued: it takes this newest state
+    enqueue(async () => {
+      const next = latest.current;
+      latest.current = null;
+      if (!next || halted.current) return;
+      const base = baseFor(next.id);
+      const write = await update(snapshot.epoch, (p) => putDraft(p, set.topic, next, base, base ? null : replace.current));
+      if (refused(write)) return;
+      known.current = { id: next.id, rev: (base?.rev ?? 0) + 1 };
+      replace.current = null;
+      setSaveError("");
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- written once per change of the attempt itself
   }, [attempt]);
 
+  // «Start over» resets the page only after the stored attempt is really gone
   const restart = () => {
-    const old = attempt.id;
-    const write = update((p) => clearDraft(p, set.topic, old));
-    setSaveError(writeError(write, tp.errors));
-    setNotice(null);
-    setResultSaved(null);
-    setAttempt(fresh(set.tasks.map((x) => x.id), "all"));
+    if (!canSave) {
+      setNotice(null);
+      setAttempt(fresh(set.tasks.map((x) => x.id), "all"));
+      return;
+    }
+    setRestarting(true);
+    enqueue(async () => {
+      const write = halted.current ? null : await update(snapshot.epoch, (p) => dropDraft(p, set.topic, known.current));
+      setRestarting(false);
+      if (!write) return;
+      if (!write.ok) {
+        if (write.reason === "conflict" || write.reason === "erased") {
+          halted.current = true;
+          setStopped(write.reason);
+        }
+        setRestartError(formatString(tp.restartFailed, { reason: writeError(write, tp.errors) }));
+        return;
+      }
+      known.current = null;
+      replace.current = null;
+      setSaveError("");
+      setRestartError("");
+      setNotice(null);
+      setResultSaved(null);
+      setAttempt(fresh(set.tasks.map((x) => x.id), "all"));
+    });
   };
   const setAnswer = (answer: Answer) => setAttempt((a) => ({ ...a, answers: { ...a.answers, [task.id]: answer } }));
   const submit = (e: React.FormEvent) => {
@@ -107,13 +188,29 @@ export function PracticeSession({ set, sections, materialHref, store }: { set: P
   const next = () => setAttempt((a) => (a.index + 1 < a.ids.length ? { ...a, index: a.index + 1 } : { ...a, done: true }));
   const summary = summarize(tasks, attempt.verdicts);
 
-  const again = (next: Attempt) => { setNotice(null); setResultSaved(null); setAttempt(next); };
+  const again = (next: Attempt) => {
+    // a finished attempt whose result was not saved is still stored: the new attempt may take its place
+    if (known.current) replace.current = known.current;
+    known.current = null;
+    setNotice(null);
+    setResultSaved(null);
+    setAttempt(next);
+  };
+  const stopNote = stopped && (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2 text-[13px] text-tx" role="alert" data-testid="academy-save-stopped" data-reason={stopped}>
+      <span className="min-w-0 flex-1">{stopped === "erased" ? tp.errors.erased : tp.conflict}</span>
+      <Button type="button" variant="secondary" size="sm" onClick={store.reload} data-testid="academy-reload">{tp.reload}</Button>
+    </div>
+  );
   if (attempt.done) {
     return (
-      <Results tasks={tasks} attempt={attempt} sections={sections} materialHref={materialHref} headingRef={resultsRef}
-        saved={resultSaved} saveError={saveError}
-        onRetry={() => again(fresh(set.tasks.map((x) => x.id), "all"))}
-        onRetryMistakes={() => again(fresh(summary.wrongIds, "mistakes"))} />
+      <>
+        {stopNote}
+        <Results tasks={tasks} attempt={attempt} sections={sections} materialHref={materialHref} headingRef={resultsRef}
+          saved={canSave ? resultSaved : false} saveError={canSave ? saveError : tp.errors.unsupported}
+          onRetry={() => again(fresh(set.tasks.map((x) => x.id), "all"))}
+          onRetryMistakes={() => again(fresh(summary.wrongIds, "mistakes"))} />
+      </>
     );
   }
 
@@ -121,14 +218,18 @@ export function PracticeSession({ set, sections, materialHref, store }: { set: P
   const last = attempt.index + 1 === attempt.ids.length;
   return (
     <div className="max-w-3xl space-y-3" data-testid="academy-practice-session" data-round={attempt.round}>
+      {!canSave && <p className="rounded-lg border border-line px-3 py-2 text-[13px] text-mu" role="status" data-testid="academy-practice-unsupported">{snapshot.support === "unsupported" ? tp.practiceUnsupported : tp.unavailableRead}</p>}
+      {stopNote}
       {notice === "resumed" && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-vi/30 bg-vi/5 px-3 py-2 text-[13px] text-tx" role="status" data-testid="academy-resumed">
           <span className="min-w-0 flex-1">{tp.resumed}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={restart} className="gap-1.5" data-testid="academy-restart"><RotateCcw size={14} aria-hidden="true" />{tp.restart}</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={restart} disabled={restarting || !!stopped} aria-busy={restarting} className="gap-1.5" data-testid="academy-restart"><RotateCcw size={14} aria-hidden="true" />{tp.restart}</Button>
         </div>
       )}
+      {restartError && <p className="rounded-lg border border-danger/40 bg-danger/5 px-3 py-2 text-[13px] text-tx" role="alert" data-testid="academy-restart-error">{restartError}</p>}
       {notice === "stale" && <p className="rounded-lg border border-line px-3 py-2 text-[13px] text-mu" role="status" data-testid="academy-stale-draft">{formatString(tp.staleDraft, { version: set.version })}</p>}
-      {saveError && <p className="rounded-lg border border-danger/40 bg-danger/5 px-3 py-2 text-[13px] text-tx" role="alert" data-testid="academy-save-error">{formatString(tp.saveFailed, { reason: saveError })}</p>}
+      {notice === "invalid" && <p className="rounded-lg border border-line px-3 py-2 text-[13px] text-mu" role="status" data-testid="academy-invalid-draft">{tp.draftInvalid}</p>}
+      {saveError && !stopped && <p className="rounded-lg border border-danger/40 bg-danger/5 px-3 py-2 text-[13px] text-tx" role="alert" data-testid="academy-save-error">{formatString(tp.saveFailed, { reason: saveError })}</p>}
       <Progress n={attempt.index + 1} total={tasks.length} round={attempt.round} />
       <form onSubmit={submit} className="card space-y-3 p-3 sm:p-4" data-testid="academy-task" data-task-id={task.id} data-kind={task.kind} aria-labelledby={`${task.id}-prompt`}>
         <span className="inline-flex rounded-full border border-vi/40 px-2 py-px text-[11px] font-semibold text-vi">{t.kinds[task.kind]}</span>
@@ -233,7 +334,7 @@ function NumericInput({ task, answer, verdict, onChange }: { task: NumericTask; 
       </label>
       <div className="flex items-center gap-2">
         <input id={id} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} value={text} onChange={(e) => onChange(e.target.value)}
-          readOnly={!!verdict} maxLength={MAX_ANSWER_TEXT} aria-describedby={`${id}-hint`} data-testid="academy-number"
+          readOnly={!!verdict} aria-describedby={`${id}-hint`} data-testid="academy-number"
           className={cn("input w-40 tabular-nums", verdict && (verdict.correct ? "border-success/60" : "border-danger/60"))} />
         {unit && <span className="text-sm text-mu" aria-hidden="true" data-testid="academy-unit">{unit}</span>}
       </div>
@@ -345,6 +446,7 @@ function Results({ tasks, attempt, sections, materialHref, headingRef, saved, sa
         <h2 id="practice-results-title" ref={headingRef} tabIndex={-1} className="font-serif text-xl font-bold text-tx focus-visible:outline-none">{t.resultsTitle}</h2>
         <p className="text-2xl font-bold tabular-nums text-tx" data-testid="academy-score">{formatString(t.score, { correct: summary.correct, total: summary.total })}</p>
         <p className="text-[13px] text-mu">{t.scoreNote}</p>
+        {saved === null && <p className="text-[13px] text-mu" role="status" data-testid="academy-result-saving">{tp.saving}</p>}
         {saved === true && <p className="text-[13px] text-success" data-testid="academy-result-saved">{tp.resultSaved}</p>}
         {saved === false && <p className="text-[13px] text-danger" role="alert" data-testid="academy-result-not-saved">{formatString(tp.resultNotSaved, { reason: saveError })}</p>}
         {summary.wrongIds.length === 0 && <p className="text-[14px] text-tx">{t.allCorrect}</p>}

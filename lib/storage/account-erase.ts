@@ -1,6 +1,7 @@
 import { AppStorage, validateUserId } from "./index";
 import { planDrafts } from "./plan-drafts";
 import { clearFocusSpace, FOCUS_DATABASE } from "./market-focus-db";
+import { eraseFenced } from "./space-fence";
 
 /**
  * Erasing an account's copy from this device. Light on purpose (no Market Focus logic, no Temporal): the deleted-account
@@ -70,6 +71,9 @@ export async function clearSpaceDatabases(spaceId: string, attachmentDb: string)
  * out first). The browser databases go first and the localStorage keys last: the keys are what tells this device a copy is
  * still here (the deleted-account notice offers erasing while they exist), so a failure leaves the erase visibly unfinished
  * and repeatable. Repeating it is harmless and touches no other space.
+ *
+ * It runs inside the space fence (lib/storage/space-fence.ts): it waits for Academy progress writes already running, erases
+ * the space's fenced records at its commit point and refuses every such write begun before it.
  */
 export async function deleteAccountDeviceData(userId: string): Promise<{ removedKeys: number }> {
   validateUserId(userId);
@@ -78,17 +82,21 @@ export async function deleteAccountDeviceData(userId: string): Promise<{ removed
     if (AppStorage.getActiveSpaceId() === spaceId) throw new Error("deleteAccountDeviceData requires signing out of the account first.");
   };
   refuseActive();
-  await clearSpaceDatabases(spaceId, AppStorage.getAttachmentDbName(userId));
-  refuseActive();
-  const prefix = `ayra:${userId}:`;
-  const keys: string[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (k && k.startsWith(prefix)) keys.push(k);
-  }
-  for (const k of keys) localStorage.removeItem(k);
+  const removed = await eraseFenced(spaceId, async () => {
+    refuseActive();
+    await clearSpaceDatabases(spaceId, AppStorage.getAttachmentDbName(userId));
+    refuseActive();
+    const prefix = `ayra:${userId}:`;
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) keys.push(k);
+    }
+    for (const k of keys) localStorage.removeItem(k);
+    return keys.length;
+  });
   rememberErased(userId);
-  return { removedKeys: keys.length };
+  return { removedKeys: removed };
 }
 
 /**
