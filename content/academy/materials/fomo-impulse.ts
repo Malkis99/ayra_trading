@@ -4,7 +4,7 @@ import { sources } from "./sources";
 
 export const material: Material = {
   topic: "topic_psychology",
-  version: "1.1",
+  version: "1.2",
   reviewedAt: "2026-12-03",
   outcomes: [
     l("Узнавать FOMO, страх убытка и импульс по их признакам до сделки", "Recognise FOMO, fear of loss and impulse by their signs before a trade"),
@@ -20,7 +20,7 @@ export const material: Material = {
           "Тревога, что движение пройдёт без вас. Толкает входить поздно, без сигнала по плану и с увеличенным объёмом, «чтобы наверстать».",
           "Anxiety that a move will happen without you. It pushes you to enter late, without a planned signal and with a bigger size «to catch up».") },
         { kind: "claim", claim: "fact", sources: ["barberOdean2008"], text: l(
-          "Барбер и Один (2008) показали, что частные инвесторы чаще покупают бумаги, которые привлекают внимание: в новостях, с необычным объёмом торгов или экстремальным дневным изменением цены.",
+          "Барбер и Один (2008) показали, что частные инвесторы — чистые покупатели бумаг, которые привлекают внимание (покупают их больше, чем продают): в новостях, с необычным объёмом торгов или экстремальным дневным изменением цены.",
           "Barber and Odean (2008) showed that individual investors are net buyers of attention-grabbing stocks: those in the news, with unusual trading volume or an extreme one-day return.") },
         { kind: "p", text: l(
           "Сильное движение и шум вокруг него сами по себе не являются сигналом. Это повод проверить, есть ли ситуация из вашего плана.",

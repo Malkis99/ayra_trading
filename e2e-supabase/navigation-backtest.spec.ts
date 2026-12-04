@@ -91,7 +91,8 @@ test("Academy direct links open their sections, old ?tab=courses opens Knowledge
   const { page } = await marketGuest(browser, 390);
   try {
     await page.addInitScript(() => { localStorage.setItem("ayra_guest_dismissed", "1"); localStorage.setItem("ayra_lang", "en"); });
-    for (const [tab, text] of [["practice", "No practice yet"], ["progress", "Progress is not tracked yet"], ["backtests", "Section under development (T13)."]]) {
+    // Practice holds the AC-3 exercise sets; its intro says nothing is saved
+    for (const [tab, text] of [["practice", "Exercises on the published materials"], ["progress", "Progress is not tracked yet"], ["backtests", "Section under development (T13)."]]) {
       await page.goto(`/academy?tab=${tab}`);
       await expect(page.locator(`#academy-tab-${tab}`)).toHaveAttribute("aria-selected", "true");
       await expect(page.getByRole("tabpanel")).toContainText(text);

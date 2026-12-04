@@ -3,9 +3,10 @@
 import React from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { ArrowLeft, ArrowRight, FlaskConical, Hourglass } from "lucide-react";
+import { ArrowLeft, ArrowRight, FlaskConical, Hourglass, PenLine } from "lucide-react";
 import { useApp } from "@/lib/context";
-import { formatString } from "@/lib/i18n";
+import { formatString, getPlural } from "@/lib/i18n";
+import { practiceCount, practiceHref } from "@/lib/academy/practice-catalog";
 import { buttonClasses } from "@/components/ui";
 import {
   BACKTEST_HREF, dependentsOf, directionHref, directionOf, loc, neighboursOf, prerequisitesOf, relatedOf, topicBySlugs, topicHref,
@@ -97,6 +98,12 @@ export function TopicView({ directionSlug, topicSlug, material }: { directionSlu
         <h1 className="font-serif text-2xl font-bold leading-tight text-tx sm:text-[28px]">{loc(topic.title, lang)}</h1>
         <div className="flex flex-wrap items-center gap-2"><LevelBadge level={topic.level} />{!material && <PlannedBadge />}</div>
         {material && <MaterialMeta material={material} />}
+        {material && practiceCount(topic.id) > 0 && (
+          <Link href={practiceHref(topicHref(topic))} className={buttonClasses("secondary", "sm", "gap-2")} data-testid="academy-practice-link">
+            <PenLine size={14} aria-hidden="true" />{t.practice.topicLink}
+            <span className="text-mu">· {formatString(t.practice.tasksCount, { count: practiceCount(topic.id), tasks: getPlural(lang, practiceCount(topic.id), t.practice.tasksWord) })}</span>
+          </Link>
+        )}
         {topic.summary && <p className="max-w-prose text-sm text-mu">{loc(topic.summary, lang)}</p>}
       </header>
 

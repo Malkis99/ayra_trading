@@ -107,16 +107,17 @@ test("keyboard only: search, open a result, Practice and Progress are honestly e
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/academy\/risk\/drawdown-and-recovery$/);
 
-  for (const [tab, title] of [["practice", "Практики пока нет"], ["progress", "Прогресс пока не ведётся"]] as const) {
-    await page.goto(`/academy?tab=${tab}`);
-    const panel = page.getByRole("tabpanel");
-    await expect(panel).toContainText(title);
-    await expect(panel).not.toContainText(/\d/); // no invented counts, scores or percentages
-    await panel.getByRole("button", { name: "К карте тем" }).focus();
-    await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/tab=knowledge$/);
-    await expect(page.getByTestId("academy-directions").getByRole("link")).toHaveCount(6);
-  }
+  // Practice is a real section since AC-3 (e2e/academy-practice.spec.ts); Progress is still empty and invents nothing
+  await page.goto("/academy?tab=progress");
+  const panel = page.getByRole("tabpanel");
+  await expect(panel).toContainText("Прогресс пока не ведётся");
+  await expect(panel).not.toContainText(/\d/); // no invented counts, scores or percentages
+  await panel.getByRole("button", { name: "К карте тем" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/tab=knowledge$/);
+  await expect(page.getByTestId("academy-directions").getByRole("link")).toHaveCount(6);
+  await page.goto("/academy?tab=practice");
+  await expect(page.getByRole("tabpanel").getByTestId("academy-practice-row")).toHaveCount(12);
 });
 
 test("Home's «Topic of the day» opens its topic; backtest topics lead to the one Backtest address; unknown addresses say so", async ({ page }) => {
