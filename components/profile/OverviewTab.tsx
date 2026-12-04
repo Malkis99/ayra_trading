@@ -2,12 +2,12 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, Award, Check, Pencil, Target, Swords, type LucideIcon } from "lucide-react";
+import { Award, Check, ChevronDown, Coins, Pencil } from "lucide-react";
 import { useAuth } from "@/lib/auth/auth-context";
 import { xpForNextLevel } from "@/lib/game";
 import { TITLES_CATALOG, titleDisplayName } from "@/lib/titles";
 import { SocialStats } from "./SocialStats";
-import { formatNumber } from "@/lib/i18n";
+import { formatNumber, formatString } from "@/lib/i18n";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { todaysQuests } from "@/lib/quests-view";
@@ -15,186 +15,67 @@ import { questShortTitle } from "@/components/quests/quest-text";
 import { questReward } from "@/lib/quests";
 import { recentAchievementViews } from "@/lib/journal/identity-evidence";
 import { JournalActivity } from "./JournalActivity";
-import { formatString } from "@/lib/i18n";
-import { cn } from "@/components/ui/cn";
+import { OverviewPlan } from "./OverviewPlan";
 
-function Block({
-  icon: Icon,
-  title,
-  aside,
-  link,
-  children,
-  testId,
-}: {
-  icon: LucideIcon;
-  title: string;
-  aside?: React.ReactNode;
-  link?: { href?: string; onClick?: () => void; label: string };
-  children: React.ReactNode;
-  testId?: string;
-}) {
-  const linkCls =
-    "inline-flex items-center gap-1 text-xs font-semibold text-vi hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi rounded";
-  return (
-    <section data-testid={testId} className="flex flex-col gap-3 rounded-2xl border border-line bg-s1/70 p-4">
-      <header className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-tx">
-          <Icon size={16} className="text-vi" aria-hidden="true" />
-          {title}
-        </h2>
-        {aside}
-      </header>
-      <div className="flex-1">{children}</div>
-      {link &&
-        (link.href ? (
-          <Link href={link.href} className={linkCls}>
-            {link.label}
-            <ArrowRight size={13} aria-hidden="true" />
-          </Link>
-        ) : (
-          <button type="button" onClick={link.onClick} className={cn(linkCls, "self-start")}>
-            {link.label}
-            <ArrowRight size={13} aria-hidden="true" />
-          </button>
-        ))}
-    </section>
-  );
-}
+const action = "inline-flex min-h-8 items-center rounded text-xs font-semibold text-vi hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
 
-/** Four compact blocks: trader stats from the Journal, active goals, recent achievements, today's quests. */
-/** Top of the right panel: nickname (serif) with the edit pencil, rank, level with XP to the next level, plan chip. */
+/** Saved GameContext values only: no ledger reconstruction or reward producer. */
 function OverviewHeader({ onEditProfile }: { onEditProfile: () => void }) {
-  const { dict, lang } = useApp();
-  const { gameState } = useGame();
-  const { authState } = useAuth();
-  const h = dict.profile.hero;
-  const signedIn = authState === "authenticated";
-  const next = xpForNextLevel(gameState.level);
-  const pct = Math.min(100, Math.round((gameState.xp / next) * 100));
-  const title = TITLES_CATALOG.find((t) => t.id === gameState.selectedTitle) || TITLES_CATALOG[0];
-  return (
-    <header className="space-y-3 rounded-2xl border border-line bg-s1/70 p-4 sm:p-5" data-testid="overview-header">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="min-w-0 break-all font-serif text-3xl font-bold leading-tight text-tx sm:text-4xl" data-testid="profile-nickname">
-              {gameState.name}
-            </h1>
-            <button
-              type="button"
-              onClick={onEditProfile}
-              aria-label={dict.profile.edit.pencil}
-              title={dict.profile.edit.pencil}
-              className="grid h-9 w-9 place-items-center rounded-lg text-mu transition hover:bg-s2 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"
-            >
-              <Pencil size={16} aria-hidden="true" />
-            </button>
-            {!signedIn && <span className="rounded-md bg-vi/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-vi">{h.guest}</span>}
-          </div>
-          <p className="mt-1 text-sm font-semibold text-vi">
-            <span className="sr-only">{h.rank}: </span>
-            {titleDisplayName(dict, title.id)}
-          </p>
-          {gameState.bio && <p className="mt-2 max-w-prose whitespace-pre-line text-sm text-mu" data-testid="profile-bio">{gameState.bio}</p>}
+  const { dict, lang } = useApp(), { gameState } = useGame(), { authState } = useAuth();
+  const h = dict.profile.hero, next = xpForNextLevel(gameState.level);
+  const title = TITLES_CATALOG.find(t => t.id === gameState.selectedTitle) || TITLES_CATALOG[0];
+  return <header className="space-y-2 rounded-xl border border-line bg-s1/70 p-3" data-testid="overview-header">
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2">
+          <h1 className="min-w-0 break-all font-serif text-2xl font-bold leading-tight" data-testid="profile-nickname">{gameState.name}</h1>
+          <button type="button" onClick={onEditProfile} aria-label={dict.profile.edit.pencil} title={dict.profile.edit.pencil} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-mu hover:bg-s2 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"><Pencil size={15} aria-hidden="true" /></button>
         </div>
-        {signedIn && (
-          <Link href="/plans" className="inline-flex min-h-[32px] items-center rounded-lg border border-vi/50 bg-vi/10 px-2.5 text-xs font-semibold text-tx transition hover:bg-vi/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
-            ★ {gameState.plan}
-          </Link>
-        )}
+        <p className="text-xs font-semibold text-vi"><span className="sr-only">{h.rank}: </span>{titleDisplayName(dict, title.id)}</p>
       </div>
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <span className="font-serif text-lg font-semibold text-tx">{formatString(h.level, { level: gameState.level })}</span>
-          <span className="text-xs tabular-nums text-mu">{formatString(h.xp, { xp: formatNumber(lang, gameState.xp), next: formatNumber(lang, next), nextLevel: gameState.level + 1 })}</span>
-        </div>
-        <div className="h-2.5 w-full overflow-hidden rounded-full bg-s2" role="progressbar" aria-valuemin={0} aria-valuemax={next} aria-valuenow={gameState.xp} aria-label={formatString(h.level, { level: gameState.level })}>
-          <div className="h-full rounded-full bg-gradient-to-r from-pri to-vi transition-[width] duration-500" style={{ width: `${pct}%` }} />
-        </div>
+      {authState === "authenticated" ? <Link href="/plans" className={`${action} shrink-0 border border-line px-2`}>{gameState.plan}</Link>
+        : <span className="mt-2 shrink-0 rounded-md bg-vi/15 px-1.5 py-1 text-[10px] font-bold text-vi">{h.guest}</span>}
+    </div>
+    {gameState.bio && <p className="whitespace-pre-line break-words text-xs text-mu" data-testid="profile-bio">{gameState.bio}</p>}
+    <div className="flex items-center gap-3">
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs"><span className="font-serif font-semibold">{formatString(h.level, { level: gameState.level })}</span><span className="tabular-nums text-mu">{formatString(h.xp, { xp: formatNumber(lang, gameState.xp), next: formatNumber(lang, next), nextLevel: gameState.level + 1 })}</span></div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-s2" role="progressbar" aria-valuemin={0} aria-valuemax={next} aria-valuenow={gameState.xp} aria-label={formatString(h.level, { level: gameState.level })}><div className="h-full rounded-full bg-gradient-to-r from-pri to-vi" style={{ width: `${Math.min(100, Math.round(gameState.xp / next * 100))}%` }} /></div>
       </div>
-      <SocialStats />
-    </header>
-  );
+      <Link href="/profile?tab=coins" scroll={false} aria-label={dict.profile.coinsTab.balance} className={`${action} min-h-11 shrink-0 gap-1.5 rounded-lg bg-s2/60 px-2.5`}><Coins size={15} aria-hidden="true" /><span data-testid="overview-coins" className="tabular-nums">{formatNumber(lang, gameState.coins)}</span></Link>
+    </div>
+    <SocialStats compact />
+  </header>;
 }
 
 export function OverviewTab({ onOpenAchievements, onEditProfile }: { onOpenAchievements: () => void; onEditProfile: () => void }) {
-  const { dict, lang } = useApp();
-  const { gameState, gameDay, economy } = useGame();
-  const o = dict.profile.overviewV2;
-  const recent = recentAchievementViews(gameState, economy.mode === "cloud_active" ? economy.achievements : null, 3);
-  const quests = todaysQuests(gameState, gameDay).core;
-  const doneCount = quests.filter((q) => gameState.completedQuestsToday[q.id]).length;
-  const ach = dict.profile.achievements as Record<string, string>;
-
-  return (
-    <div className="space-y-4">
-      <OverviewHeader onEditProfile={onEditProfile} />
-    <JournalActivity testId="overview-trader" />
-    <div className="grid grid-cols-1 gap-4 min-[1700px]:grid-cols-2">
-      <Block icon={Target} title={o.goalsTitle} link={{ href: "/quests", label: o.manageGoals }} testId="overview-goals">
-        {gameState.customGoals.length === 0 ? (
-          <p className="text-sm text-mu">{o.noGoals}</p>
-        ) : (
-          <ul className="space-y-1.5">
-            {gameState.customGoals.slice(0, 4).map((g) => (
-              <li key={g.id} className="flex items-center gap-2 rounded-lg bg-s2/40 px-3 py-2 text-sm text-tx">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-vi" aria-hidden="true" />
-                <span className="min-w-0 truncate">{g.title}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Block>
-
-      <Block icon={Award} title={o.achievementsTitle} link={{ onClick: onOpenAchievements, label: o.allAchievements }} testId="overview-achievements">
-        {recent.length === 0 ? (
-          <p className="text-sm text-mu">{o.noAchievements}</p>
-        ) : (
-          <ul className="space-y-1.5">
-            {recent.map(({id,status,source}) => (
-              <li key={id} className="flex items-center gap-2.5 rounded-lg border border-go/30 bg-go/5 px-3 py-2">
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-go/20 text-go" aria-hidden="true">
-                  <Award size={14} />
-                </span>
-                <span className="min-w-0 truncate text-sm font-semibold text-tx">{ach[id]}<span className="block text-xs text-mu">{source === "server" ? dict.profile.achievementsV2.serverSource : dict.journal.planIdentity.localSource}{status === "pending_review" ? ` · ${dict.profile.achievementsV2.pendingReview}` : status === "legacy_accepted" ? ` · ${dict.profile.achievementsV2.legacyAccepted}` : ""}</span></span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Block>
-
-      <Block
-        icon={Swords}
-        title={o.questsTitle}
-        aside={<span className="text-xs tabular-nums text-mu">{formatString(o.questsDone, { done: doneCount, total: quests.length })}</span>}
-        link={{ href: "/quests", label: o.allQuests }}
-        testId="overview-quests"
-      >
-        <ul className="space-y-1.5">
-          {quests.map((q) => {
-            const done = !!gameState.completedQuestsToday[q.id];
-            return (
-              <li key={q.id} className="flex items-center gap-2.5 rounded-lg bg-s2/40 px-3 py-2 text-sm">
-                <span
-                  className={cn("grid h-5 w-5 shrink-0 place-items-center rounded-md border", done ? "border-vi bg-vi text-ink" : "border-edge")}
-                  aria-hidden="true"
-                >
-                  {done && <Check size={12} strokeWidth={3} />}
-                </span>
-                <span className={cn("min-w-0 flex-1 truncate", done ? "text-mu line-through" : "text-tx")}>
-                  {questShortTitle(dict, lang, q)}
-                </span>
-                <span className="shrink-0 text-xs tabular-nums text-mu">
-                  {questReward(q).coins > 0
-                    ? formatString(dict.questsPage.todayTab.rewardXpCoins, { xp: questReward(q).xp, coins: questReward(q).coins })
-                    : formatString(dict.questsPage.todayTab.rewardXp, { xp: questReward(q).xp })}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </Block>
-    </div>
-    </div>
-  );
+  const { dict, lang } = useApp(), { gameState, gameDay, economy, isLoaded } = useGame(), { isSpaceReady } = useAuth();
+  const t = dict.profile.overviewV3, o = dict.profile.overviewV2;
+  const server = economy.mode === "cloud_active" ? economy.achievements : null;
+  const recent = recentAchievementViews(gameState, server, 2);
+  const quests = todaysQuests(gameState, gameDay).core, done = quests.filter(q => gameState.completedQuestsToday[q.id]).length;
+  const achievements = dict.profile.achievements as Record<string,string>;
+  if (!isLoaded || !isSpaceReady) return <p role="status" className="p-3 text-sm text-mu">{t.loading}</p>;
+  return <div className="space-y-3" data-testid="overview-v3">
+    <OverviewHeader onEditProfile={onEditProfile} />
+    <OverviewPlan />
+    <JournalActivity testId="overview-trader" compact />
+    <section className="space-y-2 rounded-xl border border-line bg-s1/70 p-3" aria-label={t.progress}>
+      <h2 className="text-sm font-semibold">{t.progress}</h2>
+      <div data-testid="overview-achievements">
+        <header className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-xs font-semibold">{o.achievementsTitle}</h3><button type="button" className={action} onClick={onOpenAchievements}>{o.allAchievements} →</button></header>
+        {server === undefined ? <p className="text-xs text-mu" role="status">{t.loading}</p> : server && !server.transferred ? <p className="text-xs text-mu">{t.achievementsPending}</p> : recent.length ? <ul className="space-y-1">{recent.map(({id,status}) => <li key={id} className="flex items-center gap-2 rounded-lg bg-s2/40 px-2 py-1.5">
+          <Award size={15} className={status === "pending_review" ? "shrink-0 text-mu" : "shrink-0 text-go"} aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words text-xs">{achievements[id]}</span>
+          {status !== "verified" && <span className="max-w-[45%] text-[10px] text-mu">{status === "pending_review" ? dict.profile.achievementsV2.pendingReview : dict.profile.achievementsV2.legacyAccepted}</span>}
+        </li>)}</ul> : <p className="text-xs text-mu">{t.noAchievements}</p>}
+      </div>
+      <details className="group border-t border-line pt-1" data-testid="overview-quests"><summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-2 rounded text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"><span className="font-semibold">{o.questsTitle}</span><span className="flex items-center gap-1 text-mu">{formatString(o.questsDone, { done, total: quests.length })}<ChevronDown size={13} aria-hidden="true" className="group-open:rotate-180" /></span></summary>
+        <ul className="space-y-1">{quests.map(q => <li key={q.id} className="flex min-h-9 items-center gap-2 text-xs"><span className="grid h-4 w-4 shrink-0 place-items-center rounded border border-edge" aria-hidden="true">{gameState.completedQuestsToday[q.id] && <Check size={12} />}</span><span className="min-w-0 flex-1 break-words">{questShortTitle(dict, lang, q)}</span><span className="shrink-0 text-[10px] text-mu">{questReward(q).coins > 0 ? formatString(dict.questsPage.todayTab.rewardXpCoins, questReward(q)) : formatString(dict.questsPage.todayTab.rewardXp, questReward(q))}</span></li>)}</ul><Link href="/quests" className={action}>{o.allQuests} →</Link>
+      </details>
+      <details className="group border-t border-line pt-1" data-testid="overview-goals"><summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">{formatString(t.goals, { n: gameState.customGoals.length })}<ChevronDown size={13} aria-hidden="true" className="text-mu group-open:rotate-180" /></summary>
+        {gameState.customGoals.length ? <ul className="space-y-1 text-xs">{gameState.customGoals.slice(0,4).map(g => <li key={g.id} className="break-words rounded-lg bg-s2/40 px-2 py-1.5">{g.title}</li>)}</ul> : <p className="text-xs text-mu">{t.noGoals}</p>}<Link className={action} href="/quests">{o.manageGoals} →</Link>
+      </details>
+    </section>
+  </div>;
 }

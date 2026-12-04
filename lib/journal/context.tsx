@@ -233,8 +233,9 @@ export function JournalProvider({
     setNoTrades(repository.getNoTrades());
     const readPlans = repository.getTradingPlans();
     setPlans(readPlans);
-    setEvidenceSnapshot({ owner, generation, trades: readTrades, plans: readPlans });
-    setWeekPlans(repository.getWeekPlans());
+    const readWeeks = repository.getWeekPlans();
+    setEvidenceSnapshot({ owner, generation, trades: readTrades, plans: readPlans, weekPlans: readWeeks });
+    setWeekPlans(readWeeks);
     setNotes(repository.getNotes());
     const shots = shotRows;
     setAttachments(shots.filter((a) => !a.deletedAt));

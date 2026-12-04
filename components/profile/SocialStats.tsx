@@ -17,7 +17,7 @@ type ListKind = "followers" | "following";
  * Followers / following / profile likes of the shown profile (only real numbers: 0 until Community brings events).
  * Followers and following open their list (an empty state until Community). Hidden profiles: only the owner sees it.
  */
-export function SocialStats({ viewerId }: { viewerId?: string | null }) {
+export function SocialStats({ viewerId, compact = false }: { viewerId?: string | null; compact?: boolean }) {
   const { dict, lang } = useApp();
   const { gameState } = useGame();
   const { user } = useAuth();
@@ -50,7 +50,7 @@ export function SocialStats({ viewerId }: { viewerId?: string | null }) {
         </span>
       </>
     );
-    const cls = "flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-xl border border-line/70 bg-s2/40 px-3 py-2 text-left";
+    const cls = compact ? "flex min-h-11 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-1 rounded-lg px-1 py-1 text-left" : "flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-xl border border-line/70 bg-s2/40 px-3 py-2 text-left";
     if (kind === "likes") return <div className={cls}>{body}</div>;
     return (
       <button

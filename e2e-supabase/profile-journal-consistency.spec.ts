@@ -19,6 +19,7 @@ test.beforeAll(async ({ browser, request }) => {
     await p.evaluate(id => localStorage.setItem(`ayra:${id}:ayra_sync_state`, JSON.stringify({ initialSyncAt: new Date().toISOString() })), id);
     for (const [table, data] of [["journal_accounts", auditProp], ...auditTrades().map(row => ["journal_trades", row])] as const)
       expect((await request.post(`${fake}/__test/cloud-put?email=${encodeURIComponent(email)}&table=${table}`, { data })).ok()).toBe(true);
+    expect((await request.post(`${fake}/__test/cloud-put?email=${encodeURIComponent(email)}&table=journal_week_plans`, { data: { id: "2026-11-30", weekStartDate: "2026-11-30", goals: ["Owner A only"], focus: "Risk", createdAt: "2026-11-30T00:00:00Z", updatedAt: "2026-11-30T00:00:00Z" } })).ok()).toBe(true);
     original = (await (await request.get(`${fake}/__test/cloud-rows?email=${encodeURIComponent(email)}`)).json() as { table: string; data: { id: string } }[])
       .filter(row => row.table === "journal_trades").map(row => row.data).sort((a, b) => a.id.localeCompare(b.id));
     await p.goto("/profile");
@@ -45,6 +46,8 @@ async function check(page: Page) {
       await expect(panel.getByTestId("profile-metric-r")).toContainText("3 из 5");
       await expect(panel.getByTestId("profile-metric-process").locator("dd")).toHaveText("53/100");
       await expect(panel.getByTestId("profile-metric-winrate").locator("dd")).toHaveText("40%");
+      await expect(page.getByTestId("overview-week-plan")).toHaveText(ru.profile.overviewV3.saved);
+      await expect(page.getByTestId("overview-week")).toContainText("Целей записано: 1");
 }
 
 test("J3-C: two devices and offline/reconnect keep the saved Profile copy read-only", async ({ browser, request }) => {
@@ -75,6 +78,7 @@ test("J3-C: A → Guest → B → A hides other owners' Profile statistics", asy
     await p.goto("/profile"); await expect(p.getByTestId("overview-trader")).toHaveAttribute("data-state", "cloud_confirmed");
     await p.clock.setFixedTime(new Date(AUDIT_NOW)); await p.reload(); await check(p);
     await p.getByRole("tab", { name: "Статистика", exact: true }).click();
+    await expect(p.getByRole("tabpanel")).toHaveAttribute("id", "profile-panel-stats");
     await p.getByTestId("profile-content-scroll").evaluate(el => { el.scrollTop = 600; });
     await expect.poll(() => p.evaluate(() => Object.keys(sessionStorage).filter(key => key.endsWith(":desktop:stats")).map(key => sessionStorage.getItem(key)))).toContain("600");
     await p.goto("/settings/account"); await p.getByRole("button", { name: "Выйти", exact: true }).click();
@@ -84,6 +88,7 @@ test("J3-C: A → Guest → B → A hides other owners' Profile statistics", asy
     await expect(p.getByTestId("overview-trader")).toHaveAttribute("data-state", "local");
     await expect(p.getByTestId("profile-metric-closed").locator("dd")).toHaveText("0");
     await expect(p.getByTestId("profile-metric-r").locator("dd")).toHaveText("—");
+    await expect(p.getByTestId("overview-week-plan")).toHaveText(ru.profile.overviewV3.noPlan);
     await p.getByRole("tab", { name: "Статистика", exact: true }).click();
     await expect.poll(() => p.getByTestId("profile-content-scroll").evaluate(el => el.scrollTop)).toBe(0);
     // Restore the normal signed-out routing policy after deliberately visiting Guest.
@@ -91,6 +96,7 @@ test("J3-C: A → Guest → B → A hides other owners' Profile statistics", asy
     await signIn(p, second); await p.waitForURL(u => !u.pathname.startsWith("/login")); await p.goto("/profile");
     await expect(p.getByTestId("overview-trader")).toHaveAttribute("data-state", "local");
     await expect(p.getByTestId("profile-metric-closed").locator("dd")).toHaveText("0");
+    await expect(p.getByTestId("overview-week-plan")).toHaveText(ru.profile.overviewV3.noPlan);
     await p.getByRole("tab", { name: "Статистика", exact: true }).click();
     await expect.poll(() => p.getByTestId("profile-content-scroll").evaluate(el => el.scrollTop)).toBe(0);
     await p.goto("/settings/account"); await p.getByRole("button", { name: "Выйти", exact: true }).click(); await p.waitForURL(u => u.pathname === "/login");
