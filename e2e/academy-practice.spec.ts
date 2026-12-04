@@ -181,6 +181,55 @@ test("numeric input: the field names its unit for screen readers, a foreign unit
   await expect(page.getByTestId("academy-too-precise")).toHaveText("Ответ нужен с точностью до 0,01: округлите его.");
 });
 
+// Codex re-audit of fb67775: «80.» with 101 decimals threw a RangeError on the results screen, 309 nines were read as Infinity
+for (const [lang, width] of [["ru", 1440], ["en", 360]] as const) {
+  test(`${lang.toUpperCase()} ${width}: extreme numbers are refused without breaking the page — check, finish the set, open the review, retry the mistakes`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.setViewportSize({ width, height: width === 360 ? 780 : 900 });
+    await visitor(page, lang);
+    const set = PRACTICE_SETS.find((s) => s.topic === "topic_order_types")!;
+    const [first, dollars, pips, ...rest] = set.tasks;
+    expect([dollars.id, pips.id]).toEqual(["pr-order-types-02", "pr-order-types-03"]);
+    const longDecimals = `80.${"1".repeat(101)}`;
+    const nines = "9".repeat(309);
+    const tooLong = lang === "ru"
+      ? "Число слишком длинное: в ответе не больше 15 цифр до запятой и 20 после."
+      : "That number is too long: an answer has at most 15 digits before the point and 20 after it.";
+    await page.goto(practiceUrl(set));
+    await answerRight(page, first, lang);
+    for (const input of [longDecimals, nines]) {
+      await page.getByTestId("academy-next").click();
+      await page.getByTestId("academy-number").fill(input);
+      await page.getByTestId("academy-check").click();
+      await expect(page.getByTestId("academy-feedback")).toHaveAttribute("data-correct", "false");
+      await expect(page.getByTestId("academy-out-of-range")).toHaveText(tooLong);
+      await expect(page.getByTestId("academy-number")).toHaveValue(input);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    }
+    for (const task of rest) { await page.getByTestId("academy-next").click(); await answerRight(page, task, lang); }
+    await page.getByTestId("academy-next").click();
+    // the results screen renders, counts both as wrong and shows each answer exactly as typed
+    await expect(page.getByTestId("academy-practice-results")).toBeVisible();
+    await expect(page.getByTestId("academy-score")).toContainText(`${set.tasks.length - 2}`);
+    const review = page.getByTestId("academy-review-item");
+    for (const [i, input] of [[1, longDecimals], [2, nines]] as const) {
+      await expect(review.nth(i)).toHaveAttribute("data-correct", "false");
+      await review.nth(i).locator("summary").click();
+      await expect(review.nth(i).getByTestId("academy-given-answer")).toHaveText(input);
+    }
+    await expect(review.nth(1)).toContainText(lang === "ru" ? "Правильный ответ: 80 $" : "Right answer: 80 $");
+    await expect(review.nth(2)).toContainText(lang === "ru" ? "Правильный ответ: 20 пунктов" : "Right answer: 20 pips");
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    if (shots && lang === "en") await page.screenshot({ path: `${shots}/practice-extreme-input-en-360.png`, fullPage: true });
+    // the round of mistakes starts with the two refused exercises
+    await page.getByTestId("academy-retry-mistakes").click();
+    await expect(page.getByTestId("academy-task")).toHaveAttribute("data-task-id", dollars.id);
+    await expect(page.getByTestId("academy-number")).toHaveValue("");
+    expect(errors).toEqual([]);
+  });
+}
+
 test("the topic page leads to its practice; a topic without a material has no practice page", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await visitor(page, "ru");

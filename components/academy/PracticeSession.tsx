@@ -9,7 +9,7 @@ import type { Language } from "@/lib/i18n/types";
 import { Button, cn } from "@/components/ui";
 import type { Localized } from "@/content/academy/types";
 import {
-  answered, check, formatNumber, precisionStep, readAnswer, summarize, takesMany,
+  MAX_DECIMALS, MAX_WHOLE_DIGITS, answered, check, formatNumber, givenNumber, precisionStep, summarize, takesMany,
   type Answer, type ChoiceTask, type NumericTask, type PracticeSet, type PracticeTask, type Verdict,
 } from "@/lib/academy/practice";
 
@@ -199,6 +199,7 @@ function Feedback({ task, answer, verdict, sections, materialHref }: { task: Pra
       {task.kind === "numeric" ? (
         <>
           {verdict.unreadable && <p className="text-[14px] text-tx">{t.unreadable}</p>}
+          {verdict.outOfRange && <p className="text-[14px] text-tx" data-testid="academy-out-of-range">{formatString(t.outOfRange, { whole: MAX_WHOLE_DIGITS, decimals: MAX_DECIMALS })}</p>}
           {verdict.wrongUnit && <p className="text-[14px] text-tx" data-testid="academy-wrong-unit">{task.unit === "none" ? t.wrongUnitNone : formatString(t.wrongUnit, { unit: t.units[task.unit] })}</p>}
           {verdict.tooPrecise && <p className="text-[14px] text-tx" data-testid="academy-too-precise">{formatString(t.tooPrecise, { step: precisionStep(task.decimals, lang) })}</p>}
           {verdict.trap && (
@@ -267,9 +268,7 @@ function Results({ tasks, attempt, sections, materialHref, headingRef, onRetry, 
     const a = attempt.answers[task.id];
     if (!a) return t.noAnswer;
     if (task.kind === "numeric") {
-      if (a.kind !== "numeric") return t.noAnswer;
-      const reading = readAnswer(a.text, task.unit);
-      return reading.ok ? withUnit(formatNumber(reading.value, reading.decimals, lang), t.units[task.unit]) : a.text.trim();
+      return a.kind === "numeric" ? givenNumber(task, a.text, lang, t.units[task.unit]) : t.noAnswer;
     }
     return a.kind === "choice" ? choiceTexts(task, a.ids, lang).join("; ") : t.noAnswer;
   };
@@ -311,7 +310,7 @@ function Results({ tasks, attempt, sections, materialHref, headingRef, onRetry, 
                     <span className="shrink-0 text-xs font-semibold text-vi">{t.openReview}</span>
                   </summary>
                   <div className="space-y-2 border-t border-line/70 px-3 py-2.5 text-[14px] leading-relaxed">
-                    <p><span className="text-mu">{t.yourAnswer}: </span><span className={ok ? "text-tx" : "text-danger"}>{given(task)}</span></p>
+                    <p><span className="text-mu">{t.yourAnswer}: </span><span className={cn("[overflow-wrap:anywhere]", ok ? "text-tx" : "text-danger")} data-testid="academy-given-answer">{given(task)}</span></p>
                     {!ok && <p><span className="text-mu">{t.rightAnswer}: </span><span className="text-tx">{right(task)}</span></p>}
                     <p className="text-tx/90">{task.explanation[lang]}</p>
                     <MaterialLink task={task} sections={sections} materialHref={materialHref} />

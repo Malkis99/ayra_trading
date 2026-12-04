@@ -20,9 +20,17 @@ export const UNIT_SUFFIXES: Record<AnswerUnit, readonly string[]> = {
 };
 const KNOWN_SUFFIXES = new Set(Object.values(UNIT_SUFFIXES).flat());
 
+/**
+ * The longest number an answer may hold. Every answer in the practice fits well inside these limits;
+ * past them a number is no longer exact as a JavaScript number (more than 15 whole digits)
+ * or cannot be shown back by Intl.NumberFormat in every engine (more than 20 decimals).
+ */
+export const MAX_WHOLE_DIGITS = 15;
+export const MAX_DECIMALS = 20;
+
 export type Reading =
-  | { ok: true; value: number; /** decimals actually written, trailing zeros not counted */ decimals: number }
-  | { ok: false; reason: "unreadable" | "unit" };
+  | { ok: true; value: number; /** decimals actually written, trailing zeros not counted; never above MAX_DECIMALS */ decimals: number }
+  | { ok: false; reason: "unreadable" | "unit" | "range" };
 
 /**
  * The input contract of a numeric answer:
@@ -31,6 +39,8 @@ export type Reading =
  * - an optional decimal part after one point or one comma;
  * - an optional unit word of this task's unit, with or without a space.
  * Nothing else: «1R.17», «3 0», «1,2,3» and text are unreadable; a unit of another kind («80%» for dollars) is the wrong unit.
+ * A number with more than MAX_WHOLE_DIGITS whole digits or MAX_DECIMALS decimals (leading and trailing zeros not counted),
+ * or one that is not a finite number, is out of range and is never read as a value.
  */
 const NUMBER = /^([+\-−])?\s*(\$)?\s*(\d{1,3}(?:[   ]\d{3})+|\d+)(?:[.,](\d+))?(?:\s*(.+))?$/;
 export function readAnswer(input: string, unit: AnswerUnit): Reading {
@@ -43,9 +53,12 @@ export function readAnswer(input: string, unit: AnswerUnit): Reading {
     if (!UNIT_SUFFIXES[unit].includes(suffix) || dollar) return { ok: false, reason: dollar && suffix === "$" ? "unreadable" : "unit" };
   }
   if (dollar && unit !== "usd") return { ok: false, reason: "unit" };
-  const digits = whole.replace(/\D/g, "") + (fraction ? `.${fraction}` : "");
-  const value = Number(digits) * (sign === "-" || sign === "−" ? -1 : 1);
-  return { ok: true, value, decimals: fraction.replace(/0+$/, "").length };
+  const wholeDigits = whole.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  const decimals = fraction.replace(/0+$/, "").length;
+  if (wholeDigits.length > MAX_WHOLE_DIGITS || decimals > MAX_DECIMALS) return { ok: false, reason: "range" };
+  const value = Number(wholeDigits + (fraction ? `.${fraction}` : "")) * (sign === "-" || sign === "−" ? -1 : 1);
+  if (!Number.isFinite(value)) return { ok: false, reason: "range" };
+  return { ok: true, value: value === 0 ? 0 : value, decimals };
 }
 
 export type Answer = { kind: "choice"; ids: string[] } | { kind: "numeric"; text: string };
@@ -56,6 +69,8 @@ export interface Verdict {
   trap?: Localized;
   /** For a number that could not be read. */
   unreadable?: boolean;
+  /** For a number too long to be an answer (see MAX_WHOLE_DIGITS and MAX_DECIMALS). */
+  outOfRange?: boolean;
   /** For a number given in another unit than the task's. */
   wrongUnit?: boolean;
   /** For a number written more precisely than asked; it would be right rounded to the asked precision. */
@@ -68,7 +83,10 @@ const roundTo = (x: number, decimals: number) => Math.round(x * 10 ** decimals) 
 /** Right only when the number equals the answer at the asked precision, written with no more decimals than asked. */
 export function checkNumeric(task: NumericTask, text: string): Verdict {
   const reading = readAnswer(text, task.unit);
-  if (!reading.ok) return reading.reason === "unit" ? { correct: false, wrongUnit: true } : { correct: false, unreadable: true };
+  if (!reading.ok) {
+    if (reading.reason === "unit") return { correct: false, wrongUnit: true };
+    return reading.reason === "range" ? { correct: false, outOfRange: true } : { correct: false, unreadable: true };
+  }
   const { value, decimals } = reading;
   if (decimals <= task.decimals && Math.abs(value - task.answer) < 1e-9) return { correct: true };
   // a typical mistake is recognised within half a step of its own value at the finer of the two precisions
@@ -91,14 +109,30 @@ export function check(task: PracticeTask, answer: Answer): Verdict {
 export const answered = (task: PracticeTask, answer: Answer | undefined) =>
   !!answer && (task.kind === "numeric" ? answer.kind === "numeric" && answer.text.trim() !== "" : answer.kind === "choice" && answer.ids.length > 0);
 
-/** A number the way the reader writes it: 0,33 in Russian, 0.33 in English. */
+/**
+ * A number the way the reader writes it: 0,33 in Russian, 0.33 in English.
+ * Never throws: decimals are clamped to 0…MAX_DECIMALS, and a value that is not finite is shown as a dash.
+ */
 export function formatNumber(value: number, decimals: number, lang: "ru" | "en"): string {
+  if (!Number.isFinite(value)) return "—";
+  decimals = Number.isFinite(decimals) ? Math.min(MAX_DECIMALS, Math.max(0, Math.trunc(decimals))) : 0;
   const text = value.toLocaleString(lang === "ru" ? "ru-RU" : "en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   return text.replace(/ | /g, " ").replace(/^-/, "−");
 }
 
 /** The step of the asked precision: 1, 0,1, 0,01… */
 export const precisionStep = (decimals: number, lang: "ru" | "en") => formatNumber(10 ** -decimals, decimals, lang);
+
+/**
+ * The given numeric answer for the review: the read number in the reader's notation with its unit once,
+ * or, when it cannot be read as an answer, the text exactly as typed (trimmed).
+ */
+export function givenNumber(task: NumericTask, text: string, lang: "ru" | "en", unitText: string): string {
+  const reading = readAnswer(text, task.unit);
+  if (!reading.ok) return text.trim();
+  const number = formatNumber(reading.value, reading.decimals, lang);
+  return unitText ? `${number} ${unitText}` : number;
+}
 
 export interface AttemptSummary {
   total: number;

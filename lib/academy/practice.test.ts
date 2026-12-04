@@ -9,7 +9,7 @@ import { en } from "@/lib/i18n/dictionaries/en";
 import { ru } from "@/lib/i18n/dictionaries/ru";
 import { materialOf } from "./materials";
 import { topicById } from "./registry";
-import { answered, check, checkChoice, checkNumeric, formatNumber, readAnswer, summarize, takesMany, UNIT_SUFFIXES } from "./practice";
+import { answered, check, checkChoice, checkNumeric, formatNumber, givenNumber, MAX_DECIMALS, MAX_WHOLE_DIGITS, readAnswer, summarize, takesMany, UNIT_SUFFIXES } from "./practice";
 
 // AC-3 editorial checks of the practice sets: what a reviewer would otherwise verify by hand in every task.
 
@@ -238,5 +238,102 @@ describe("checking answers", () => {
     expect(formatNumber(1.1004, 4, "en")).toBe("1.1004");
     expect(formatNumber(-0.86, 2, "ru")).toBe("−0,86");
     expect(formatNumber(8000, 0, "en")).toBe("8,000");
+  });
+});
+
+describe("extreme numeric input (Codex re-audit of fb67775: RangeError on the results screen, Infinity)", () => {
+  const slippage = () => numericTasks.find((x) => x.id === "pr-order-types-02")!; // $80, whole number
+  const size = () => numericTasks.find((x) => x.id === "pr-risk-mgmt-01")!; // 0,34 lot
+  const nines = "9".repeat(309);
+
+  it("80. with 101 decimals is out of range: rejected, never read as a value, shown back as typed", () => {
+    const input = `80.${"1".repeat(101)}`;
+    expect(readAnswer(input, "usd")).toEqual({ ok: false, reason: "range" });
+    expect(checkNumeric(slippage(), input)).toEqual({ correct: false, outOfRange: true });
+    expect(givenNumber(slippage(), input, "ru", "$")).toBe(input);
+    expect(givenNumber(slippage(), ` ${input} `, "en", "$")).toBe(input);
+    for (const n of [101, 150, 1000]) expect(readAnswer(`0,${"7".repeat(n)}`, "lot")).toEqual({ ok: false, reason: "range" });
+  });
+
+  it("309 nines are not Infinity: out of range, with or without a sign or a unit word of the task", () => {
+    expect(Number(nines)).toBe(Infinity); // what the old parser returned as a value
+    for (const input of [nines, `-${nines}`, `−${nines}`, `+${nines}`, `$${nines}`, `${nines} $`, `${nines},5`]) {
+      expect(readAnswer(input, "usd"), input).toEqual({ ok: false, reason: "range" });
+      expect(checkNumeric(slippage(), input), input).toEqual({ correct: false, outOfRange: true });
+    }
+  });
+
+  it("too large and too small numbers: the limits are 15 whole digits and 20 decimals, zeros at the edges not counted", () => {
+    expect(MAX_WHOLE_DIGITS).toBe(15);
+    expect(MAX_DECIMALS).toBe(20);
+    expect(readAnswer("999 999 999 999 999", "none")).toEqual({ ok: true, value: 999_999_999_999_999, decimals: 0 });
+    expect(readAnswer("1 000 000 000 000 000", "none")).toEqual({ ok: false, reason: "range" });
+    expect(readAnswer("9".repeat(16), "none")).toEqual({ ok: false, reason: "range" });
+    expect(readAnswer(`0,${"0".repeat(19)}1`, "none")).toEqual({ ok: true, value: 1e-20, decimals: 20 });
+    expect(readAnswer(`0,${"0".repeat(20)}1`, "none")).toEqual({ ok: false, reason: "range" });
+    expect(readAnswer(`-0,${"0".repeat(20)}1`, "none")).toEqual({ ok: false, reason: "range" });
+    // zeros that change nothing do not make a number too long
+    expect(readAnswer(`${"0".repeat(40)}80`, "usd")).toEqual({ ok: true, value: 80, decimals: 0 });
+    expect(readAnswer(`80,${"0".repeat(101)}`, "usd")).toEqual({ ok: true, value: 80, decimals: 0 });
+    expect(checkNumeric(slippage(), `80,${"0".repeat(101)}`)).toEqual({ correct: true });
+    expect(readAnswer("-0", "none")).toEqual({ ok: true, value: 0, decimals: 0 });
+    // inside the limits a long answer is still judged normally
+    expect(checkNumeric(size(), `0,34${"0".repeat(17)}1`)).toEqual({ correct: false, tooPrecise: true });
+    expect(checkNumeric(size(), `0,${"0".repeat(19)}1`)).toEqual({ correct: false, tooPrecise: false });
+    expect(checkNumeric(slippage(), "999 999 999 999 999")).toEqual({ correct: false, tooPrecise: false });
+  });
+
+  it("NaN, Infinity and other non-numbers are unreadable", () => {
+    for (const input of ["NaN", "Infinity", "-Infinity", "∞", "-∞", "1/0", "0x50", "0b1", "1_000", "8e1", "80e400", "١٢", "80..5", ".", "-", "$", "−$"]) {
+      expect(readAnswer(input, "usd"), input).toEqual({ ok: false, reason: "unreadable" });
+      expect(checkNumeric(slippage(), input), input).toEqual({ correct: false, unreadable: true });
+    }
+  });
+
+  it("a foreign unit is still the wrong unit, however long the number", () => {
+    expect(checkNumeric(slippage(), "80%")).toEqual({ correct: false, wrongUnit: true });
+    expect(checkNumeric(slippage(), `${nines}%`)).toEqual({ correct: false, wrongUnit: true });
+    expect(checkNumeric(size(), `0,${"3".repeat(101)} R`)).toEqual({ correct: false, wrongUnit: true });
+    expect(checkNumeric(size(), `0,${"3".repeat(101)} лота`)).toEqual({ correct: false, outOfRange: true });
+  });
+
+  it("ordinary answers still read and count: every numeric task's own answer in RU and EN notation, with and without its unit", () => {
+    for (const t of numericTasks) for (const lang of ["ru", "en"] as const) {
+      const number = formatNumber(t.answer, t.decimals, lang);
+      const unit = (lang === "ru" ? ru : en).academy.practice.units[t.unit];
+      expect(checkNumeric(t, number), `${t.id} ${number}`).toEqual({ correct: true });
+      if (unit) expect(checkNumeric(t, `${number} ${unit}`), `${t.id} ${number} ${unit}`).toEqual({ correct: true });
+      expect(givenNumber(t, number, lang, unit)).toBe(unit ? `${number} ${unit}` : number);
+    }
+  });
+
+  it("formatNumber never throws: decimals outside 0…20 are clamped, a value that is not finite is a dash", () => {
+    expect(() => (80).toLocaleString("ru-RU", { minimumFractionDigits: 101 })).toThrow(RangeError); // the failure the results screen hit
+    expect(formatNumber(80, 101, "ru")).toBe(`80,${"0".repeat(20)}`);
+    expect(formatNumber(80, -3, "en")).toBe("80");
+    expect(formatNumber(80, Number.NaN, "en")).toBe("80");
+    expect(formatNumber(80, 1.5, "en")).toBe("80.0");
+    for (const v of [Infinity, -Infinity, Number.NaN]) expect(formatNumber(v, 2, "ru")).toBe("—");
+  });
+
+  it("no typed text makes reading, checking or showing an answer throw", () => {
+    // a fixed pseudo-random mix of digits, separators, signs, unit words and junk, up to 40 parts
+    const parts = ["9", "0", "1", "5", ",", ".", " ", " ", "-", "−", "+", "$", "%", "R", "k", "тыс.", "лота", "pips", "e", "x", "∞", "NaN", "Infinity", "9".repeat(50), "0".repeat(50)];
+    let seed = 20261204;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+    for (let i = 0; i < 3000; i++) {
+      let input = "";
+      const len = Math.floor(next() * 40);
+      for (let j = 0; j < len; j++) input += parts[Math.floor(next() * parts.length)];
+      for (const t of numericTasks.slice(0, 4)) {
+        const reading = readAnswer(input, t.unit);
+        if (reading.ok) {
+          expect(Number.isFinite(reading.value), input).toBe(true);
+          expect(reading.decimals, input).toBeLessThanOrEqual(MAX_DECIMALS);
+        }
+        expect(() => checkNumeric(t, input), input).not.toThrow();
+        for (const lang of ["ru", "en"] as const) expect(() => givenNumber(t, input, lang, "$"), input).not.toThrow();
+      }
+    }
   });
 });
