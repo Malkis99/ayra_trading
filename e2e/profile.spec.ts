@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { submitRegistration } from "./helpers/auth";
 
-// Profile: tabs on top, the sticky character stage on the left (all tabs), the active tab on the right.
+// Profile: original character on the left, tabs and independently scrolling content on the right.
 
 async function freshProfile(page: Page, path = "/profile") {
   await page.goto("/profile");
@@ -10,7 +10,7 @@ async function freshProfile(page: Page, path = "/profile") {
   await expect(page.getByTestId("profile-stage")).toBeVisible();
 }
 
-const TABS = ["Обзор", "Статистика", "Гардероб", "Достижения", "Редактировать профиль"];
+const TABS = ["Обзор", "Статистика", "Гардероб", "Достижения", "Монеты", "Редактировать профиль"];
 const stageLook = (page: Page) => page.getByTestId("profile-stage").locator("[data-character]").first();
 const sidebarLook = (page: Page) => page.locator("aside [data-character]").first();
 
@@ -34,7 +34,7 @@ async function signInAndOnboard(page: Page, email: string, nick: string) {
 test.describe("Profile", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("five tabs on top; the stage stays on every tab; ?tab= survives a reload; old links still work", async ({ page }) => {
+  test("six tabs; the stage stays on every tab; ?tab= survives a reload; old links still work", async ({ page }) => {
     await freshProfile(page);
     const tablist = page.getByRole("tablist", { name: "Разделы профиля" });
     for (const name of TABS) await expect(tablist.getByRole("tab", { name, exact: true })).toBeVisible();
@@ -326,19 +326,22 @@ test.describe("Profile", () => {
     [1440, 900],
     [360, 740],
   ] as const) {
-    test(`sticky tabs at ${w}px: stay right under the top bar while scrolling`, async ({ page }) => {
+    test(`tabs at ${w}px: remain accessible while their content scrolls`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: h });
       await freshProfile(page, "/profile?tab=stats");
       const topbarBottom = await page.locator("header").first().evaluate((el) => el.getBoundingClientRect().bottom);
-      await page.evaluate(() => document.querySelector("main")!.scrollBy(0, 900));
-      await page.waitForTimeout(200);
+      const before = await page.getByTestId("profile-tabs").boundingBox();
+      const scroller = w === 1440 ? page.getByTestId("profile-content-scroll") : page.locator("main");
+      await scroller.evaluate(el => el.scrollBy(0, 900));
+      await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
       const tabs = await page.getByTestId("profile-tabs").boundingBox();
-      expect(Math.abs(tabs!.y - topbarBottom)).toBeLessThanOrEqual(1);
+      expect(Math.abs(tabs!.y - (w === 1440 ? before!.y : topbarBottom))).toBeLessThanOrEqual(1);
       await expect(page.getByRole("tab", { name: "Статистика" })).toBeInViewport();
       if (w === 1440) {
-        // the sticky stage is not covered by the tabs
+        // Tabs are alongside the original stage, not over it; the shared main no longer scrolls.
         const stage = await page.getByTestId("profile-stage").boundingBox();
-        expect(stage!.y).toBeGreaterThanOrEqual(tabs!.y + tabs!.height - 1);
+        expect(stage!.x + stage!.width).toBeLessThanOrEqual(tabs!.x);
+        expect(await page.locator("main").evaluate(el => el.scrollTop)).toBe(0);
       }
     });
   }

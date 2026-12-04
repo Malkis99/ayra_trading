@@ -74,6 +74,9 @@ test("J3-C: A → Guest → B → A hides other owners' Profile statistics", asy
   try {
     await p.goto("/profile"); await expect(p.getByTestId("overview-trader")).toHaveAttribute("data-state", "cloud_confirmed");
     await p.clock.setFixedTime(new Date(AUDIT_NOW)); await p.reload(); await check(p);
+    await p.getByRole("tab", { name: "Статистика", exact: true }).click();
+    await p.getByTestId("profile-content-scroll").evaluate(el => { el.scrollTop = 600; });
+    await expect.poll(() => p.evaluate(() => Object.keys(sessionStorage).filter(key => key.endsWith(":desktop:stats")).map(key => sessionStorage.getItem(key)))).toContain("600");
     await p.goto("/settings/account"); await p.getByRole("button", { name: "Выйти", exact: true }).click();
     await p.waitForURL(u => u.pathname === "/login");
     await p.evaluate(() => localStorage.setItem("ayra_guest_dismissed", "1"));
@@ -81,12 +84,18 @@ test("J3-C: A → Guest → B → A hides other owners' Profile statistics", asy
     await expect(p.getByTestId("overview-trader")).toHaveAttribute("data-state", "local");
     await expect(p.getByTestId("profile-metric-closed").locator("dd")).toHaveText("0");
     await expect(p.getByTestId("profile-metric-r").locator("dd")).toHaveText("—");
+    await p.getByRole("tab", { name: "Статистика", exact: true }).click();
+    await expect.poll(() => p.getByTestId("profile-content-scroll").evaluate(el => el.scrollTop)).toBe(0);
     // Restore the normal signed-out routing policy after deliberately visiting Guest.
     await p.evaluate(() => localStorage.removeItem("ayra_guest_dismissed"));
     await signIn(p, second); await p.waitForURL(u => !u.pathname.startsWith("/login")); await p.goto("/profile");
     await expect(p.getByTestId("overview-trader")).toHaveAttribute("data-state", "local");
     await expect(p.getByTestId("profile-metric-closed").locator("dd")).toHaveText("0");
+    await p.getByRole("tab", { name: "Статистика", exact: true }).click();
+    await expect.poll(() => p.getByTestId("profile-content-scroll").evaluate(el => el.scrollTop)).toBe(0);
     await p.goto("/settings/account"); await p.getByRole("button", { name: "Выйти", exact: true }).click(); await p.waitForURL(u => u.pathname === "/login");
     await signIn(p, email); await p.waitForURL(u => !u.pathname.startsWith("/login")); await p.goto("/profile"); await check(p);
+    await p.getByRole("tab", { name: "Статистика", exact: true }).click();
+    await expect.poll(() => p.getByTestId("profile-content-scroll").evaluate(el => el.scrollTop)).toBe(600);
   } finally { await a.close(); }
 });
