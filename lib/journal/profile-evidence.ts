@@ -29,6 +29,7 @@ export function profileJournalEvidence(snapshot: JournalEvidenceSnapshot | null,
     closedCount: closed.length, openedCount: opens.length,
     r: dashboardFinance(closed, [], "R", timezone),
     outcomes: dashboardOutcomes(closed), process: executionEvidence(closed),
+    recentClosed: [...closed].sort((a,b) => (reportInstant(b.closedAt) ?? 0) - (reportInstant(a.closedAt) ?? 0) || a.id.localeCompare(b.id)).slice(0,3),
     activityStreak, notesCount: closed.filter(t => t.notes?.trim()).length,
   } };
 }

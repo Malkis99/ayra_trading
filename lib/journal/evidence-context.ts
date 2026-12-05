@@ -1,7 +1,7 @@
 import { dayKeyInZone } from "@/lib/day-key";
 import { planDayFactsV1, planPeriodFacts, planTrades, validFactContext, type FactContext } from "./plan-facts";
 import { reportRange, reportTradeMatches, type ReportFilters } from "./reports";
-import type { Trade, TradingPlan } from "./types";
+import type { Trade, TradingPlan, WeekPlan } from "./types";
 
 /** Tagged when read, not when displayed. No storage, subscriptions, drafts or reward producers here. */
 export type JournalEvidenceSnapshot = {
@@ -9,6 +9,8 @@ export type JournalEvidenceSnapshot = {
   generation: number;
   trades: Trade[];
   plans: TradingPlan[];
+  /** Optional for older consumers; acquired with the same owner/generation as daily plans. */
+  weekPlans?: WeekPlan[];
 };
 export type EvidenceReadiness = {
   owner: string;

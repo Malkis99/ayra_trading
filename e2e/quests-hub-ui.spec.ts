@@ -113,7 +113,10 @@ test.describe("Quest Hub interface (QH-6.5)", () => {
     await page.goto("/");
     await expect(page.getByText("Подготовка", { exact: true }).first()).toBeVisible();
     await page.goto("/profile");
-    await expect(page.getByText("Подготовка", { exact: true }).first()).toBeVisible();
+    const profileQuests = page.getByTestId("overview-quests");
+    await profileQuests.locator("summary").click();
+    await expect(profileQuests).toHaveAttribute("open", "");
+    await expect(profileQuests.getByText("Подготовка", { exact: true })).toBeVisible();
   });
 
   test("modes: a paid mission keeps its place and its credit; rest asks for nothing; study without trades", async ({ context, page }) => {
