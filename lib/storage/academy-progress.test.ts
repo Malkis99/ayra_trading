@@ -706,3 +706,104 @@ describe("a save that waited for the lock while the tab changed owner (final aud
     expect(await rawOf("guest")).toBe(before);
   });
 });
+
+describe("an erase refused at the lock (busy) removes nothing anywhere (audit MAJOR, round 6)", () => {
+  /** Another tab holds the space's lock shared (a running Academy write) until released. */
+  const holdShared = (space: string) => {
+    let release!: () => void;
+    void locks.request(`ayra:space-fence:${space}`, { mode: "shared" }, () => new Promise<void>((r) => (release = r)));
+    return () => release();
+  };
+  const journal = (id: string) => localStorage.getItem(`ayra:${id}:ayra_journal_v1`);
+  /** A with Academy progress in the database and a Journal in localStorage; this tab is signed out of A (B active). */
+  const seedA = async () => {
+    AppStorage.setUserId(A);
+    await update(SA, mark());
+    localStorage.setItem(`ayra:${A}:ayra_journal_v1`, JSON.stringify({ trades: [{ id: "a1" }] }));
+    AppStorage.setUserId(B);
+  };
+  const intact = async () => {
+    expect(journal(A)).toBe(JSON.stringify({ trades: [{ id: "a1" }] }));
+    expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
+    expect(await readFenced(SA, [])).toMatchObject({ epoch: 0, erase: "done" });
+  };
+
+  for (const marked of [false, true]) {
+    it(`the audit's sequence (A ${marked ? "" : "not "}marked deleted first): timeout → false, Academy and Journal both kept; after release the repeat erases both`, async () => {
+      await seedA();
+      if (marked) AppStorage.markAccountDeleted(A);
+      const release = holdShared(SA);
+      expect(await eraseAfterServerDeletion(A)).toBe(false);
+      await intact(); // nothing removed: no clean-up outside the erase
+      expect(AppStorage.isAccountDeleted(A)).toBe(true); // marked, so the notice offers it
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+      release();
+      expect(await eraseAfterServerDeletion(A)).toBe(true);
+      expect(journal(A)).toBeNull();
+      expect(accountKeys(A)).toEqual([]);
+      expect(await rawOf(SA)).toBeNull();
+      expect(await readFenced(SA, [])).toMatchObject({ epoch: 1, erase: "done" });
+      expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+    });
+  }
+
+  it("the «deleted» mark cannot be written (storage full) and the lock is busy: false, nothing removed; both erases waited and were refused", async () => {
+    await seedA();
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === "ayra_deleted_accounts") throw new DOMException("full", "QuotaExceededError");
+      return setItem.call(this, key, value);
+    };
+    const release = holdShared(SA);
+    try {
+      expect(await eraseAfterServerDeletion(A)).toBe(false);
+    } finally {
+      Storage.prototype.setItem = setItem;
+      release();
+    }
+    await intact();
+  });
+
+  it("the mark cannot be written, the lock is free: the repeated fenced erase removes everything (and only through the fence)", async () => {
+    await seedA();
+    const setItem = Storage.prototype.setItem;
+    let refused = 0;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === "ayra_deleted_accounts" && refused++ < 1) throw new DOMException("full", "QuotaExceededError");
+      return setItem.call(this, key, value);
+    };
+    // the first erase fails after its commit point (a database part), so the mark is needed and cannot be written
+    const broken = vi.spyOn(planDrafts, "clear").mockRejectedValueOnce(new Error("disk"));
+    try {
+      expect(await eraseAfterServerDeletion(A)).toBe(true);
+    } finally {
+      Storage.prototype.setItem = setItem;
+      broken.mockRestore();
+    }
+    expect(accountKeys(A)).toEqual([]);
+    expect(await rawOf(SA)).toBeNull();
+    expect(await readFenced(SA, [])).toMatchObject({ erase: "done" });
+    expect(AppStorage.isAccountDeleted(A)).toBe(true); // written again once there was room
+  });
+
+  it("an erase failing for another reason (a database part, after its commit point): false, the Journal is not cleared outside the erase; the repeat finishes", async () => {
+    await seedA();
+    const broken = vi.spyOn(planDrafts, "clear").mockRejectedValueOnce(new Error("disk"));
+    expect(await eraseAfterServerDeletion(A)).toBe(false);
+    broken.mockRestore();
+    expect(journal(A)).toBe(JSON.stringify({ trades: [{ id: "a1" }] })); // keys go last inside the erase, never in a fallback
+    expect(await readFenced(SA, [])).toMatchObject({ erase: "started" }); // unfinished, repeatable, offered
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+    expect(await eraseAfterServerDeletion(A)).toBe(true);
+    expect(accountKeys(A)).toEqual([]);
+    expect(await readFenced(SA, [])).toMatchObject({ erase: "done" });
+  });
+
+  it("the account is still the active space (refused before the commit point): false, nothing removed", async () => {
+    await seedA();
+    AppStorage.setUserId(A);
+    expect(await eraseAfterServerDeletion(A)).toBe(false);
+    AppStorage.setUserId(B);
+    await intact();
+  });
+});

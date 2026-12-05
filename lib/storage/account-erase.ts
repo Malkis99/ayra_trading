@@ -1,7 +1,7 @@
 import { AppStorage, validateUserId } from "./index";
 import { planDrafts } from "./plan-drafts";
 import { clearFocusSpace, FOCUS_DATABASE } from "./market-focus-db";
-import { eraseFenced, fenceHolds, fenceUnavailable } from "./space-fence";
+import { eraseFenced, fenceHolds } from "./space-fence";
 
 /**
  * Erasing an account's copy from this device. Light on purpose (no Market Focus logic, no Temporal): the deleted-account
@@ -102,29 +102,31 @@ export async function deleteAccountDeviceData(userId: string): Promise<{ removed
 
 /**
  * The server already deleted the account; erases this device's copy. True only when the copy is fully gone. Never asks the
- * server again. When even the «deleted» mark could not be stored (storage full), the keys are cleared to make room, the
- * mark is stored again and the erase repeated, so whatever is left stays offered by the notice instead of being forgotten.
- * An erase refused because the browser's database cannot be checked changes nothing at all: false, keys kept.
+ * server again. Nothing is ever removed outside the erase itself: what it removed is decided by its own lock and commit
+ * point, so an erase refused before that point (the lock busy past its limit, the browser's database not checkable, the
+ * account still active) leaves every part of the copy — Academy, Journal, game, databases — as it was.
+ *
+ * A failed erase only makes sure the «deleted» mark is stored, so the notice keeps offering what is left. Only when that
+ * mark itself cannot be stored (storage full) is the erase repeated — through the same fenced erase, which removes the
+ * keys and so makes room — and the mark stored again afterwards.
  */
 export async function eraseAfterServerDeletion(userId: string): Promise<boolean> {
   try {
     await deleteAccountDeviceData(userId);
     return true;
-  } catch (e) {
-    if (fenceUnavailable(e)) {
-      // nothing was changed; the mark (not destructive) keeps the copy found and offered until the erase can finish
-      if (!AppStorage.isAccountDeleted(userId)) AppStorage.markAccountDeleted(userId);
-      return false;
-    }
-    if (AppStorage.isAccountDeleted(userId)) return false;
+  } catch {
+    // never a clean-up of its own here: a refused or failed erase is repeated whole, later
   }
-  AppStorage.clear(userId);
-  AppStorage.markAccountDeleted(userId);
+  if (!AppStorage.isAccountDeleted(userId)) AppStorage.markAccountDeleted(userId);
+  if (AppStorage.isAccountDeleted(userId)) return false;
+  // the mark could not be written (storage full): the erase itself frees room, then the mark is written again
   try {
     await deleteAccountDeviceData(userId);
     return true;
   } catch {
     return false;
+  } finally {
+    AppStorage.markAccountDeleted(userId);
   }
 }
 
