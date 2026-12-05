@@ -14,6 +14,7 @@ import {
 } from "@/lib/academy/registry";
 import { Breadcrumbs, LevelBadge, PlannedBadge, TopicRow } from "./parts";
 import { MaterialMeta, MaterialView } from "./MaterialView";
+import { StudyMark, TopicPracticeState, TopicStatusBadge } from "./ProgressParts";
 
 const MinorPracticeNote = dynamic(() => import("./MinorPracticeNote"), { ssr: false });
 
@@ -96,7 +97,7 @@ export function TopicView({ directionSlug, topicSlug, material }: { directionSlu
       <header className={material ? "max-w-3xl space-y-2 lg:ml-[224px]" : "max-w-3xl space-y-2"}>
         <p className="text-[11px] font-bold uppercase tracking-wider text-vi">{loc(section.title, lang)}</p>
         <h1 className="font-serif text-2xl font-bold leading-tight text-tx sm:text-[28px]">{loc(topic.title, lang)}</h1>
-        <div className="flex flex-wrap items-center gap-2"><LevelBadge level={topic.level} />{!material && <PlannedBadge />}</div>
+        <div className="flex flex-wrap items-center gap-2"><LevelBadge level={topic.level} />{!material && <PlannedBadge />}{material && <TopicStatusBadge topicId={topic.id} />}</div>
         {material && <MaterialMeta material={material} />}
         {material && practiceCount(topic.id) > 0 && (
           <Link href={practiceHref(topicHref(topic))} className={buttonClasses("secondary", "sm", "gap-2")} data-testid="academy-practice-link">
@@ -104,11 +105,12 @@ export function TopicView({ directionSlug, topicSlug, material }: { directionSlu
             <span className="text-mu">· {formatString(t.practice.tasksCount, { count: practiceCount(topic.id), tasks: getPlural(lang, practiceCount(topic.id), t.practice.tasksWord) })}</span>
           </Link>
         )}
+        {material && <TopicPracticeState topicId={topic.id} />}
         {topic.summary && <p className="max-w-prose text-sm text-mu">{loc(topic.summary, lang)}</p>}
       </header>
 
       {material ? (
-        <MaterialView material={material} after={<div className="space-y-4 border-t border-line pt-4">{extras}{links}<NextPrev topic={topic} /></div>} />
+        <MaterialView material={material} after={<div className="space-y-4 border-t border-line pt-4"><StudyMark topicId={topic.id} />{extras}{links}<NextPrev topic={topic} /></div>} />
       ) : (
         <div className="max-w-5xl space-y-4">
           <div className="space-y-3">

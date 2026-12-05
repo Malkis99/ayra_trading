@@ -1,12 +1,14 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { BookOpen } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { formatString, getPlural } from "@/lib/i18n";
 import type { Localized, PracticeSet } from "@/content/academy/types";
 import { directionOf, loc, topicBySlugs, topicHref } from "@/lib/academy/registry";
+import { useAcademyProgress } from "@/lib/academy/use-progress";
+import { loadAcademyProgress } from "@/lib/storage/academy-progress";
 import { Breadcrumbs, LevelBadge } from "./parts";
 import { PracticeSession } from "./PracticeSession";
 
@@ -17,6 +19,10 @@ export function PracticeView({ directionSlug, topicSlug, set, sections }: { dire
   const d = directionOf(topic.direction);
   const href = topicHref(topic);
   const tasks = formatString(t.tasksCount, { count: set.tasks.length, tasks: getPlural(lang, set.tasks.length, t.tasksWord) });
+  const { ready, space, snapshot, update } = useAcademyProgress();
+  // «load the saved state»: read the stored progress again, then start the session over from it
+  const [round, setRound] = useState(0);
+  const reload = () => void loadAcademyProgress(space).then(() => setRound((n) => n + 1));
 
   return (
     <div className="space-y-4" data-testid="academy-practice-page" data-topic-id={topic.id}>
@@ -31,7 +37,10 @@ export function PracticeView({ directionSlug, topicSlug, set, sections }: { dire
         </div>
         <p className="max-w-prose text-sm text-mu">{t.intro}</p>
       </header>
-      <PracticeSession set={set} sections={sections} materialHref={href} />
+      {/* the attempt belongs to one space: a sign-in, sign-out or another account starts this page over with that space's progress */}
+      {ready && snapshot
+        ? <PracticeSession key={`${space}:${snapshot.epoch}:${round}`} set={set} sections={sections} materialHref={href} store={{ snapshot, update, reload }} />
+        : <p className="text-sm text-mu" aria-busy="true" data-testid="academy-practice-loading">{dict.academy.progress.loading}</p>}
     </div>
   );
 }

@@ -107,10 +107,10 @@ test("keyboard only: search, open a result, Practice and Progress are honestly e
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/academy\/risk\/drawdown-and-recovery$/);
 
-  // Practice is a real section since AC-3 (e2e/academy-practice.spec.ts); Progress is still empty and invents nothing
+  // Practice is a real section since AC-3 (e2e/academy-practice.spec.ts); Progress (AC-4a) starts empty and invents nothing
   await page.goto("/academy?tab=progress");
   const panel = page.getByRole("tabpanel");
-  await expect(panel).toContainText("Прогресс пока не ведётся");
+  await expect(panel).toContainText("Прогресса пока нет");
   await expect(panel).not.toContainText(/\d/); // no invented counts, scores or percentages
   await panel.getByRole("button", { name: "К карте тем" }).focus();
   await page.keyboard.press("Enter");
