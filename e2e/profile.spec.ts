@@ -10,7 +10,7 @@ async function freshProfile(page: Page, path = "/profile") {
   await expect(page.getByTestId("profile-stage")).toBeVisible();
 }
 
-const TABS = ["Обзор", "Статистика", "Гардероб", "Достижения", "Монеты", "Редактировать профиль"];
+const TABS = ["Обзор", "Статистика", "Гардероб", "Достижения", "Монеты"];
 const stageLook = (page: Page) => page.getByTestId("profile-stage").locator("[data-character]").first();
 const sidebarLook = (page: Page) => page.locator("aside [data-character]").first();
 
@@ -34,7 +34,7 @@ async function signInAndOnboard(page: Page, email: string, nick: string) {
 test.describe("Profile", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("six tabs; the stage stays on every tab; ?tab= survives a reload; old links still work", async ({ page }) => {
+  test("five tabs and editor deep links; the stage stays on every tab; ?tab= survives a reload; old links still work", async ({ page }) => {
     await freshProfile(page);
     const tablist = page.getByRole("tablist", { name: "Разделы профиля" });
     for (const name of TABS) await expect(tablist.getByRole("tab", { name, exact: true })).toBeVisible();
@@ -49,15 +49,16 @@ test.describe("Profile", () => {
     await expect(page.getByTestId("profile-stage").locator("[data-character]")).toHaveCount(2); // front + back of one figure
 
     await tablist.getByRole("tab", { name: "Статистика" }).click();
-    await expect(page.getByRole("heading", { name: "Профиль активности" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Статистика", exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("tab", { name: "Статистика" })).toHaveAttribute("aria-selected", "true");
 
     await page.goto("/profile?tab=settings");
-    await expect(page.getByRole("tab", { name: "Редактировать профиль" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("edit-profile")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Редактировать профиль" })).toHaveCount(0);
   });
 
-  test("overview: header with nickname, pencil to edit, rank, level and XP; journal numbers", async ({ page }) => {
+  test("overview: header with nickname, settings gear to edit, rank, level and XP; journal numbers", async ({ page }) => {
     await freshProfile(page);
     const header = page.getByTestId("overview-header");
     await expect(header.getByTestId("profile-nickname")).toHaveText("TraderOne");
@@ -65,8 +66,9 @@ test.describe("Profile", () => {
     await expect(header).toContainText("Уровень 1");
     await expect(header.getByRole("progressbar")).toBeVisible();
     await expect(page.getByTestId("overview-trader")).toContainText("Закрытые сделки");
-    await header.getByRole("button", { name: "Редактировать профиль" }).click();
-    await expect(page.getByRole("tab", { name: "Редактировать профиль" })).toHaveAttribute("aria-selected", "true");
+    await header.getByRole("button", { name: "Настройки профиля" }).click();
+    await expect(page.getByTestId("edit-profile")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Редактировать профиль" })).toHaveCount(0);
   });
 
   test("appearance in Wardrobe: stage shows the draft at once; Save applies everywhere; Reset reverts", async ({ page }) => {
@@ -266,8 +268,8 @@ test.describe("Profile", () => {
 
   test("editor exit: Back returns to the tab it was opened from, Close and Esc too; browser Back works; unsaved changes ask", async ({ page }) => {
     await freshProfile(page);
-    // pencil in the overview -> editor -> Back -> overview
-    await page.getByTestId("overview-header").getByRole("button", { name: "Редактировать профиль" }).click();
+    // settings gear in the overview -> editor -> Back -> overview
+    await page.getByTestId("overview-header").getByRole("button", { name: "Настройки профиля" }).click();
     await expect(page).toHaveURL(/tab=edit/);
     await page.getByTestId("edit-profile").getByRole("button", { name: "Назад" }).click();
     await expect(page.getByRole("tab", { name: "Обзор" })).toHaveAttribute("aria-selected", "true");
@@ -276,28 +278,30 @@ test.describe("Profile", () => {
     await page.getByRole("tab", { name: "Статистика" }).click();
     // wait until Statistics is open, otherwise the editor cannot know where it was opened from
     await expect(page.getByRole("tab", { name: "Статистика" })).toHaveAttribute("aria-selected", "true");
-    await page.getByRole("tab", { name: "Редактировать профиль" }).click();
+    await page.goto("/profile?tab=edit&from=stats");
     await expect(page).toHaveURL(/tab=edit&from=stats/);
     await page.getByRole("button", { name: "Закрыть редактор" }).click();
     await expect(page.getByRole("tab", { name: "Статистика" })).toHaveAttribute("aria-selected", "true");
 
     // Esc
-    await page.getByRole("tab", { name: "Редактировать профиль" }).click();
+    await page.goto("/profile?tab=edit&from=stats");
     await expect(page).toHaveURL(/tab=edit&from=stats/);
     await expect(page.getByTestId("edit-profile")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("tab", { name: "Статистика" })).toHaveAttribute("aria-selected", "true");
 
     // browser Back and reload
-    await page.getByRole("tab", { name: "Редактировать профиль" }).click();
+    await page.goto("/profile?tab=edit&from=stats");
     await expect(page).toHaveURL(/tab=edit&from=stats/);
     await expect(page.getByTestId("edit-profile")).toBeVisible();
     await page.goBack();
     await expect(page.getByRole("tab", { name: "Статистика" })).toHaveAttribute("aria-selected", "true");
     await page.goForward();
-    await expect(page.getByRole("tab", { name: "Редактировать профиль" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("edit-profile")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Редактировать профиль" })).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole("tab", { name: "Редактировать профиль" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("edit-profile")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Редактировать профиль" })).toHaveCount(0);
 
     // unsaved changes: Stay keeps the editor, Discard leaves
     const form = page.getByTestId("edit-profile");

@@ -4,10 +4,10 @@ import { seedJournalV2 } from "./helpers/journal-v2";
 import { ru } from "../lib/i18n/dictionaries/ru";
 import { en } from "../lib/i18n/dictionaries/en";
 
-const ids = ["overview", "stats", "wardrobe", "achievements", "coins", "edit"] as const;
+const ids = ["overview", "stats", "wardrobe", "achievements", "coins"] as const;
 
 for (const lang of ["ru", "en"] as const) for (const width of [360, 390, 768, 1024, 1440]) {
-  test(`Profile layout ${lang} ${width}: all six tabs, stable original stage, keyboard and read-only view`, async ({ page }) => {
+  test(`Profile layout ${lang} ${width}: all five tabs, stable original stage, keyboard and read-only view`, async ({ page }) => {
     const t = (lang === "ru" ? ru : en).profile.tabsV3;
     await page.setViewportSize({ width, height: 900 });
     await seedJournalV2(page, lang);
@@ -63,21 +63,25 @@ for (const width of [390, 1440]) test(`Profile ${width}: restores tab positions,
   await page.setViewportSize({ width, height: 900 });
   await seedJournalV2(page, "ru");
   await page.goto("/profile?tab=stats");
-  await expect(page.getByRole("heading", { name: "Профиль активности" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Статистика", exact: true })).toBeVisible();
   const pane = width >= 1024 ? page.getByTestId("profile-content-scroll") : page.locator("main");
+  await page.getByTestId("statistics-progress").locator("summary").click();
   await pane.evaluate(el => { el.scrollTop = 600; });
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem(`ayra.profile.scroll.v1:guest:${innerWidth >= 1024 ? 'desktop' : 'mobile'}:stats`))).toBe("600");
   await page.getByRole("tab", { name: "Монеты", exact: true }).click();
   await expect(page.getByRole("tabpanel")).toHaveAttribute("id", "profile-panel-coins");
   await page.goBack();
   await expect(page.getByRole("tabpanel")).toHaveAttribute("id", "profile-panel-stats");
+  await page.getByTestId("statistics-progress").evaluate(el => { (el as HTMLDetailsElement).open = true; });
   await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBe(600);
   await page.reload();
   await expect(page.getByRole("tabpanel")).toHaveAttribute("id", "profile-panel-stats");
+  await page.getByTestId("statistics-progress").evaluate(el => { (el as HTMLDetailsElement).open = true; });
   await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBe(600);
   await page.goForward();
   await expect(page.getByRole("tabpanel")).toHaveAttribute("id", "profile-panel-coins");
   await page.getByRole("tab", { name: "Статистика", exact: true }).click();
+  await page.getByTestId("statistics-progress").evaluate(el => { (el as HTMLDetailsElement).open = true; });
   await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBe(600);
 });
 
@@ -87,18 +91,21 @@ test("Profile resize: desktop panes and mobile flow keep separate positions; sta
   await page.goto("/profile?tab=stats");
   await expect(page.getByRole("tabpanel")).toHaveAttribute("id", "profile-panel-stats");
   const content = page.getByTestId("profile-content-scroll"), aside = page.locator("main aside");
+  await page.getByTestId("statistics-progress").locator("summary").click();
   await content.evaluate(el => { el.scrollTop = 600; });
   await aside.evaluate(el => { el.scrollTop = 30; });
   await expect.poll(() => aside.evaluate(el => el.scrollTop)).toBe(30);
   await page.getByRole("tab", { name: "Coins", exact: true }).click();
   await expect.poll(() => aside.evaluate(el => el.scrollTop)).toBe(30);
   await page.getByRole("tab", { name: "Statistics", exact: true }).click();
+  await page.getByTestId("statistics-progress").evaluate(el => { (el as HTMLDetailsElement).open = true; });
   await expect.poll(() => content.evaluate(el => el.scrollTop)).toBe(600);
   await page.setViewportSize({ width: 390, height: 900 });
   await expect.poll(() => content.evaluate(el => getComputedStyle(el).overflowY)).toBe("visible");
   await page.locator("main").evaluate(el => { el.scrollTop = 300; });
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("ayra.profile.scroll.v1:guest:mobile:stats"))).toBe("300");
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByTestId("statistics-progress").evaluate(el => { (el as HTMLDetailsElement).open = true; });
   await expect.poll(() => content.evaluate(el => el.scrollTop)).toBe(600);
   await expect.poll(() => aside.evaluate(el => el.scrollTop)).toBe(30);
   await expect.poll(() => page.locator("main").evaluate(el => el.scrollTop)).toBe(0);
