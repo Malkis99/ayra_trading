@@ -218,7 +218,10 @@ function ShellContent({ children }: { children: React.ReactNode }) {
     return (
       <>
         <SpaceChangeBanner />
-        <DeletedAccountNotice />
+        {/* above the auth screens' fixed backdrop (positioned, z-0), which would otherwise paint over it */}
+        <div className="relative z-20">
+          <DeletedAccountNotice onAuthScreen />
+        </div>
         {children}
         <Toast />
       </>

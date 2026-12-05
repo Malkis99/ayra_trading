@@ -41,7 +41,7 @@ test("RU 1440: from the Practice tab to a set; a wrong number names the typical 
   const catalog = page.getByTestId("academy-practice");
   await expect(catalog.getByRole("heading", { level: 2 })).toHaveCount(6);
   await expect(catalog.getByTestId("academy-practice-row")).toHaveCount(12);
-  await expect(catalog).toContainText("Результаты нигде не сохраняются");
+  await expect(catalog).toContainText("Последний результат и незавершённая попытка сохраняются на этом устройстве");
   if (shots) await page.screenshot({ path: `${shots}/practice-catalog-ru-1440.png` });
   await catalog.getByRole("link", { name: "Начать практику по теме «Риск на сделку, размер позиции и соотношение риска к прибыли»" }).click();
 
@@ -86,10 +86,11 @@ test("RU 1440: from the Practice tab to a set; a wrong number names the typical 
   if (shots) await page.screenshot({ path: `${shots}/practice-mistake-review-ru-1440.png`, fullPage: true });
   await page.getByTestId("academy-next").click();
 
-  // the attempt result: this attempt only, not saved, no XP
+  // the attempt result: saved on this device (AC-4a), no XP, not confirmed mastery
   const results = page.getByTestId("academy-practice-results");
   await expect(results.getByTestId("academy-score")).toHaveText("4 из 6 верно");
-  await expect(results).toContainText("Он не сохраняется, не начисляет XP и Coins и не считается подтверждённым прогрессом.");
+  await expect(results).toContainText("Он не начисляет XP и Coins и не считается подтверждённым освоением темы.");
+  await expect(results.getByTestId("academy-result-saved")).toHaveText("Результат сохранён на этом устройстве.");
   await expect(results.locator('[data-testid=academy-review-item][data-correct="false"]')).toHaveCount(2);
   const first = results.getByTestId("academy-review-item").first();
   await first.locator("summary").click();
