@@ -19,6 +19,21 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("profile scroll restoration integration", () => {
+  it("does not save CSS-clamped scroll events into the previous viewport before React handles resize", () => {
+    vi.stubGlobal("matchMedia", undefined);
+    vi.stubGlobal("innerWidth", 1440);
+    const desktopKey = profileScrollKey("guest", "stats", true), mobileKey = profileScrollKey("guest", "stats", false);
+    sessionStorage.setItem(desktopKey, "600"); sessionStorage.setItem(mobileKey, "300");
+    const view = render(<View />), pane = view.getByTestId("pane"), main = view.container.querySelector("main")!;
+    expect(pane.scrollTop).toBe(600);
+    // CSS already removed the pane's scrolling, but the media subscription has not run yet.
+    vi.stubGlobal("innerWidth", 390); pane.scrollTop = 0; fireEvent.scroll(pane);
+    expect(sessionStorage.getItem(desktopKey)).toBe("600");
+    act(() => { fireEvent.resize(window); }); expect(main.scrollTop).toBe(300);
+    vi.stubGlobal("innerWidth", 1440); main.scrollTop = 0; fireEvent.scroll(main);
+    expect(sessionStorage.getItem(mobileKey)).toBe("300");
+    act(() => { fireEvent.resize(window); }); expect(pane.scrollTop).toBe(600);
+  });
   it("subscribes to resize without matchMedia and restores the matching viewport position", () => {
     vi.stubGlobal("matchMedia", undefined);
     vi.stubGlobal("ResizeObserver", undefined);

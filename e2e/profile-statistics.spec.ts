@@ -4,6 +4,8 @@ import { seedStatistics } from "./helpers/profile-statistics";
 import { ru } from "../lib/i18n/dictionaries/ru";
 import { en } from "../lib/i18n/dictionaries/en";
 import { PROFILE_ACHIEVEMENTS } from "../lib/profile";
+import { downloadProfileJSON } from "./helpers/profile-export";
+import { readFileSync } from "node:fs";
 
 for (const lang of ["ru", "en"] as const) for (const width of [360,390,768,1024,1440]) {
   test(`Statistics 2 ${lang} ${width}: canonical periods, real activity, settings and read-only data`, async ({ page }) => {
@@ -43,5 +45,31 @@ for (const lang of ["ru", "en"] as const) for (const width of [360,390,768,1024,
     await gear.click();await settings.getByRole("button",{name:display.reset}).click();await page.getByRole("button",{name:d.profile.edit.close,exact:true}).click();await expect(page.getByTestId("overview-plan")).toBeVisible();await expect(page.getByTestId("overview-trader")).toBeVisible();await expect(page.getByTestId("overview-progress")).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     expect(await page.evaluate(()=>({game:JSON.parse(localStorage.getItem("ayra_demo_v1")!),journal:localStorage.getItem("ayra_journal_v1")}))).toEqual(saved);expect(errors).toEqual([]);
+  });
+}
+
+for (const lang of ["ru", "en"] as const) for (const width of [390,1440]) {
+  test(`Profile JSON export ${lang} ${width}: disclosure, full history and saved state`, async ({ page }) => {
+    const d=lang==="ru"?ru:en;
+    await page.setViewportSize({width,height:900});await seedStatistics(page,lang);await page.goto("/profile?tab=stats");
+    await expect(page.getByTestId("profile-journal")).toHaveAttribute("data-state","local");
+    const before=await page.evaluate(()=>({game:localStorage.getItem("ayra_demo_v1"),journal:localStorage.getItem("ayra_journal_v1")}));
+    await expect(page.getByTestId("statistics-progress")).not.toHaveAttribute("open", "");
+    const download=await downloadProfileJSON(page,d.profile.statsTab.exportJsonBtn);
+    const payload=JSON.parse(readFileSync((await download.path())!,"utf8"));
+    expect(download.suggestedFilename()).toMatch(/^ayra-profile-.*\.json$/);
+    expect(payload.app).toBe("ayra");expect(payload.user.xp).toBe(35);expect(payload.user.coins).toBe(107);
+    expect(payload.journal.trades.map((trade:{id:string})=>trade.id)).toEqual(expect.arrayContaining(["old","unknown","open"]));
+    expect(payload.journal.accounts.map((account:{currency:string})=>account.currency)).toEqual(expect.arrayContaining(["USD","EUR"]));
+    expect(payload.journal.trades.find((trade:{id:string})=>trade.id==="old").rMultiple).toBe(10);
+    expect(payload.marketFocus).toBeTruthy();
+    if ((lang === "ru" && width === 1440) || (lang === "en" && width === 390)) {
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({path:`docs/screenshots/profile-statistics-2/export-${lang}-${width}.png`});
+    }
+    // The same path also works when the disclosure is already open.
+    const second=await downloadProfileJSON(page,d.profile.statsTab.exportJsonBtn);
+    const again=JSON.parse(readFileSync((await second.path())!,"utf8"));expect(again).toEqual(payload);
+    expect(await page.evaluate(()=>({game:localStorage.getItem("ayra_demo_v1"),journal:localStorage.getItem("ayra_journal_v1")}))).toEqual(before);
   });
 }

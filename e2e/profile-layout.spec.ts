@@ -91,8 +91,11 @@ test("Profile resize: desktop panes and mobile flow keep separate positions; sta
   await page.goto("/profile?tab=stats");
   await expect(page.getByRole("tabpanel")).toHaveAttribute("id", "profile-panel-stats");
   const content = page.getByTestId("profile-content-scroll"), aside = page.locator("main aside");
+  const desktopKey = "ayra.profile.scroll.v1:guest:desktop:stats";
+  const mobileKey = "ayra.profile.scroll.v1:guest:mobile:stats";
   await page.getByTestId("statistics-progress").locator("summary").click();
   await content.evaluate(el => { el.scrollTop = 600; });
+  await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), desktopKey)).toBe("600");
   await aside.evaluate(el => { el.scrollTop = 30; });
   await expect.poll(() => aside.evaluate(el => el.scrollTop)).toBe(30);
   await page.getByRole("tab", { name: "Coins", exact: true }).click();
@@ -102,11 +105,14 @@ test("Profile resize: desktop panes and mobile flow keep separate positions; sta
   await expect.poll(() => content.evaluate(el => el.scrollTop)).toBe(600);
   await page.setViewportSize({ width: 390, height: 900 });
   await expect.poll(() => content.evaluate(el => getComputedStyle(el).overflowY)).toBe("visible");
+  await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), desktopKey)).toBe("600");
   await page.locator("main").evaluate(el => { el.scrollTop = 300; });
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("ayra.profile.scroll.v1:guest:mobile:stats"))).toBe("300");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByTestId("statistics-progress").evaluate(el => { (el as HTMLDetailsElement).open = true; });
   await expect.poll(() => content.evaluate(el => el.scrollTop)).toBe(600);
+  await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), desktopKey)).toBe("600");
+  await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), mobileKey)).toBe("300");
   await expect.poll(() => aside.evaluate(el => el.scrollTop)).toBe(30);
   await expect.poll(() => page.locator("main").evaluate(el => el.scrollTop)).toBe(0);
 });
