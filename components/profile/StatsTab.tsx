@@ -1,503 +1,90 @@
 "use client";
 
-import { JournalActivity } from "./JournalActivity";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
-import { useJournal } from "@/lib/journal/context";
-import { Sparkline } from "@/components/Sparkline";
-import { ITEMS, SLOT_KEY_MAP, SlotName } from "@/lib/items";
-import {
-  calculateStats,
-  getCharacterPower,
-  getStatBalance,
-  getProfileObservations,
-  exportProfileDataJSON,
-  StatKey,
-} from "@/lib/stats";
-import { ChronicleEntry } from "@/lib/game";
-import { GAME_CONFIG } from "@/lib/game-config";
+import { useAuth } from "@/lib/auth/auth-context";
 import { formatString } from "@/lib/i18n";
-import { AppStorage } from "@/lib/storage";
-import { focusStorage } from "@/lib/storage/market-focus";
-import { captureMarketAccount } from "@/lib/market/account-scope";
-import { Shield, TrendingUp, Brain, Target, Smile, BookOpen, Activity, Zap, Download } from "lucide-react";
+import { formatFinance } from "@/lib/journal/dashboard-finance";
+import { profileJournalEvidence, type ProfileJournalPeriod } from "@/lib/journal/profile-evidence";
+import { useEvidenceSource } from "@/lib/journal/use-evidence-source";
+import { profileActivity, activityWindow } from "@/lib/profile-activity";
+import { addDaysToKey } from "@/lib/day-key";
+import { ProfileProgress } from "./ProfileProgress";
 
-/**
- * Full account statistics, restored as it was before PR #50 (period, summary, activity heatmap, progress,
- * quests, 8 characteristics, journal, collection, economy, community, records, observations, milestones, export).
- */
-export function StatsTab() {
-  const { dict, showToast } = useApp();
+const action = "inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-xs text-vi hover:bg-s2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
+const section = "min-w-0 space-y-2 rounded-xl border border-line bg-s1/70 p-3";
+
+function StatisticsActivity({ period, timezone, asOf }: { period: ProfileJournalPeriod; timezone: string; asOf: string }) {
+  const { dict, lang } = useApp(), t = dict.profile.statisticsV2;
   const { gameState } = useGame();
-  const { getAllRecords } = useJournal();
-
-  // Stats tab period switch: "7d" | "30d" | "90d" | "all"
-  const [statsPeriod, setStatsPeriod] = useState<"7d" | "30d" | "90d" | "all">("30d");
-  const [activityMetric, setActivityMetric] = useState<"quests" | "xp">("quests");
-
-  const statsMap = calculateStats(gameState);
-  const characterPower = getCharacterPower(statsMap);
-  const statBalance = getStatBalance(statsMap);
-
-  const handleExportJSON = async () => {
-    const scope = captureMarketAccount(() => AppStorage.getUserId());
-    try {
-      const profileData = JSON.parse(exportProfileDataJSON(gameState, getAllRecords()));
-      const marketFocus = await focusStorage.exportSpace(AppStorage.getActiveSpaceId());
-      if (!scope.current()) return;
-      const blob = new Blob([JSON.stringify({ ...profileData, marketFocus }, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const todayStr = new Date().toISOString().split("T")[0];
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `ayra-profile-${gameState.name || "TraderOne"}-${todayStr}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast(dict.profile.statsTab.downloadedToast);
-    } catch { if (scope.current()) showToast(dict.market.focus.exportError); }
-    finally { scope.dispose(); }
-  };
-
-
-  const renderChronicleItem = (entry: ChronicleEntry, idx: number) => {
-    let text = "";
-    if (typeof entry === "string") {
-      text = entry;
-    } else {
-      switch (entry.type) {
-        case "characterCreated":
-          text = dict.chronicleEvents.characterCreated;
-          break;
-        case "questDone":
-          text = formatString(dict.chronicleEvents.questDone, {
-            title: entry.title,
-            xp: entry.xp,
-          });
-          break;
-        case "levelUp":
-          text = formatString(dict.chronicleEvents.levelUp, { level: entry.level });
-          break;
-        case "dailyReward":
-          text = formatString(dict.chronicleEvents.dailyReward, { coins: entry.coins });
-          break;
-        case "firstAction":
-          text = formatString(dict.chronicleEvents.firstAction, {
-            what: dict.chronicleEvents.firstActionKinds[entry.kind] ?? entry.kind,
-            coins: entry.coins,
-            xp: entry.xp,
-          });
-          break;
-        case "personalPath": {
-          // QH-8.5: a completed personal path, with the XP it actually paid
-          const category = dict.personalQuests.categories[entry.category]?.name ?? entry.category;
-          text = entry.rank
-            ? formatString(dict.chronicleEvents.personalPath, { category, rank: dict.personalQuests.ranks[entry.rank], days: entry.days, xp: entry.xp })
-            : formatString(dict.chronicleEvents.personalPathNoRank, { category, days: entry.days });
-          break;
-        }
-        case "weekTrophy":
-          text = formatString(dict.chronicleEvents.weekTrophy, { name: dict.questsPage.q2.boss.names[entry.boss] ?? entry.boss });
-          break;
-        case "planChanged":
-          text = formatString(dict.chronicleEvents.planChanged, { plan: entry.plan });
-          break;
-        case "itemEquipped": {
-          const itemObj = entry.itemId != null ? ITEMS[entry.itemId] : null;
-          const nameKeyShort = itemObj ? itemObj.nameKey.replace("items.", "") : "";
-          const name =
-            itemObj && (dict.items as any)[nameKeyShort]
-              ? (dict.items as any)[nameKeyShort]
-              : entry.name || "";
-          text = formatString(dict.chronicleEvents.itemEquipped, { name });
-          break;
-        }
-        case "itemUnequipped": {
-          const slotKey = SLOT_KEY_MAP[entry.slot as SlotName] || "top";
-          const slotName = (dict.slots as any)[slotKey] || entry.slot;
-          text = formatString(dict.chronicleEvents.itemUnequipped, { name: slotName });
-          break;
-        }
-        case "titleSelected":
-          text = `${dict.chronicleEvents.profileUpdated}: ${entry.titleId}`;
-          break;
-        case "titleUnlocked":
-          text = `${dict.chronicleEvents.profileUpdated}: ${entry.titleId}`;
-          break;
-        case "achievementUnlocked": {
-          const achKey = entry.achievementId || "";
-          const achTitle =
-            achKey && (dict.profile.achievements as any)[achKey]
-              ? (dict.profile.achievements as any)[achKey]
-              : entry.title || "";
-          text = formatString(dict.chronicleEvents.achievementUnlocked, {
-            title: achTitle,
-          });
-          break;
-        }
-        case "postPublished":
-          text = dict.chronicleEvents.postPublished;
-          break;
-        case "profileUpdated":
-          text = dict.chronicleEvents.profileUpdated;
-          break;
-        case "legacy":
-          text = formatString(dict.chronicleEvents.legacy, { text: entry.text });
-          break;
-        default:
-          text = JSON.stringify(entry);
-      }
-    }
-
-    return (
-      <div key={idx} className="flex items-center gap-2.5 p-2.5 rounded-xl border border-line/60 bg-s2/40 text-xs text-tx">
-        <span className="w-2 h-2 rounded-full bg-vi flex-none" />
-        <span className="truncate">{text}</span>
+  const data = profileActivity(gameState.dailyStats, period, timezone, asOf);
+  const [metric, setMetric] = useState<"quests" | "xp">("quests");
+  const [offset, setOffset] = useState(0), [columns, setColumns] = useState(7);
+  const grid = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = grid.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setColumns(Math.max(7, Math.min(14, Math.floor((el.clientWidth + 4) / 24)))));
+    observer.observe(el); return () => observer.disconnect();
+  }, [data?.recordedDays]);
+  const end = data ? addDaysToKey(data.to, -offset) : "";
+  // UTC arithmetic on already resolved civil date keys, never elapsed local/DST hours.
+  const remaining = data?.from ? Math.max(1, Math.round((Date.parse(`${end}T12:00:00Z`) - Date.parse(`${data.from}T12:00:00Z`)) / 86400000) + 1) : columns * 7;
+  const days = data ? activityWindow(gameState.dailyStats, end, data.from, Math.min(columns * 7, remaining), metric) : [];
+  const date = (key: string) => new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`));
+  const total = data?.[metric];
+  return <section className={section} aria-labelledby="statistics-activity-title" data-testid="statistics-activity">
+    <header className="flex flex-wrap items-center justify-between gap-2"><h2 id="statistics-activity-title" className="text-sm font-semibold">{t.activity}</h2>
+      <div role="group" aria-label={t.activity} className="flex gap-1">{(["quests", "xp"] as const).map(value => <button key={value} type="button" aria-pressed={metric === value} onClick={() => setMetric(value)} className={`${action} ${metric === value ? "bg-vi/15 text-tx" : "text-mu"}`}>{value === "quests" ? t.quests : t.questXP}</button>)}</div>
+    </header>
+    <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs"><strong className="text-lg tabular-nums" data-testid="statistics-activity-value">{total?.value === null || !total ? "—" : total.value}</strong><span className="text-mu">{data && formatString(t.recorded,{n:data.recordedDays})}</span></div>
+    {data && data.recordedDays > 0 && <>
+      <div className="flex items-center justify-between gap-1 text-xs text-mu"><button type="button" className={action} aria-label={t.previous} disabled={!data.from || days[0]?.date <= data.from} onClick={() => setOffset(n => n + columns * 7)}><ChevronLeft size={14} aria-hidden="true"/></button><span className="min-w-0 text-center">{date(days[0].date)} – {date(end)}</span><button type="button" className={action} aria-label={t.next} disabled={offset === 0} onClick={() => setOffset(n => Math.max(0,n - columns * 7))}><ChevronRight size={14} aria-hidden="true"/></button></div>
+      <div ref={grid} className="grid min-w-0 gap-1" style={{gridTemplateColumns:`repeat(${columns}, minmax(0, 1fr))`}} data-testid="statistics-activity-grid">
+        {days.map(day => {const unavailable = !data.from || day.date < data.from; const value=day.value;const label=formatString(t.day,{date:date(day.date),value:value===null?t.noData:metric==="xp"?`${value} XP`:value});return <button type="button" key={day.date} aria-label={label} title={label} data-value={value===null?"unknown":value} disabled={unavailable} className={`h-4 min-w-0 rounded-[3px] border focus-visible:outline-2 focus-visible:outline-vi disabled:opacity-30 ${value===null?"border-line/50 bg-transparent":value===0?"border-line bg-s2": "border-vi/60 bg-vi/60"}`} />;})}
       </div>
-    );
-  };
+      {total && total.known < data.recordedDays && <p className="text-[11px] text-mu">{formatString(t.known,{known:total.known,total:data.recordedDays})}</p>}
+    </>}
+    {!data?.recordedDays && <p className="text-xs text-mu">{t.noData}</p>}
+    <details className="text-xs text-mu"><summary className="min-h-8 cursor-pointer rounded text-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">{t.sources}</summary><p className="pt-1">{t.activityHint}</p></details>
+  </section>;
+}
 
-
-  const statIcons: Record<StatKey, React.ComponentType<{ size?: number | string; className?: string }>> = {
-    discipline: Shield,
-    trading: TrendingUp,
-    intelligence: Brain,
-    focus: Target,
-    psychology: Smile,
-    knowledge: BookOpen,
-    endurance: Activity,
-    strength: Zap,
-  };
-
-  // Heatmap generation for 26 weeks
-  const today = new Date();
-  const heatmapDays = Array.from({ length: 26 * 7 }).map((_, i) => {
-    const d = new Date(today);
-    d.setDate(d.getDate() - (26 * 7 - 1 - i));
-    const dateStr = d.toISOString().split("T")[0];
-    const isBeforeCreated = dateStr < gameState.createdAt;
-    const record = gameState.dailyStats?.[dateStr];
-    const count = record ? record.totalQuestsCompleted : 0;
-    return { dateStr, isBeforeCreated, count, record };
-  });
-
-
-  return (
-      <div className="space-y-6">
-        {/* Period Selector Header */}
-        <div className="flex items-center justify-between pb-2 border-b border-line">
-          <h3 className="font-serif text-lg font-bold text-tx">
-            {dict.profile.activityProfile}
-          </h3>
-          <div role="group" aria-label={dict.profile.journalEvidence.period} className="flex gap-1 bg-s2/60 p-1 rounded-xl border border-line text-xs">
-            {(["7d", "30d", "90d", "all"] as const).map((p) => {
-              const keyMap: Record<string, "d7" | "d30" | "d90" | "all"> = {
-                "7d": "d7",
-                "30d": "d30",
-                "90d": "d90",
-                all: "all",
-              };
-              return (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setStatsPeriod(p)}
-                  aria-pressed={statsPeriod === p}
-                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                    statsPeriod === p ? "bg-pri text-white font-bold" : "text-mu hover:text-tx"
-                  }`}
-                >
-                  {dict.profile.statsTab.periodSelector[keyMap[p]]}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* BLOCK 1: Summary (Сводка) */}
-        <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-3">
-          <b className="text-xs font-bold text-tx block">{dict.profile.statsTab.summary.title}</b>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-            <div className="p-2.5 rounded-lg border border-line/50 bg-s1">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.summary.characterPower}</span>
-              <b className="text-base font-bold text-vi font-mono">{characterPower}</b>
-            </div>
-            <div className="p-2.5 rounded-lg border border-line/50 bg-s1">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.summary.levelXp}</span>
-              <b className="text-sm font-bold text-tx font-mono">{dict.topbar.level} {gameState.level} · {gameState.xp} XP</b>
-            </div>
-            <div className="p-2.5 rounded-lg border border-line/50 bg-s1">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.summary.daysWithAyra}</span>
-              <b className="text-sm font-bold text-tx font-mono">
-                {Math.max(1, Math.ceil((Date.now() - new Date(gameState.createdAt).getTime()) / (1000 * 60 * 60 * 24)))}
-              </b>
-              <span className="text-[9px] text-mu italic block">{dict.profile.statsTab.calculatedFromUpdate}</span>
-            </div>
-            <div className="p-2.5 rounded-lg border border-line/50 bg-s1">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.summary.activeDays}</span>
-              <b className="text-sm font-bold text-tx font-mono">
-                {Object.values(gameState.dailyStats || {}).filter((d) => d.totalQuestsCompleted > 0 || d.isRestDay).length}
-              </b>
-            </div>
-            <div className="p-2.5 rounded-lg border border-line/50 bg-s1">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.summary.streak}</span>
-              <b className="text-sm font-bold text-tx font-mono">{gameState.currentStreak} / {gameState.bestStreak}</b>
-            </div>
-            <div className="p-2.5 rounded-lg border border-line/50 bg-s1">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.summary.questsCompleted}</span>
-              <b className="text-sm font-bold text-tx font-mono">{gameState.history.length}</b>
-            </div>
-          </div>
-        </div>
-
-        {/* BLOCK 2: Activity Heatmap (26 weeks / 12 mobile) */}
-        <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-3">
-          <div className="flex justify-between items-center">
-            <b className="text-xs font-bold text-tx">{dict.profile.statsTab.activity.title}</b>
-            <div className="flex gap-1 text-[10px]">
-              <button
-                type="button"
-                onClick={() => setActivityMetric("quests")}
-                className={`px-2 py-0.5 rounded border cursor-pointer ${activityMetric === "quests" ? "border-vi bg-pri/30 text-tx" : "border-line text-mu"}`}
-              >
-                {dict.profile.statsTab.activity.toggleQuests}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActivityMetric("xp")}
-                className={`px-2 py-0.5 rounded border cursor-pointer ${activityMetric === "xp" ? "border-vi bg-pri/30 text-tx" : "border-line text-mu"}`}
-              >
-                {dict.profile.statsTab.activity.toggleXp}
-              </button>
-            </div>
-          </div>
-
-          {/* Heatmap Grid */}
-          <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto py-1">
-            {heatmapDays.map((day, i) => {
-              let cellBg = "bg-s2/20 border-line/30";
-              let tooltip = `${day.dateStr}: ${dict.profile.statsTab.noDataYet}`;
-
-              if (!day.isBeforeCreated) {
-                if (day.count === 0) {
-                  cellBg = "bg-s2/60 border-line";
-                  tooltip = `${day.dateStr}: ${dict.profile.statsTab.noActivity}`;
-                } else if (day.count === 1) {
-                  cellBg = "bg-vi/40 border-vi/50";
-                  tooltip = `${day.dateStr}: 1`;
-                } else if (day.count === 2) {
-                  cellBg = "bg-vi/70 border-vi";
-                  tooltip = `${day.dateStr}: 2`;
-                } else {
-                  cellBg = "bg-go border-go text-black";
-                  tooltip = `${day.dateStr}: ${day.count}`;
-                }
-              }
-
-              return (
-                <div
-                  key={i}
-                  title={tooltip}
-                  className={`w-3 h-3 rounded-[3px] border ${cellBg} transition-colors`}
-                />
-              );
-            })}
-          </div>
-        </div>
-
-        {/* BLOCK 3: Progress Chart */}
-        <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-3">
-          <b className="text-xs font-bold text-tx block">{dict.profile.statsTab.progress.title}</b>
-          <div className="h-20 flex items-center justify-center bg-s1 rounded-xl p-2 border border-line/50">
-            <Sparkline points={[10, 20, 15, 30, 45, 60, 50, 75, 80]} isUp={true} />
-          </div>
-          <div className="text-[11px] text-mu flex justify-between">
-            <span>{dict.profile.statsTab.progress.levelsReached}</span>
-            <span className="font-mono text-tx">{dict.topbar.level} 1 ({gameState.createdAt}) → {dict.topbar.level} {gameState.level}</span>
-          </div>
-        </div>
-
-        {/* BLOCK 4: Quests Breakdown */}
-        <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-3 text-xs">
-          <b className="font-bold text-tx block">{dict.profile.statsTab.quests.title}</b>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="p-2 rounded bg-s1 border border-line/40">
-              <span className="text-[10px] text-mu block">{dict.slots.all}</span>
-              <b className="text-sm font-mono text-tx">{gameState.history.length}</b>
-            </div>
-            <div className="p-2 rounded bg-s1 border border-line/40">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.quests.completionRate}</span>
-              <b className="text-sm font-mono text-vi">100%</b>
-            </div>
-            <div className="p-2 rounded bg-s1 border border-line/40">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.quests.weeklyAverage}</span>
-              <b className="text-sm font-mono text-tx">{Math.round(gameState.history.length / 2)} {dict.profile.perWeek}</b>
-            </div>
-            <div className="p-2 rounded bg-s1 border border-line/40">
-              <span className="text-[10px] text-mu block">{dict.questsPage.todayTab.restDayToggle}</span>
-              <b className="text-sm font-mono text-tx">{gameState.isRestDay ? 1 : 0}</b>
-            </div>
-          </div>
-        </div>
-
-        {/* BLOCK 5: 8 Characteristic Cards with "What develops" */}
-        <div className="space-y-3">
-          <b className="text-xs font-bold text-tx block">{dict.profile.statsTab.characteristics.title}</b>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            {(Object.keys(statsMap) as StatKey[]).map((key) => {
-              const s = statsMap[key];
-              const IconComp = statIcons[key];
-              const name = dict.stats[s.key] || s.key;
-              const developsCats = GAME_CONFIG.STAT_DEVELOPED_BY_CATEGORIES[key] || [];
-
-              return (
-                <div key={key} className="p-3 rounded-xl border border-line bg-s1 space-y-2">
-                  <div className="flex justify-between items-center">
-                    <div className="flex items-center gap-2">
-                      <IconComp size={16} className="text-vi" />
-                      <b className="text-tx">{name}</b>
-                    </div>
-                    <span className="text-mu text-[11px]">{dict.topbar.level} {s.level}</span>
-                  </div>
-
-                  <div className="text-[10px] text-mu">
-                    <span className="font-semibold">{dict.profile.statsTab.characteristics.develops}</span>{" "}
-                    {developsCats.map((catKey) => (dict.categories as any)[catKey] || catKey).join(", ")}
-                  </div>
-
-                  <div className="flex justify-between text-[11px] text-mu pt-1">
-                    <span>+{s.weeklyGain} {dict.profile.perWeek}</span>
-                    <a href="/quests" className="text-vi font-semibold hover:underline">
-                      {dict.profile.statsTab.characteristics.howToLevel}
-                    </a>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <JournalActivity period={statsPeriod} />
-
-        {/* BLOCK 7: Collection */}
-        <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-2 text-xs">
-          <b className="font-bold text-tx block">{dict.profile.statsTab.collection.title}</b>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-            <div className="p-2 rounded bg-s1 border border-line/40">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.collection.itemsOpened}</span>
-              <b className="text-sm font-mono text-tx">{ITEMS.length}</b>
-            </div>
-            <div className="p-2 rounded bg-s1 border border-line/40">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.collection.equipped}</span>
-              <b className="text-sm font-mono text-vi">{Object.keys(gameState.equipment).length}</b>
-            </div>
-            <div className="p-2 rounded bg-s1 border border-line/40">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.collection.titlesOpened}</span>
-              <b className="text-sm font-mono text-tx">{gameState.unlockedTitles.length}</b>
-            </div>
-            <div className="p-2 rounded bg-s1 border border-line/40">
-              <span className="text-[10px] text-mu block">{dict.profile.statsTab.collection.achievements}</span>
-              <b className="text-sm font-mono text-go">{Object.keys(gameState.achievements).length}/5</b>
-            </div>
-          </div>
-        </div>
-
-        {/* BLOCK 8: Economy */}
-        <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-2 text-xs">
-          <b className="font-bold text-tx block">{dict.profile.statsTab.economy.title}</b>
-          <div className="flex justify-between items-center p-2 rounded bg-s1 border border-line/40">
-            <span>{dict.profile.statsTab.economy.coinsEarned}</span>
-            <b className="text-go font-mono">{gameState.coins} Coins</b>
-          </div>
-        </div>
-
-        {/* BLOCK 9: Community */}
-        <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-2 text-xs">
-          <b className="font-bold text-tx block">{dict.profile.statsTab.community.title}</b>
-          <div className="flex justify-between text-mu">
-            <span>{dict.profile.statsTab.community.posts}: {gameState.posts.length}</span>
-            <span>{dict.profile.statsTab.community.comingSoon}</span>
-          </div>
-        </div>
-
-        {/* BLOCK 10: Records */}
-        <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-2 text-xs">
-          <b className="font-bold text-tx block">{dict.profile.statsTab.records.title}</b>
-          <div className="grid grid-cols-2 gap-2 text-[11px]">
-            <div className="p-2 rounded bg-s1">
-              <span className="text-mu block">{dict.profile.statsTab.records.bestStreak}</span>
-              <b className="text-tx font-mono">{gameState.bestStreak}</b>
-            </div>
-            <div className="p-2 rounded bg-s1">
-              <span className="text-mu block">{dict.profile.statsTab.records.strongestStat}</span>
-              <b className="text-vi font-mono capitalize">{dict.stats[statBalance.strongestStat] || statBalance.strongestStat}</b>
-            </div>
-          </div>
-        </div>
-
-        {/* BLOCK 11: Rules-based Observations */}
-        {(() => {
-          const obs = getProfileObservations(gameState, statsMap);
-          const items: string[] = [];
-
-          if (obs.topCategory) {
-            const catTranslated = (dict.categories as any)[obs.topCategory] || obs.topCategory;
-            items.push(formatString(dict.profile.statsTab.observations.topCategory, { category: catTranslated }));
-          } else {
-            items.push(formatString(dict.profile.statsTab.observations.topCategory, { category: (dict.categories as any)["trading"] || "Trading" }));
-          }
-
-          const weakStatTranslated = dict.stats[obs.growthZone] || obs.growthZone;
-          items.push(formatString(dict.profile.statsTab.observations.growthZone, { stat: weakStatTranslated }));
-
-          if (obs.streakInsight === "strongStreak") {
-            items.push(formatString(dict.profile.statsTab.observations.streakStrong, { streak: gameState.currentStreak }));
-          } else {
-            items.push(dict.profile.statsTab.observations.streakBuilding);
-          }
-
-          if (obs.adviceTextKey === "balancedProfile") {
-            items.push(dict.profile.statsTab.observations.balanced);
-          } else {
-            items.push(dict.profile.statsTab.observations.focusGrowth);
-          }
-
-          return (
-            <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-2 text-xs">
-              <b className="font-bold text-tx block">{dict.profile.statsTab.observations.title}</b>
-              <ul className="space-y-1.5 pl-4 list-disc text-mu leading-relaxed">
-                {items.map((it, idx) => (
-                  <li key={idx}>{it}</li>
-                ))}
-              </ul>
-            </div>
-          );
-        })()}
-
-        {/* BLOCK 12: Recent Milestones */}
-        <div className="p-4 rounded-xl border border-line bg-s2/40 space-y-2 text-xs">
-          <b className="font-bold text-tx block">{dict.profile.statsTab.milestones.title}</b>
-          <div className="space-y-1 max-h-40 overflow-y-auto">
-            {gameState.chronicle.slice(0, 10).map(renderChronicleItem)}
-          </div>
-        </div>
-
-        {/* Export JSON Button */}
-        <div className="pt-2 flex justify-center">
-          <button
-            type="button"
-            onClick={handleExportJSON}
-            className="btn text-xs py-2 px-5 flex items-center gap-2 cursor-pointer"
-          >
-            <Download size={15} />
-            <span>{dict.profile.statsTab.exportJsonBtn}</span>
-          </button>
-        </div>
-
-        {/* Footer Disclaimer */}
-        <p className="text-[11px] text-mu italic text-center pt-2">
-          {dict.profile.statsTab.footerDisclaimer}
-        </p>
-      </div>
-  );
+export function StatsTab({ period = "30d", onPeriodChange }: { period?: ProfileJournalPeriod; onPeriodChange?: (period: ProfileJournalPeriod) => void }) {
+  const { dict, lang } = useApp(), t = dict.profile.statisticsV2, j = dict.profile.journalEvidence;
+  const { isLoaded } = useGame(), { isSpaceReady } = useAuth();
+  const { snapshot, readiness, timezone } = useEvidenceSource();
+  const asOf = new Date().toISOString();
+  const { evidence, statistics: s } = profileJournalEvidence(snapshot, readiness, period, timezone, asOf);
+  if (!isLoaded || !isSpaceReady) return <p role="status" className="p-3 text-sm text-mu">{j.loading}</p>;
+  const coverage = (known: number) => formatString(j.coverage,{known,total:s?.closedCount??0});
+  const cards = s ? [
+    {id:"closed",label:j.closed,value:String(s.closedCount),hint:null},
+    {id:"r",label:j.result,value:formatFinance(s.r.result,"R",null,lang),hint:s.closedCount>0 && s.r.known<s.closedCount ? coverage(s.r.known):null},
+    {id:"winrate",label:j.winRate,value:s.outcomes.winRate===null?"—":`${Math.round(s.outcomes.winRate*100)}%`,hint:s.outcomes.unknown?coverage(s.closedCount-s.outcomes.unknown):null},
+    {id:"opened",label:t.openings,value:String(s.openedCount),hint:null},
+  ] : [];
+  return <div className="min-w-0 space-y-3" data-testid="statistics-v2">
+    <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"><h1 className="text-sm font-semibold">{t.title}</h1><Link href="/journal?tab=reports" className={action}>{j.reports} →</Link>
+      <div role="group" aria-label={j.period} className="flex w-full flex-wrap gap-1 rounded-lg bg-s2/40 p-1">{(["7d","30d","90d","all"] as const).map(value => <button key={value} type="button" aria-pressed={period===value} onClick={() => onPeriodChange?.(value)} className={`${action} flex-1 ${period===value?"bg-pri text-white":"text-mu"}`}>{dict.profile.statsTab.periodSelector[value==="all"?"all":value==="7d"?"d7":value==="90d"?"d90":"d30"]}</button>)}</div>
+      <p className="py-1 text-xs text-mu">{j.allAccounts} · {t.calendar}</p>
+    </header>
+    <div className="space-y-3" data-testid="profile-journal" data-state={evidence.status} data-period={period}>
+      {!s ? <p role="status" className="text-sm text-mu">{evidence.status==="loading"?j.loading:j.invalid}</p> : <>
+        {!["local","cloud_confirmed"].includes(evidence.status) && <p role="status" className="text-xs text-mu">{j.incomplete}</p>}
+        <section className={section} aria-labelledby="statistics-results-title"><h2 id="statistics-results-title" className="text-sm font-semibold">{t.results}</h2><dl className="grid grid-cols-2 gap-2" data-testid="profile-kpi-grid">{cards.map(card => <div key={card.id} className="min-w-0 rounded-lg border border-line/70 bg-s2/30 p-2.5" data-testid={`profile-metric-${card.id}`}><dt className="break-words text-[11px] text-mu">{card.label}</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{card.value}</dd>{card.hint && <p className="mt-1 text-[11px] text-mu">{card.hint}</p>}</div>)}</dl>{!s.closedCount&&!s.openedCount && <p className="text-xs text-mu">{j.empty}</p>}</section>
+        <section className={section} aria-labelledby="statistics-process-title"><h2 id="statistics-process-title" className="text-sm font-semibold">{t.process}</h2>
+          <dl className="grid grid-cols-2 gap-2 text-xs" data-testid="profile-plan-facts">{[[j.plans,evidence.selected!.plannedDays],[j.preparation,evidence.selected!.confirmedPreparationDays],[j.reviews,evidence.selected!.completedReviewDays]].map(([label,value])=><div key={label} className="min-w-0 rounded-lg bg-s2/30 p-2"><dt className="break-words text-mu">{label}</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{value}</dd></div>)}
+            <div data-testid="profile-metric-process" className="min-w-0 rounded-lg bg-s2/30 p-2"><dt className="text-mu">{j.process}</dt><dd className="mt-1 text-lg font-semibold">{s.process.avgScore===null?"—":`${s.process.avgScore}/100`}</dd><p className="text-[11px] text-mu">{s.closedCount?coverage(s.process.rated):j.noScore}</p></div>
+          </dl>
+          <details className="text-xs text-mu"><summary className="min-h-8 cursor-pointer rounded text-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">{t.sources}</summary><div className="space-y-2 pt-1"><p>{t.openingsHint}</p><p>{t.processHint}</p><p>{t.history}</p><p>{j.rules}: {s.process.compliancePercent===null?"—":`${s.process.compliancePercent}%`} · {formatString(j.assessed,{n:s.process.assessed})}</p><p>{j.source}</p><Link href="/journal?tab=plan" className={action}>{dict.profile.overviewV3.openPlan} →</Link></div></details>
+        </section>
+      </>}
+    </div>
+    {readiness.profileReady && <StatisticsActivity key={`${readiness.owner}:${period}`} period={period} timezone={timezone} asOf={asOf}/>}
+    <ProfileProgress key={readiness.owner}/>
+  </div>;
 }

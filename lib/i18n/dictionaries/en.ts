@@ -3806,6 +3806,17 @@ recover: "Recover local draft",
     notFoundText: "The address may have changed. Find the topic on the Academy map.",
   },
   profile: {
+    display: {
+      title: "Profile display", hint: "Overview sections. Saved immediately on this device, separately for each profile. Your data is kept.",
+      plan: "Plan and preparation", trading: "Trading activity", progress: "AYRA progress", reset: "Reset display", error: "Could not save display settings. Check storage access.", settings: "Profile settings",
+    },
+    statisticsV2: {
+      title: "Statistics", results: "Trading results", process: "Plan and process", openings: "Openings in period", openingsHint: "By opening date, including trades that have since closed.",
+      processHint: "Saved user assessments and checkmarks. Preparation and completing a review do not prove plan compliance.",
+      activity: "AYRA activity", quests: "Quests", questXP: "Quest XP", activityHint: "Saved daily records only. A missing record does not mean zero activity; historical days and XP sources may be incomplete.",
+      recorded: "Days with records: {n}", known: "Data: {known} of {total} recorded days", noData: "No saved data", zero: "No activity", previous: "Previous days", next: "Next days", day: "{date}: {value}",
+      extended: "Game attributes and progress", now: "Current state · independent of period", levelXP: "Level and XP towards next level", balance: "Coins balance", collection: "Collection", available: "Available items", pending: "Pending review: {n}", legacy: "Accepted legacy achievements: {n}", verified: "Verified achievements", emptyChronicle: "No saved milestones yet.", calendar: "Profile calendar days", sources: "Details and sources", history: "The current plan cannot confirm historical risk compliance. Empty assessments do not count as completion.",
+    },
     journalEvidence: {
       title: "Trading activity", period: "Trading period", allAccounts: "All trading accounts",
       source: "From AYRA journal records", closed: "Closed trades", result: "Result in R",

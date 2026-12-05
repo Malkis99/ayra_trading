@@ -79,6 +79,7 @@ test("J3-C: A → Guest → B → A hides other owners' Profile statistics", asy
     await p.clock.setFixedTime(new Date(AUDIT_NOW)); await p.reload(); await check(p);
     await p.getByRole("tab", { name: "Статистика", exact: true }).click();
     await expect(p.getByRole("tabpanel")).toHaveAttribute("id", "profile-panel-stats");
+    await p.getByTestId("statistics-progress").locator("summary").click();
     await p.getByTestId("profile-content-scroll").evaluate(el => { el.scrollTop = 600; });
     await expect.poll(() => p.evaluate(() => Object.keys(sessionStorage).filter(key => key.endsWith(":desktop:stats")).map(key => sessionStorage.getItem(key)))).toContain("600");
     await p.goto("/settings/account"); await p.getByRole("button", { name: "Выйти", exact: true }).click();
@@ -102,6 +103,36 @@ test("J3-C: A → Guest → B → A hides other owners' Profile statistics", asy
     await p.goto("/settings/account"); await p.getByRole("button", { name: "Выйти", exact: true }).click(); await p.waitForURL(u => u.pathname === "/login");
     await signIn(p, email); await p.waitForURL(u => !u.pathname.startsWith("/login")); await p.goto("/profile"); await check(p);
     await p.getByRole("tab", { name: "Статистика", exact: true }).click();
+    await expect(p.getByTestId("statistics-progress")).toHaveAttribute("open", "");
     await expect.poll(() => p.getByTestId("profile-content-scroll").evaluate(el => el.scrollTop)).toBe(600);
   } finally { await a.close(); }
+});
+
+test("Profile display: local A / Guest / B preferences survive reconnect and never sync to another device", async ({ browser }) => {
+  // The preceding logout test revokes its session; each device needs a fresh independent login.
+  const a=await browser.newContext(), p=await a.newPage();
+  const device=await browser.newContext(), q=await device.newPage();
+  const errors:string[]=[];p.on("pageerror",e=>errors.push(e.message));q.on("pageerror",e=>errors.push(e.message));
+  const edit=async(page:Page)=>{await page.getByTestId("profile-settings").click();await expect(page.getByTestId("profile-display-settings")).toBeVisible();};
+  const close=async(page:Page)=>{await page.getByRole("button",{name:ru.profile.edit.close,exact:true}).click();await expect(page.getByTestId("overview-header")).toBeVisible();};
+  const logout=async()=>{await p.goto("/settings/account");await p.getByRole("button",{name:"Выйти",exact:true}).click();await p.waitForURL(u=>u.pathname==="/login");};
+  try {
+    await signIn(p,email);await p.waitForURL(u=>!u.pathname.startsWith("/login"));
+    await p.goto("/profile");await expect(p.getByTestId("overview-trader")).toHaveAttribute("data-state","cloud_confirmed");
+    await edit(p);await a.setOffline(true);
+    await p.getByRole("checkbox",{name:ru.profile.display.plan,exact:true}).uncheck();
+    await p.getByRole("checkbox",{name:ru.profile.display.trading,exact:true}).uncheck();
+    await a.setOffline(false);await close(p);await p.reload();await expect(p.getByTestId("overview-header")).toBeVisible();
+    await expect(p.getByTestId("overview-plan")).toHaveCount(0);await expect(p.getByTestId("overview-trader")).toHaveCount(0);await expect(p.getByTestId("overview-progress")).toBeVisible();
+    await signIn(q,email);await q.waitForURL(u=>!u.pathname.startsWith("/login"));await q.goto("/profile");await expect(q.getByTestId("overview-trader")).toHaveAttribute("data-state","cloud_confirmed");await expect(q.getByTestId("overview-plan")).toBeVisible();
+    await logout();await p.evaluate(()=>localStorage.setItem("ayra_guest_dismissed","1"));await p.goto("/profile");await expect(p.getByTestId("overview-trader")).toHaveAttribute("data-state","local");
+    await edit(p);await p.getByRole("checkbox",{name:ru.profile.display.progress,exact:true}).uncheck();await close(p);await expect(p.getByTestId("overview-plan")).toBeVisible();await expect(p.getByTestId("overview-progress")).toHaveCount(0);
+    await p.evaluate(()=>localStorage.removeItem("ayra_guest_dismissed"));await signIn(p,second);await p.waitForURL(u=>!u.pathname.startsWith("/login"));await p.goto("/profile");
+    await expect(p.getByTestId("overview-plan")).toBeVisible();await expect(p.getByTestId("overview-trader")).toBeVisible();await expect(p.getByTestId("overview-progress")).toBeVisible();
+    await edit(p);await p.getByRole("checkbox",{name:ru.profile.display.plan,exact:true}).uncheck();await close(p);
+    await logout();await signIn(p,email);await p.waitForURL(u=>!u.pathname.startsWith("/login"));await p.goto("/profile");
+    await expect(p.getByTestId("overview-header")).toBeVisible();await expect(p.getByTestId("overview-plan")).toHaveCount(0);await expect(p.getByTestId("overview-trader")).toHaveCount(0);await expect(p.getByTestId("overview-progress")).toBeVisible();
+    await edit(p);await p.getByRole("button",{name:ru.profile.display.reset}).click();await close(p);await expect(p.getByTestId("overview-plan")).toBeVisible();await expect(p.getByTestId("overview-trader")).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {await a.close();await device.close();}
 });
