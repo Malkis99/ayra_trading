@@ -19,12 +19,14 @@ import type { AvatarAppearance } from "@/lib/avatar";
 import type { SlotName } from "@/lib/items";
 import { useProfileScroll } from "@/components/profile/use-profile-scroll";
 import styles from "@/components/profile/ProfileLayout.module.css";
+import { useProfileDisplay } from "@/components/profile/use-profile-display";
+import type { ProfileJournalPeriod } from "@/lib/journal/profile-evidence";
 
-const PROFILE_TABS = ["overview", "stats", "wardrobe", "achievements", "coins", "edit"] as const;
-type ProfileTab = (typeof PROFILE_TABS)[number];
+const PROFILE_TABS = ["overview", "stats", "wardrobe", "achievements", "coins"] as const;
+type ProfileTab = (typeof PROFILE_TABS)[number] | "edit";
 
 function isTab(v: string | null): v is ProfileTab {
-  return !!v && (PROFILE_TABS as readonly string[]).includes(v);
+  return v === "edit" || (!!v && (PROFILE_TABS as readonly string[]).includes(v));
 }
 
 /** ?tab= value -> tab; links from before this layout still work (settings -> edit, character -> wardrobe). */
@@ -58,6 +60,18 @@ export default function ProfilePage() {
   const scroll = useProfileScroll(tab);
   const fromParam = params.get("from");
   const editFrom: ProfileTab = isTab(fromParam) && fromParam !== "edit" ? fromParam : "overview";
+  const navigationTab = tab === "edit" ? editFrom : tab;
+  const { owner } = useProfileDisplay();
+  const [statsSelection, setStatsSelection] = useState<{ owner: string; period: ProfileJournalPeriod }>({ owner, period: "30d" });
+  const statsPeriod = statsSelection.owner === owner ? statsSelection.period : "30d";
+  const previousTab = useRef(tab);
+  useEffect(() => {
+    if (previousTab.current === "edit" && tab !== "edit") {
+      const target = tab === "overview" ? document.querySelector<HTMLElement>('[data-testid="profile-settings"]') : null;
+      (target ?? document.getElementById(`profile-tab-${navigationTab}`))?.focus({ preventScroll: true });
+    }
+    previousTab.current = tab;
+  }, [tab, navigationTab]);
   const t = dict.profile.tabsV3;
   const c = dict.profile.characterV2;
 
@@ -178,19 +192,19 @@ export default function ProfilePage() {
       </aside>
       <div className={styles.right}>
         <div className={styles.tabs} data-testid="profile-tabs">
-          <Tabs idPrefix="profile" label={t.label} value={tab} onChange={go} items={PROFILE_TABS.map((id) => ({ id, label: t[id] }))} />
+          <Tabs idPrefix="profile" label={t.label} value={navigationTab} onChange={go} items={PROFILE_TABS.map((id) => ({ id, label: t[id] }))} />
         </div>
         <div ref={scroll.content} className={styles.content} data-testid="profile-content-scroll">
       <section
         role="tabpanel"
-        id={`profile-panel-${tab}`}
-        aria-labelledby={`profile-tab-${tab}`}
+        id={`profile-panel-${navigationTab}`}
+        aria-labelledby={`profile-tab-${navigationTab}`}
         key={tab}
         tabIndex={0}
         className={`${styles.panel} motion-safe:animate-[ayraFade_200ms_ease-out]`}
       >
         {tab === "overview" && <OverviewTab onOpenAchievements={() => go("achievements")} onEditProfile={() => go("edit")} />}
-        {tab === "stats" && <StatsTab />}
+        {tab === "stats" && <StatsTab period={statsPeriod} onPeriodChange={period => setStatsSelection({ owner, period })} />}
         {tab === "wardrobe" && (
           <div className="space-y-4">
             <AppearanceSection draft={draft} onChange={setDraft} dirty={appearanceDirty} onSave={saveDraft} onReset={() => setDraft({ ...saved })} />

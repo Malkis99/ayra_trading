@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Award, Check, ChevronDown, Coins, Pencil } from "lucide-react";
+import { Award, Check, ChevronDown, Coins, Settings } from "lucide-react";
 import { useAuth } from "@/lib/auth/auth-context";
 import { xpForNextLevel } from "@/lib/game";
 import { TITLES_CATALOG, titleDisplayName } from "@/lib/titles";
@@ -16,6 +16,7 @@ import { questReward } from "@/lib/quests";
 import { recentAchievementViews } from "@/lib/journal/identity-evidence";
 import { JournalActivity } from "./JournalActivity";
 import { OverviewPlan } from "./OverviewPlan";
+import { useProfileDisplay } from "./use-profile-display";
 
 const action = "inline-flex min-h-8 items-center rounded text-xs font-semibold text-vi hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
 
@@ -29,7 +30,7 @@ function OverviewHeader({ onEditProfile }: { onEditProfile: () => void }) {
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2">
           <h1 className="min-w-0 break-all font-serif text-2xl font-bold leading-tight" data-testid="profile-nickname">{gameState.name}</h1>
-          <button type="button" onClick={onEditProfile} aria-label={dict.profile.edit.pencil} title={dict.profile.edit.pencil} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-mu hover:bg-s2 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"><Pencil size={15} aria-hidden="true" /></button>
+          <button type="button" data-testid="profile-settings" onClick={onEditProfile} aria-label={dict.profile.display.settings} title={dict.profile.display.settings} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-mu hover:bg-s2 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"><Settings size={15} aria-hidden="true" /></button>
         </div>
         <p className="text-xs font-semibold text-vi"><span className="sr-only">{h.rank}: </span>{titleDisplayName(dict, title.id)}</p>
       </div>
@@ -49,6 +50,7 @@ function OverviewHeader({ onEditProfile }: { onEditProfile: () => void }) {
 }
 
 export function OverviewTab({ onOpenAchievements, onEditProfile }: { onOpenAchievements: () => void; onEditProfile: () => void }) {
+  const { display } = useProfileDisplay();
   const { dict, lang } = useApp(), { gameState, gameDay, economy, isLoaded } = useGame(), { isSpaceReady } = useAuth();
   const t = dict.profile.overviewV3, o = dict.profile.overviewV2;
   const server = economy.mode === "cloud_active" ? economy.achievements : null;
@@ -58,9 +60,9 @@ export function OverviewTab({ onOpenAchievements, onEditProfile }: { onOpenAchie
   if (!isLoaded || !isSpaceReady) return <p role="status" className="p-3 text-sm text-mu">{t.loading}</p>;
   return <div className="space-y-3" data-testid="overview-v3">
     <OverviewHeader onEditProfile={onEditProfile} />
-    <OverviewPlan />
-    <JournalActivity testId="overview-trader" compact />
-    <section className="space-y-2 rounded-xl border border-line bg-s1/70 p-3" aria-label={t.progress}>
+    {display.plan && <OverviewPlan />}
+    {display.trading && <JournalActivity testId="overview-trader" compact />}
+    {display.progress && <section className="space-y-2 rounded-xl border border-line bg-s1/70 p-3" aria-label={t.progress} data-testid="overview-progress">
       <h2 className="text-sm font-semibold">{t.progress}</h2>
       <div data-testid="overview-achievements">
         <header className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-xs font-semibold">{o.achievementsTitle}</h3><button type="button" className={action} onClick={onOpenAchievements}>{o.allAchievements} →</button></header>
@@ -76,6 +78,6 @@ export function OverviewTab({ onOpenAchievements, onEditProfile }: { onOpenAchie
       <details className="group border-t border-line pt-1" data-testid="overview-goals"><summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">{formatString(t.goals, { n: gameState.customGoals.length })}<ChevronDown size={13} aria-hidden="true" className="text-mu group-open:rotate-180" /></summary>
         {gameState.customGoals.length ? <ul className="space-y-1 text-xs">{gameState.customGoals.slice(0,4).map(g => <li key={g.id} className="break-words rounded-lg bg-s2/40 px-2 py-1.5">{g.title}</li>)}</ul> : <p className="text-xs text-mu">{t.noGoals}</p>}<Link className={action} href="/quests">{o.manageGoals} →</Link>
       </details>
-    </section>
+    </section>}
   </div>;
 }

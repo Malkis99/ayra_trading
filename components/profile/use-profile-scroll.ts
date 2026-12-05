@@ -39,7 +39,9 @@ export function useProfileScroll(view: string) {
     const remember = (element: HTMLElement, scrollView: string) => {
       const target = profileScrollStorage.read(owner, scrollView, desktop);
       let restoring = true;
-      const current = () => AppStorage.getActiveSpaceId() === owner && window.location.pathname + window.location.search === url;
+      // CSS can clamp scrollTop before React commits the new media-query snapshot.
+      // Such events belong to neither the old pane nor its saved viewport position.
+      const current = () => AppStorage.getActiveSpaceId() === owner && window.location.pathname + window.location.search === url && desktopSnapshot() === desktop;
       const save = () => {
         if (restoring || !current()) return;
         profileScrollStorage.write(owner, scrollView, desktop, element.scrollTop);

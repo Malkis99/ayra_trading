@@ -1,6 +1,8 @@
 import { test, expect, type BrowserContext } from "@playwright/test";
 import { confirmTradeClosedNow, pickOption, openTradeSection, openJournalTab } from "./helpers/forms";
 import { ru } from "../lib/i18n/dictionaries/ru";
+import { downloadProfileJSON } from "./helpers/profile-export";
+import { readFileSync } from "node:fs";
 
 // Controlled time and data (TEST-FIX):
 // - the browser clock is fixed and the browser time zone is given: the wizard takes the day-reset zone from the browser,
@@ -135,10 +137,12 @@ test.describe("T6d Prop Rules Tracker E2E Flow", () => {
     // 10. Verify Export JSON contains propRules
     await page.goto("/profile");
     await page.getByRole("tab", { name: "Статистика" }).click();
-    const downloadPromise = page.waitForEvent("download");
-    await page.click("button:has-text('Экспортировать мои данные (JSON)')");
-    const download = await downloadPromise;
+    const download = await downloadProfileJSON(page, ru.profile.statsTab.exportJsonBtn);
     expect(download.suggestedFilename()).toContain(".json");
+    const payload = JSON.parse(readFileSync((await download.path())!, "utf8"));
+    const account = payload.journal.accounts.find((row: { name: string }) => row.name === "My FTMO Account");
+    expect(account.propRules).toBeTruthy();
+    expect(JSON.stringify(account.propRules)).toContain("Funded Phase");
   });
 
   test("Mobile Viewport Layout Check (360px)", async ({ page }) => {

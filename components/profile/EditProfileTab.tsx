@@ -18,6 +18,7 @@ import {
   type SocialNetwork,
 } from "@/lib/profile";
 import { formatString } from "@/lib/i18n";
+import { ProfileDisplaySettings } from "./ProfileDisplaySettings";
 
 const BIO_MAX = 160;
 const NONE = "none";
@@ -218,6 +219,7 @@ export function EditProfileTab({ onExit, onDirtyChange, saveRef }: Props = {}) {
           </button>
         </div>
       )}
+      <ProfileDisplaySettings />
       <Card title={dict.profile.settingsV2.profileSection}>
         <Input
           label={e.nickname}
