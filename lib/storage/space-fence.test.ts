@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { eraseFenced, FENCE_OPEN_TIMEOUT_MS, FenceError, fenceHolds, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
+import { eraseFenced, FENCE_OPEN_TIMEOUT_MS, FenceError, fenceDeletedSpaces, fenceHolds, markFenceDeleted, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
 import { fakeLocks, type FakeLocks } from "./fake-locks.test-helper";
 
 // The space fence (lib/storage/space-fence.ts): serialized writes between tabs, erase as a commit point, crash and timeout.
@@ -414,5 +414,28 @@ describe("the writer is checked after the lock and right before the commit (fina
     expect(checks).toBe(2); // passed at the lock, refused in the transaction
     setFenceDepsForTests({ idb, locks, lockTimeoutMs: 200 });
     expect(await log()).toBeNull();
+  });
+});
+
+describe("AC-4a: the deleted mark of a space", () => {
+  it("reading the marks never creates the database; marking creates it and keeps the epoch", async () => {
+    expect(await fenceDeletedSpaces()).toEqual([]);
+    expect((await idb.databases()).map((d) => d.name)).toEqual([]);
+    await writeFenced(S, ["log"], 0, () => ({ puts: { log: "a" }, value: null }));
+    await markFenceDeleted(S);
+    expect(await fenceDeletedSpaces()).toEqual([S]);
+    expect(await readFenced(S, ["log"])).toMatchObject({ epoch: 0, erase: "done", deleted: true, records: { log: "a" } });
+  });
+
+  it("a marked space refuses every write inside the transaction (deleted); the mark is not data: fenceHolds counts only records", async () => {
+    await markFenceDeleted(S);
+    expect(await refusal(append(0, "x"))).toBe("deleted");
+    expect(await fenceHolds(S)).toBe(false);
+  });
+
+  it("without IndexedDB marking and reading reject (unavailable): never taken for none", async () => {
+    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 200 });
+    expect(await refusal(markFenceDeleted(S))).toBe("unavailable");
+    expect(await refusal(fenceDeletedSpaces())).toBe("unavailable");
   });
 });

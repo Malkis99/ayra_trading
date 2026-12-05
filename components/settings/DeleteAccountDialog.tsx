@@ -6,6 +6,8 @@ import { useApp } from "@/lib/context";
 import { useAuth } from "@/lib/auth/auth-context";
 import { AppStorage } from "@/lib/storage";
 import { eraseAfterServerDeletion } from "@/lib/storage/account-erase";
+import { classifyDeletionResponse, confirmServerDeletion, confirmationKept, type DeletionAnswer } from "@/lib/storage/account-deletion";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { Button, Modal } from "@/components/ui";
 import { PasswordInput } from "@/components/ui/forms";
 
@@ -77,13 +79,17 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
     if (busy || !confirmed || !user) return;
     setBusy(true);
     setError(null);
-    // AC-4a: written down before the server is asked, so this device can remember afterwards that its copy is to be
-    // erased; when that cannot be written (storage full) the deletion does not start
+    // AC-4a (the deletion contract, lib/storage/account-deletion.ts): «pending» is written down before the server is asked,
+    // so this device can tell afterwards that it asked; when that cannot be written (storage full) the deletion does not start
     if (!AppStorage.reserveAccountDeletion(user.id)) {
       setError("device_storage_full");
       setBusy(false);
       return;
     }
+    const userId = user.id;
+    let answer: DeletionAnswer = "unknown";
+    let body: { state?: string; error?: string; listed?: number; gone?: number } = {};
+    let status = 0;
     try {
       const res = await fetch("/api/account/delete", {
         method: "POST",
@@ -91,28 +97,55 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
         cache: "no-store",
         body: JSON.stringify({ confirm: phrase.trim(), ...(method === "password" ? (password ? { password } : {}) : code.trim() ? { code: code.trim() } : {}) }),
       });
-      const body = (await res.json().catch(() => ({}))) as { state?: string; error?: string; listed?: number; gone?: number };
-      if (res.ok && body.state === "deleted") {
-        const userId = user.id;
-        // no tab of this device writes the account again; signed out; then this device's copy erased (journal, game,
-        // screenshots in the browser's database, Focus)
-        AppStorage.markAccountDeleted(userId);
+      status = res.status;
+      body = (await res.json().catch(() => ({}))) as typeof body;
+      answer = classifyDeletionResponse(status, body);
+      // 401: no valid session at the route — ended, or the account is gone. The session's own token asks the auth server.
+      if (answer === "check_session") answer = await askSession();
+    } catch {
+      answer = "unknown"; // no answer: the request may or may not have reached the server
+    }
+    try {
+      if (answer === "deleted") {
+        // the confirmation is written before the sign-out removes the session — the only other way to ask the server later
+        const kept = confirmationKept(await confirmServerDeletion(userId));
+        // signed out: no tab of this device writes the account again. When neither store took the confirmation, the
+        // session cannot be kept either (it would keep the deleted account the active space, taking writes); signing out
+        // frees the room it took, and the confirmation is written again
         await signOut().catch(() => undefined);
-        // the server part is done and is not asked again; an unfinished erase of this device is said so, and the notice
-        // (also on the sign-in screen) offers finishing it
+        const remembered = kept || AppStorage.markAccountDeleted(userId);
         const erasedHere = await eraseAfterServerDeletion(userId);
-        // never a local success that did not happen; when even the mark could not be kept, the person is told what to do
-        showToast(erasedHere ? t.done : AppStorage.isAccountDeleted(userId) ? t.doneCopyLeft : t.doneNotRemembered);
+        if (erasedHere) AppStorage.cancelAccountDeletion(userId);
+        // never a local success that did not happen. Not remembered and not erased: the pending record stays, so this
+        // device offers erasing its copy as one whose result it does not know (A2); the person is told so now
+        showToast(erasedHere ? t.done : remembered ? t.doneCopyLeft : t.doneNotRemembered);
         router.replace("/login");
         return;
       }
-      AppStorage.cancelAccountDeletion(user.id); // the account lives on (a network failure below keeps «pending»: it counts for nothing)
-      showError(body, res.status);
+      if (answer === "refused") AppStorage.cancelAccountDeletion(userId); // the account lives on
+      // in progress on the server or unknown: «pending» stays (it gives no right); the session stays to ask with
+      if (answer === "unknown") setError("result_unknown");
+      else showError(body, status);
       setLeft(typeof body.listed === "number" && typeof body.gone === "number" ? Math.max(0, body.listed - body.gone) : null);
-    } catch {
-      setError("unavailable");
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** 401 at the route: the auth server is asked about the session's own token. Gone → deleted; anything else → unknown. */
+  const askSession = async (): Promise<DeletionAnswer> => {
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) return "unknown";
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) return "unknown";
+      const check = await supabase.auth.getUser(token);
+      if (check.data.user) return "unknown"; // the account exists, yet the route refused the session: not a refusal of the deletion
+      const e = check.error as { code?: string; message?: string } | null;
+      return e && (e.code === "user_not_found" || /sub claim in JWT does not exist/i.test(e.message || "")) ? "deleted" : "unknown";
+    } catch {
+      return "unknown";
     }
   };
 

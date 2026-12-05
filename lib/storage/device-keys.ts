@@ -18,7 +18,7 @@ export const DEVICE_KEYS = [
   // e2e builds only: a test asks to see the Journal setup window (lib/journal/setup-window.ts)
   "ayra_e2e_setup_window",
   // Q4.7-Б1: accounts deleted on the server whose space this device must never write again (ids only, the same ids its
-  // own keys «ayra:<id>:…» already carry; nothing else)
+  // own keys «ayra:<id>:…» already carry; nothing else). AC-4a: only read now (older devices); never written again
   "ayra_deleted_accounts",
   // of those, the ones whose copy this device erased completely or found absent (ids only), so it is not looked for again
   "ayra_deleted_erased",
@@ -27,10 +27,12 @@ export const DEVICE_KEYS = [
 export type DeviceKey = (typeof DEVICE_KEYS)[number];
 
 /**
- * AC-4a: one key per account whose deletion this device asked the server for (`ayra_account_deletion:<id>`, the id only):
- * «pending» before the request, «deleted» once the server confirmed it (lib/storage/index.ts, reserveAccountDeletion).
+ * AC-4a, the deletion contract (lib/storage/account-deletion.ts), the id only in each key:
+ * `ayra_account_deletion:<id>` = «pending» — this device asked the server and holds no answer (gives no right);
+ * `ayra_account_deleted:<id>` = «1» — the server confirmed the deletion (only ever added, never removed or rewritten).
  */
 export const ACCOUNT_DELETION_PREFIX = "ayra_account_deletion:";
+export const ACCOUNT_DELETED_PREFIX = "ayra_account_deleted:";
 
 const DEVICE_KEYS_SET = new Set<string>(DEVICE_KEYS);
 
@@ -38,5 +40,5 @@ const DEVICE_KEYS_SET = new Set<string>(DEVICE_KEYS);
  * Checks if a given key is registered as a device-wide key.
  */
 export function isDeviceKey(key: string): boolean {
-  return DEVICE_KEYS_SET.has(key) || key.startsWith(ACCOUNT_DELETION_PREFIX);
+  return DEVICE_KEYS_SET.has(key) || key.startsWith(ACCOUNT_DELETION_PREFIX) || key.startsWith(ACCOUNT_DELETED_PREFIX);
 }

@@ -2,12 +2,13 @@ import "fake-indexeddb/auto";
 import { IDBFactory, IDBObjectStore as FakeObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppStorage } from "./index";
-import { deleteAccountDeviceData, deletedAccountsWithDeviceCopy, eraseAfterServerDeletion } from "./account-erase";
+import { deleteAccountDeviceData, deletedAccountsWithDeviceCopy, deletionsOnDevice, eraseAfterServerDeletion, eraseUnconfirmedCopy } from "./account-erase";
+import { classifyDeletionResponse, confirmServerDeletion, confirmationKept, confirmedDeletions, unknownDeletions } from "./account-deletion";
 import { deleteGuestData, exportGuestData } from "./profile-transfer";
 import {
   ACADEMY_BACKUPS, ACADEMY_EXPORT_UNAVAILABLE, ACADEMY_RECORD, loadAcademyProgress, MAX_BACKUPS, resetAcademyProgressForTests, subscribeAcademyProgress, updateAcademyProgress,
 } from "./academy-progress";
-import { eraseFenced, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
+import { eraseFenced, fenceDeletedSpaces, markFenceDeleted, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
 import { fakeLocks, type FakeLocks } from "./fake-locks.test-helper";
 import { planDrafts } from "./plan-drafts";
 import { ayraTradesFrom } from "@/lib/journal/import/parsers/ayra";
@@ -507,8 +508,9 @@ describe("IndexedDB cannot be checked: unknown, never empty — every erase refu
       AppStorage.setUserId(null);
       if (value === null) localStorage.removeItem(OLD_REGISTRY);
       else localStorage.setItem(OLD_REGISTRY, value);
+      AppStorage.markAccountDeleted(A); // the server's confirmation, written before the erase (the deletion contract)
       off();
-      expect(await eraseAfterServerDeletion(A)).toBe(false); // A was not marked deleted first: no fallback clear either
+      expect(await eraseAfterServerDeletion(A)).toBe(false); // refused: no fallback clear either
       expect(accountKeys(A)).toContain(`ayra:${A}:ayra_lang_note`);
       expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
       back();
@@ -728,67 +730,46 @@ describe("an erase refused at the lock (busy) removes nothing anywhere (audit MA
     expect(await readFenced(SA, [])).toMatchObject({ epoch: 0, erase: "done" });
   };
 
-  for (const marked of [false, true]) {
-    it(`the audit's sequence (A ${marked ? "" : "not "}marked deleted first): timeout → false, Academy and Journal both kept; after release the repeat erases both`, async () => {
-      await seedA();
-      if (marked) AppStorage.markAccountDeleted(A);
-      const release = holdShared(SA);
-      expect(await eraseAfterServerDeletion(A)).toBe(false);
-      await intact(); // nothing removed: no clean-up outside the erase
-      expect(AppStorage.isAccountDeleted(A)).toBe(true); // marked, so the notice offers it
-      expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
-      release();
-      expect(await eraseAfterServerDeletion(A)).toBe(true);
-      expect(journal(A)).toBeNull();
-      expect(accountKeys(A)).toEqual([]);
-      expect(await rawOf(SA)).toBeNull();
-      expect(await readFenced(SA, [])).toMatchObject({ epoch: 1, erase: "done" });
-      expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
-    });
-  }
+  it("the audit's sequence (confirmed first, as the contract orders): timeout → false, Academy and Journal both kept; after release the repeat erases both", async () => {
+    await seedA();
+    expect(confirmationKept(await confirmServerDeletion(A))).toBe(true);
+    const release = holdShared(SA);
+    expect(await eraseAfterServerDeletion(A)).toBe(false);
+    await intact(); // nothing removed: no clean-up outside the erase
+    expect(AppStorage.isAccountDeleted(A)).toBe(true); // confirmed, so the notice offers it
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+    release();
+    expect(await eraseAfterServerDeletion(A)).toBe(true);
+    expect(journal(A)).toBeNull();
+    expect(accountKeys(A)).toEqual([]);
+    expect(await rawOf(SA)).toBeNull();
+    expect(await readFenced(SA, [])).toMatchObject({ epoch: 1, erase: "done", deleted: true });
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+  });
 
-  it("the «deleted» mark cannot be written (storage full) and the lock is busy: false, nothing removed; both erases waited and were refused", async () => {
+  it("the confirmation key cannot be written (storage full) and the lock is busy: the database keeps the confirmation; false, nothing removed", async () => {
     await seedA();
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key: string, value: string) {
-      if (key === "ayra_deleted_accounts") throw new DOMException("full", "QuotaExceededError");
+      if (key.startsWith("ayra_account_deleted:")) throw new DOMException("full", "QuotaExceededError");
       return setItem.call(this, key, value);
     };
     const release = holdShared(SA);
     try {
+      expect(await confirmServerDeletion(A)).toEqual({ local: false, database: true });
       expect(await eraseAfterServerDeletion(A)).toBe(false);
     } finally {
       Storage.prototype.setItem = setItem;
       release();
     }
     await intact();
-  });
-
-  it("neither mark can be written (list and deletion record), the lock is free: the repeated fenced erase removes everything (and only through the fence)", async () => {
-    await seedA();
-    const setItem = Storage.prototype.setItem;
-    let refused = 0;
-    Storage.prototype.setItem = function (key: string, value: string) {
-      const mark = key === "ayra_deleted_accounts" || key.startsWith("ayra_account_deletion:");
-      if (mark && refused++ < 2) throw new DOMException("full", "QuotaExceededError");
-      return setItem.call(this, key, value);
-    };
-    // the first erase fails after its commit point (a database part), so the mark is needed and cannot be written
-    const broken = vi.spyOn(planDrafts, "clear").mockRejectedValueOnce(new Error("disk"));
-    try {
-      expect(await eraseAfterServerDeletion(A)).toBe(true);
-    } finally {
-      Storage.prototype.setItem = setItem;
-      broken.mockRestore();
-    }
-    expect(accountKeys(A)).toEqual([]);
-    expect(await rawOf(SA)).toBeNull();
-    expect(await readFenced(SA, [])).toMatchObject({ erase: "done" });
-    expect(AppStorage.isAccountDeleted(A)).toBe(true); // written again once there was room
+    expect(await confirmedDeletions()).toEqual([A]);
+    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
   });
 
   it("an erase failing for another reason (a database part, after its commit point): false, the Journal is not cleared outside the erase; the repeat finishes", async () => {
     await seedA();
+    await confirmServerDeletion(A);
     const broken = vi.spyOn(planDrafts, "clear").mockRejectedValueOnce(new Error("disk"));
     expect(await eraseAfterServerDeletion(A)).toBe(false);
     broken.mockRestore();
@@ -809,21 +790,28 @@ describe("an erase refused at the lock (busy) removes nothing anywhere (audit MA
   });
 });
 
-describe("the account deletion record: pending → deleted → completed (audit MAJOR, round 7)", () => {
-  const RECORD = (id: string) => `ayra_account_deletion:${id}`;
-  /** Refuses writes of the keys matched while `full` is on (storage full for them); everything else is written. */
+describe("the deletion contract: pending → confirmed (only ever added) → erase → completed (derived) (AC-4a, final architecture A + A2)", () => {
+  const PENDING = (id: string) => `ayra_account_deletion:${id}`;
+  const CONFIRMED = (id: string) => `ayra_account_deleted:${id}`;
+  /** Refuses writes of the matched keys (storage full for them) until restored; everything else is written. */
   const fullFor = (match: (key: string) => boolean) => {
     const setItem = Storage.prototype.setItem;
-    const state = { full: true };
     Storage.prototype.setItem = function (key: string, value: string) {
-      if (state.full && match(key)) throw new DOMException("full", "QuotaExceededError");
+      if (match(key)) throw new DOMException("full", "QuotaExceededError");
       return setItem.call(this, key, value);
     };
-    return { state, restore: () => { Storage.prototype.setItem = setItem; } };
+    return () => {
+      Storage.prototype.setItem = setItem;
+    };
   };
   const holdShared = (space: string) => {
     let release!: () => void;
     void locks.request(`ayra:space-fence:${space}`, { mode: "shared" }, () => new Promise<void>((r) => (release = r)));
+    return () => release();
+  };
+  const holdExclusive = (space: string) => {
+    let release!: () => void;
+    void locks.request(`ayra:space-fence:${space}`, { mode: "exclusive" }, () => new Promise<void>((r) => (release = r)));
     return () => release();
   };
   const journal = (id: string) => localStorage.getItem(`ayra:${id}:ayra_journal_v1`);
@@ -832,154 +820,266 @@ describe("the account deletion record: pending → deleted → completed (audit 
     await update(space, mark());
     localStorage.setItem(`ayra:${id}:ayra_journal_v1`, JSON.stringify({ trades: [{ id: `${id}-t` }] }));
   };
+  /** A reload: nothing in memory, only what the stores keep. */
+  const reload = () => resetAcademyProgressForTests();
 
-  it("pending gives no right: not deleted, not offered, the living account still writes", async () => {
+  it("D3 — the route's replies by their contract: only an explicit refusal drops pending; 401 is asked about, 410 is deleted, the rest unknown", () => {
+    expect(classifyDeletionResponse(200, { state: "deleted" })).toBe("deleted");
+    expect(classifyDeletionResponse(410, { error: "account_deletion_no_user" })).toBe("deleted");
+    expect(classifyDeletionResponse(401, { error: "not_signed_in" })).toBe("check_session");
+    for (const status of [400, 403, 404, 405, 429]) expect(classifyDeletionResponse(status, { error: "x" })).toBe("refused");
+    expect(classifyDeletionResponse(503, { error: "files_left", retry: true, state: "files_listed" })).toBe("in_progress");
+    expect(classifyDeletionResponse(409, { error: "foreign_object", retry: true, state: "requested" })).toBe("in_progress");
+    expect(classifyDeletionResponse(409, { error: "x" })).toBe("unknown");
+    expect(classifyDeletionResponse(503, { error: "unavailable", retry: true })).toBe("unknown");
+    expect(classifyDeletionResponse(200, {})).toBe("unknown"); // a 200 whose body could not be read
+    expect(classifyDeletionResponse(200, { state: "files_listed" })).toBe("unknown");
+    expect(classifyDeletionResponse(500, null)).toBe("unknown");
+    expect(classifyDeletionResponse(502, "<html>")).toBe("unknown");
+  });
+
+  it("pending gives no right: not deleted, not offered as deleted, the living account still writes (localStorage and Academy)", async () => {
     await seed(A, SA);
     expect(AppStorage.reserveAccountDeletion(A)).toBe(true);
-    expect(localStorage.getItem(RECORD(A))).toBe("pending");
+    expect(localStorage.getItem(PENDING(A))).toBe("pending");
     expect(AppStorage.isAccountDeleted(A)).toBe(false);
-    expect(AppStorage.deletedAccounts()).toEqual([]);
+    expect(await confirmedDeletions()).toEqual([]);
     AppStorage.setItem("ayra_lang_note", "still", A);
     expect(localStorage.getItem(`ayra:${A}:ayra_lang_note`)).toBe("still");
     expect((await update(SA, mark("topic_biases"))).ok).toBe(true);
+    // the active account's own pending is never «unknown» (its session answers at the next start)
+    expect(await deletionsOnDevice()).toEqual({ deleted: [], unknown: [] });
     AppStorage.setUserId(B);
-    expect(await deletedAccountsWithDeviceCopy()).toEqual([]); // a pending account's copy is never offered
-  });
-
-  it("the server refuses: cancel drops pending only; a «deleted» record is never dropped by cancel", () => {
-    AppStorage.reserveAccountDeletion(A);
-    AppStorage.cancelAccountDeletion(A);
-    expect(localStorage.getItem(RECORD(A))).toBeNull();
-    AppStorage.reserveAccountDeletion(B);
-    AppStorage.markAccountDeleted(B);
-    AppStorage.cancelAccountDeletion(B);
-    expect(AppStorage.isAccountDeleted(B)).toBe(true);
+    expect(await deletionsOnDevice()).toEqual({ deleted: [], unknown: [A] }); // only the A2 choice, never «deleted»
   });
 
   it("storage full before the request: reserve is false, nothing of the user's data is touched", async () => {
     await seed(A, SA);
     const before = { ...localStorage };
-    const full = fullFor((k) => k.startsWith("ayra_account_deletion:"));
+    const restore = fullFor((k) => k.startsWith("ayra_account_deletion:"));
     try {
       expect(AppStorage.reserveAccountDeletion(A)).toBe(false);
     } finally {
-      full.restore();
+      restore();
     }
     expect({ ...localStorage }).toEqual(before);
     expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
   });
 
-  it("confirmed while the list cannot be written: the reserved record becomes «deleted» in place; writes into A are stopped", async () => {
+  it("the confirmation is written to both stores; Academy writes are refused by the database mark itself in every tab (here: with the localStorage key lost)", async () => {
     await seed(A, SA);
-    AppStorage.reserveAccountDeletion(A);
-    const full = fullFor((k) => k === "ayra_deleted_accounts");
-    try {
-      AppStorage.markAccountDeleted(A);
-    } finally {
-      full.restore();
-    }
-    expect(localStorage.getItem("ayra_deleted_accounts")).toBeNull();
-    expect(localStorage.getItem(RECORD(A))).toBe("deleted");
-    expect(AppStorage.isAccountDeleted(A)).toBe(true);
-    expect(AppStorage.deletedAccounts()).toEqual([A]);
-    AppStorage.setItem("ayra_after", "x", A); // the write guard holds
-    expect(localStorage.getItem(`ayra:${A}:ayra_after`)).toBeNull();
+    expect(await confirmServerDeletion(A)).toEqual({ local: true, database: true });
+    expect(localStorage.getItem(CONFIRMED(A))).toBe("1");
+    expect(await fenceDeletedSpaces()).toEqual([SA]);
+    localStorage.removeItem(CONFIRMED(A)); // a tab that never saw the key (or the key lost on its own)
+    reload();
+    expect(await update(SA, mark("topic_biases"))).toEqual({ ok: false, reason: "deleted" });
+    expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
   });
 
-  it("the audit's sequence: list refused + lock busy → false, both kept; after restore and release, a reload still offers A; the notice's erase removes all of A", async () => {
+  it("D1 — monotonic: a stale tab's reserve and a competing refusal never take a confirmation back", async () => {
     await seed(A, SA);
-    AppStorage.reserveAccountDeletion(A); // the dialog, before asking the server
-    AppStorage.setUserId(B); // signed out of A
-    const full = fullFor((k) => k === "ayra_deleted_accounts");
+    AppStorage.reserveAccountDeletion(A); // tab 1 and tab 2 both open the dialog
+    await confirmServerDeletion(A); // tab 2: the server confirmed
+    // tab 1 had not seen it: its reserve writes «pending» again, then its own request is answered with a refusal
+    localStorage.setItem(PENDING(A), "pending");
+    expect(AppStorage.reserveAccountDeletion(A)).toBe(true);
+    AppStorage.cancelAccountDeletion(A);
+    expect(localStorage.getItem(CONFIRMED(A))).toBe("1");
+    expect(AppStorage.isAccountDeleted(A)).toBe(true);
+    expect(await fenceDeletedSpaces()).toEqual([SA]);
+    AppStorage.setUserId(B);
+    expect(await deletionsOnDevice()).toEqual({ deleted: [A], unknown: [] });
+  });
+
+  it("two tabs at once: confirm and cancel of A, confirm of B, run concurrently — every confirmation kept, nothing lost", async () => {
+    AppStorage.reserveAccountDeletion(A);
+    AppStorage.reserveAccountDeletion(B);
+    await Promise.all([confirmServerDeletion(A), Promise.resolve().then(() => AppStorage.cancelAccountDeletion(A)), confirmServerDeletion(B)]);
+    expect(AppStorage.deletedAccounts().sort()).toEqual([A, B]);
+    expect((await fenceDeletedSpaces()).sort()).toEqual([SA, SB]);
+  });
+
+  it("D2 — the shared list is never written; an older device's list is still read; the confirmation stays after the erase, so a copy brought back is offered again", async () => {
+    await seed(A, SA);
+    AppStorage.setUserId(null);
+    await confirmServerDeletion(A);
+    await confirmServerDeletion(B);
+    expect(localStorage.getItem("ayra_deleted_accounts")).toBeNull();
+    await deleteAccountDeviceData(A);
+    expect(localStorage.getItem(CONFIRMED(A))).toBe("1"); // never removed: no «settled» step that another tab could undo
+    expect((await readFenced(SA, [])).deleted).toBe(true);
+    expect(await deletionsOnDevice()).toEqual({ deleted: [], unknown: [] });
+    // an older device's list (Q4.7-Б1) counts as before
+    const C = "33333333-3333-3333-3333-333333333333";
+    localStorage.setItem("ayra_deleted_accounts", JSON.stringify([C]));
+    localStorage.setItem(`ayra:${C}:ayra_journal_v1`, "{}");
+    expect(AppStorage.isAccountDeleted(C)).toBe(true);
+    expect((await deletionsOnDevice()).deleted).toEqual([C]);
+    // a key of A written back by an old tab (D7, outside AC-4a) is visible and erasable again
+    localStorage.setItem(`ayra:${A}:ayra_journal_v1`, "{}");
+    expect((await deletionsOnDevice()).deleted.sort()).toEqual([A, C].sort());
+  });
+
+  it("an older build's «deleted» value in the pending key is read as a confirmation and never turned back into pending", () => {
+    localStorage.setItem(PENDING(A), "deleted");
+    expect(AppStorage.isAccountDeleted(A)).toBe(true);
+    expect(AppStorage.reserveAccountDeletion(A)).toBe(true);
+    AppStorage.cancelAccountDeletion(A);
+    expect(localStorage.getItem(PENDING(A))).toBe("deleted");
+    expect(AppStorage.pendingDeletions()).toEqual([]);
+  });
+
+  it("the audit's sequence (round 7): key refused + lock busy → false, both kept; after a reload A is offered from the database's confirmation; the erase removes all of A", async () => {
+    await seed(A, SA);
+    AppStorage.reserveAccountDeletion(A);
+    AppStorage.setUserId(B);
+    const restore = fullFor((k) => k.startsWith("ayra_account_deleted:"));
     const release = holdShared(SA);
     try {
-      AppStorage.markAccountDeleted(A); // the server confirmed
+      expect(await confirmServerDeletion(A)).toEqual({ local: false, database: true });
       expect(await eraseAfterServerDeletion(A)).toBe(false);
     } finally {
-      full.restore();
+      restore();
     }
     expect(journal(A)).toContain(`${A}-t`);
     expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
     release();
-    resetAcademyProgressForTests(); // a reload: nothing in memory, only what is stored
-    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
+    reload();
+    expect(await deletionsOnDevice()).toEqual({ deleted: [A], unknown: [] });
     await deleteAccountDeviceData(A); // what the notice calls
     expect(accountKeys(A)).toEqual([]);
     expect(await rawOf(SA)).toBeNull();
-    // completed: the list holds A now (there is room), the record is no longer needed
-    expect(JSON.parse(localStorage.getItem("ayra_deleted_accounts")!)).toEqual([A]);
-    expect(localStorage.getItem(RECORD(A))).toBeNull();
-    expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
+    expect(await deletionsOnDevice()).toEqual({ deleted: [], unknown: [] });
   });
 
-  it("neither the list nor the record can be written after the request: false, nothing removed, A not claimed erased (the dialog says what to do)", async () => {
+  it("neither store takes the confirmation (key refused, IndexedDB off): not kept, nothing removed; pending stays, so A is offered as unknown (A2) and the person's erase removes all of A", async () => {
     await seed(A, SA);
     AppStorage.reserveAccountDeletion(A);
     AppStorage.setUserId(B);
-    const full = fullFor((k) => k === "ayra_deleted_accounts" || k.startsWith("ayra_account_deletion:"));
-    const release = holdShared(SA);
+    const restore = fullFor((k) => k.startsWith("ayra_account_deleted:"));
+    setFenceDepsForTests({ idb: null, locks, lockTimeoutMs: 300 });
     try {
-      AppStorage.markAccountDeleted(A);
-      expect(await eraseAfterServerDeletion(A)).toBe(false);
-      expect(AppStorage.isAccountDeleted(A)).toBe(false); // → «could not be erased or remembered: clear the site's data»
+      expect(confirmationKept(await confirmServerDeletion(A))).toBe(false);
+      expect(await eraseAfterServerDeletion(A)).toBe(false); // the erase cannot check the database either: refused
     } finally {
-      full.restore();
-      release();
+      restore();
+      setFenceDepsForTests({ idb, locks, lockTimeoutMs: 300 });
     }
+    expect(AppStorage.isAccountDeleted(A)).toBe(false); // → the dialog says «not remembered» and points to the A2 erase
     expect(journal(A)).toContain(`${A}-t`);
     expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
-    expect(localStorage.getItem(RECORD(A))).toBe("pending"); // still only pending: no right to erase a living account
+    expect(localStorage.getItem(PENDING(A))).toBe("pending");
+    reload();
+    expect(await deletionsOnDevice()).toEqual({ deleted: [], unknown: [A] });
+    await eraseUnconfirmedCopy(A);
+    expect(accountKeys(A)).toEqual([]);
+    expect(await rawOf(SA)).toBeNull();
+    expect(localStorage.getItem(PENDING(A))).toBeNull();
+    expect(AppStorage.isAccountDeleted(A)).toBe(false); // the person's erase is no confirmation of the server
+    expect(await deletionsOnDevice()).toEqual({ deleted: [], unknown: [] });
   });
 
-  it("other accounts: a pending B and a living C are never offered; a deleted A that is active is not offered or erased", async () => {
+  it("A2 protects: the active account, a confirmed one, one without pending and every other space are refused or untouched", async () => {
     const C = "33333333-3333-3333-3333-333333333333";
     await seed(B, SB);
-    localStorage.setItem(`ayra:${C}:ayra_journal_v1`, "{}");
-    AppStorage.reserveAccountDeletion(B);
     await seed(A, SA);
+    localStorage.setItem(`ayra:${C}:ayra_journal_v1`, "{}");
     AppStorage.reserveAccountDeletion(A);
-    const full = fullFor((k) => k === "ayra_deleted_accounts");
-    try {
-      AppStorage.markAccountDeleted(A);
-    } finally {
-      full.restore();
-    }
-    // A is the active space here (a tab that still shows it): its erase is refused, nothing removed
-    await expect(deleteAccountDeviceData(A)).rejects.toThrow(/signing out/);
+    // A is the active space: no A2 choice, the erase refused, nothing removed
+    expect((await deletionsOnDevice()).unknown).toEqual([]);
+    await expect(eraseUnconfirmedCopy(A)).rejects.toThrow(/unknown/);
     expect(journal(A)).toContain(`${A}-t`);
     AppStorage.setUserId(null);
-    expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
-    expect(journal(B)).not.toBeNull();
+    await expect(eraseUnconfirmedCopy(C)).rejects.toThrow(/unknown/); // no pending: a living account's copy
+    await confirmServerDeletion(B);
+    AppStorage.reserveAccountDeletion(B);
+    await expect(eraseUnconfirmedCopy(B)).rejects.toThrow(/unknown/); // confirmed: the ordinary erase, not A2
+    await update("guest", mark("topic_biases"));
+    await eraseUnconfirmedCopy(A);
+    expect(accountKeys(A)).toEqual([]);
+    expect(journal(B)).toContain(`${B}-t`);
     expect(localStorage.getItem(`ayra:${C}:ayra_journal_v1`)).toBe("{}");
+    expect(await studied("guest")).toEqual(["topic_biases"]);
+    expect(await studied(SB)).toEqual(["topic_risk_mgmt"]);
   });
 
-  it("two tabs at once: A and B reserved, A confirmed while B is cancelled — each record is its own key, nothing lost", async () => {
-    await Promise.all([Promise.resolve().then(() => AppStorage.reserveAccountDeletion(A)), Promise.resolve().then(() => AppStorage.reserveAccountDeletion(B))]);
-    await Promise.all([Promise.resolve().then(() => AppStorage.markAccountDeleted(A)), Promise.resolve().then(() => AppStorage.cancelAccountDeletion(B))]);
-    expect(localStorage.getItem(RECORD(A))).toBe("deleted");
-    expect(localStorage.getItem(RECORD(B))).toBeNull();
-    expect(AppStorage.deletedAccounts()).toEqual([A]);
+  it("A2 refused at the lock (another tab writes A's Academy): nothing removed, pending kept, the choice stays offered", async () => {
+    await seed(A, SA);
+    AppStorage.reserveAccountDeletion(A);
+    AppStorage.setUserId(B);
+    const release = holdShared(SA);
+    await expect(eraseUnconfirmedCopy(A)).rejects.toMatchObject({ reason: "busy" });
+    release();
+    expect(journal(A)).toContain(`${A}-t`);
+    expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
+    expect((await deletionsOnDevice()).unknown).toEqual([A]);
   });
 
-  it("deleted on another device (no reservation here, the auth check marks it) while the list is full: a «deleted» record is written if it fits", () => {
-    const full = fullFor((k) => k === "ayra_deleted_accounts");
+  it("the database mark lands while a save waits for the lock: the save is refused inside its transaction (deleted), even with no localStorage mark", async () => {
+    await seed(A, SA);
+    const restore = fullFor((k) => k.startsWith("ayra_account_deleted:"));
+    const release = holdExclusive(SA);
     try {
-      AppStorage.markAccountDeleted(A);
+      const saving = update(SA, mark("topic_biases"));
+      expect(await confirmServerDeletion(A)).toEqual({ local: false, database: true });
+      release();
+      expect(await saving).toEqual({ ok: false, reason: "deleted" });
     } finally {
-      full.restore();
+      restore();
     }
-    expect(localStorage.getItem(RECORD(A))).toBe("deleted");
-    expect(AppStorage.isAccountDeleted(A)).toBe(true);
+    expect(await studied(SA)).toEqual(["topic_risk_mgmt"]);
+  });
+
+  it("the mark is never taken back: repeated marks, an erase and its repeat keep it; it is not data of the space", async () => {
+    await seed(A, SA);
+    AppStorage.setUserId(B);
+    await markFenceDeleted(SA);
+    await markFenceDeleted(SA);
+    await stopErase(SA); // an erase stopped after its commit point
+    expect(await readFenced(SA, [])).toMatchObject({ erase: "started", deleted: true });
+    await deleteAccountDeviceData(A);
+    expect(await readFenced(SA, [])).toMatchObject({ epoch: 2, erase: "done", deleted: true });
+    expect(await fenceDeletedSpaces()).toEqual([SA]);
+    expect(await deletedAccountsWithDeviceCopy([A])).toEqual([]); // the mark alone is no copy left
+  });
+
+  it("localStorage and IndexedDB lost separately: either store alone keeps A confirmed and its copy offered", async () => {
+    await seed(A, SA);
+    AppStorage.setUserId(null);
+    await confirmServerDeletion(A);
+    // localStorage cleared (site data partly removed): the database still says deleted; Academy still held → offered
+    localStorage.clear();
+    expect(await deletionsOnDevice()).toEqual({ deleted: [A], unknown: [] });
+    await deleteAccountDeviceData(A);
+    expect(await rawOf(SA)).toBeNull();
+    // the other way: a fresh database (IndexedDB cleared), the key keeps the confirmation; the keys are offered
+    await seed(B, SB);
+    AppStorage.setUserId(null);
+    await confirmServerDeletion(B);
+    setFenceDepsForTests({ idb: new IDBFactory(), locks, lockTimeoutMs: 300 });
+    expect(await fenceDeletedSpaces()).toEqual([]);
+    expect((await deletionsOnDevice()).deleted).toEqual([B]);
   });
 
   it("records are device keys: not guest data, not exported, not cleared with an account's keys", async () => {
     AppStorage.reserveAccountDeletion(A);
     AppStorage.markAccountDeleted(B);
     AppStorage.setUserId(A);
-    expect(Object.keys((await exportGuestData()).data).some((k) => k.startsWith("ayra_account_deletion:"))).toBe(false);
-    AppStorage.setUserId(B);
+    const exported = Object.keys((await exportGuestData()).data);
+    expect(exported.some((k) => k.startsWith("ayra_account_deletion:") || k.startsWith("ayra_account_deleted:"))).toBe(false);
+    AppStorage.setUserId(A);
     await deleteGuestData();
+    AppStorage.setUserId(null);
     AppStorage.clear(A);
-    expect(localStorage.getItem(RECORD(A))).toBe("pending");
+    AppStorage.clear(B);
+    expect(localStorage.getItem(PENDING(A))).toBe("pending");
+    expect(localStorage.getItem(CONFIRMED(B))).toBe("1");
+  });
+
+  it("unknownDeletions: a pending account confirmed in the database only is never «unknown»", async () => {
+    AppStorage.reserveAccountDeletion(A);
+    await markFenceDeleted(SA);
+    expect(await unknownDeletions()).toEqual([]);
   });
 });

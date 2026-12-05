@@ -2,6 +2,7 @@ import { AppStorage, validateUserId } from "./index";
 import { planDrafts } from "./plan-drafts";
 import { clearFocusSpace, FOCUS_DATABASE } from "./market-focus-db";
 import { eraseFenced, fenceHolds } from "./space-fence";
+import { confirmedDeletions, unknownDeletions } from "./account-deletion";
 
 /**
  * Erasing an account's copy from this device. Light on purpose (no Market Focus logic, no Temporal): the deleted-account
@@ -101,33 +102,32 @@ export async function deleteAccountDeviceData(userId: string): Promise<{ removed
 }
 
 /**
- * The server already deleted the account; erases this device's copy. True only when the copy is fully gone. Never asks the
- * server again. Nothing is ever removed outside the erase itself: what it removed is decided by its own lock and commit
- * point, so an erase refused before that point (the lock busy past its limit, the browser's database not checkable, the
- * account still active) leaves every part of the copy — Academy, Journal, game, databases — as it was.
- *
- * A failed erase only makes sure the «deleted» mark is stored, so the notice keeps offering what is left. Only when that
- * mark itself cannot be stored (storage full) is the erase repeated — through the same fenced erase, which removes the
- * keys and so makes room — and the mark stored again afterwards.
+ * The server already deleted the account (its confirmation is written by the caller, lib/storage/account-deletion.ts);
+ * erases this device's copy. True only when the copy is fully gone. Never asks the server again and never removes anything
+ * outside the fenced erase: an erase refused before its commit point (the lock busy past its limit, the browser's database
+ * not checkable, the account still active) leaves every part of the copy as it was, to be erased again later.
  */
 export async function eraseAfterServerDeletion(userId: string): Promise<boolean> {
   try {
     await deleteAccountDeviceData(userId);
     return true;
   } catch {
-    // never a clean-up of its own here: a refused or failed erase is repeated whole, later
-  }
-  if (!AppStorage.isAccountDeleted(userId)) AppStorage.markAccountDeleted(userId);
-  if (AppStorage.isAccountDeleted(userId)) return false;
-  // the mark could not be written (storage full): the erase itself frees room, then the mark is written again
-  try {
-    await deleteAccountDeviceData(userId);
-    return true;
-  } catch {
     return false;
-  } finally {
-    AppStorage.markAccountDeleted(userId);
   }
+}
+
+/**
+ * AC-4a, A2 (owner decision 2026-12-05): the server's answer about the account's deletion is unknown on this device (a
+ * «pending» record, no confirmation, not the active space) and the person chose, after an explicit confirmation, to erase
+ * this device's copy. Only this device's copy, through the same fenced erase (the active space and every other space stay
+ * protected); the server is not asked and the account there is not touched. The pending record is dropped only once the
+ * copy is gone; a refused or failed erase keeps it, so the choice stays offered.
+ */
+export async function eraseUnconfirmedCopy(userId: string): Promise<void> {
+  validateUserId(userId);
+  if (!(await unknownDeletions()).includes(userId)) throw new Error("Only a copy whose deletion result is unknown is erased here.");
+  await deleteAccountDeviceData(userId);
+  AppStorage.cancelAccountDeletion(userId);
 }
 
 const ERASED_KEY = "ayra_deleted_erased";
@@ -139,10 +139,13 @@ function erasedAccounts(): string[] {
     return [];
   }
 }
-/** Only an account marked deleted is remembered (a later deletion of an account erased before is looked for afresh). */
+/**
+ * Only an account marked deleted is remembered (a later deletion of an account erased before is looked for afresh). Its
+ * pending record is answered now; the confirmation itself stays (it is never removed).
+ */
 function rememberErased(userId: string) {
   if (typeof window === "undefined" || !AppStorage.isAccountDeleted(userId)) return;
-  AppStorage.settleAccountDeletion(userId); // the copy is gone: the deletion record is no longer needed once the list holds it
+  AppStorage.cancelAccountDeletion(userId);
   try {
     const list = erasedAccounts();
     if (!list.includes(userId)) localStorage.setItem(ERASED_KEY, JSON.stringify([...list, userId].slice(-20)));
@@ -210,12 +213,13 @@ async function databasesHold(userId: string): Promise<boolean> {
  * accounts. Only the accounts this device marked deleted are looked at, and only their own databases. A database that
  * cannot be read counts as still holding the copy (the erase stays offered rather than falsely confirmed).
  */
-export async function deletedAccountsWithDeviceCopy(): Promise<string[]> {
+export async function deletedAccountsWithDeviceCopy(confirmed?: string[]): Promise<string[]> {
   if (typeof window === "undefined") return [];
-  const withKeys = AppStorage.deletedAccountsWithLocalData();
+  const ids = confirmed ?? (await confirmedDeletions());
+  const withKeys = AppStorage.deletedAccountsWithLocalData(ids);
   const erased = erasedAccounts();
   const out = [...withKeys];
-  for (const id of AppStorage.deletedAccounts()) {
+  for (const id of ids) {
     if (withKeys.includes(id) || erased.includes(id)) continue;
     try {
       validateUserId(id);
@@ -232,4 +236,49 @@ export async function deletedAccountsWithDeviceCopy(): Promise<string[]> {
     else rememberErased(id);
   }
   return out;
+}
+
+/** Whether anything of the account is still on this device: its keys, or its browser databases (unknown counts as held). */
+async function copyHeld(userId: string): Promise<boolean> {
+  try {
+    for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith(`ayra:${userId}:`)) return true;
+  } catch {
+    return true;
+  }
+  if (typeof indexedDB === "undefined") return true;
+  return databasesHold(userId).catch(() => true);
+}
+
+/**
+ * AC-4a: what the deleted-account notice offers. `deleted` — confirmed deletions whose copy is still here (erase offered);
+ * `unknown` — deletions whose result is unknown here and whose copy is still here (A2: the person may erase this device's
+ * copy). The active space is never in either.
+ */
+export async function deletionsOnDevice(): Promise<{ deleted: string[]; unknown: string[] }> {
+  if (typeof window === "undefined") return { deleted: [], unknown: [] };
+  const confirmed = await confirmedDeletions();
+  const active = AppStorage.getActiveSpaceId();
+  const deleted = (await deletedAccountsWithDeviceCopy(confirmed)).filter((id) => active !== `account:${id}`);
+  const unknown: string[] = [];
+  for (const id of await unknownDeletions(confirmed)) if (await copyHeld(id)) unknown.push(id);
+  return { deleted, unknown };
+}
+
+/** What this device keeps of a profile, read from its own keys only, to show which local profile an erase removes. */
+export function localProfile(id: string): { name: string | null; trades: number } {
+  let name: string | null = null;
+  let trades = 0;
+  try {
+    const game = JSON.parse(localStorage.getItem(`ayra:${id}:ayra_demo_v1`) || "null");
+    if (typeof game?.name === "string" && game.name.trim()) name = game.name.trim();
+  } catch {
+    // no readable game state
+  }
+  try {
+    const journal = JSON.parse(localStorage.getItem(`ayra:${id}:ayra_journal_v1`) || "null");
+    if (Array.isArray(journal?.trades)) trades = journal.trades.filter((x: { deletedAt?: unknown } | null) => x && !x.deletedAt).length;
+  } catch {
+    // no readable journal
+  }
+  return { name, trades };
 }

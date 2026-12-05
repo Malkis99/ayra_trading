@@ -31,6 +31,12 @@
  *   erase a space through the fence either (owner decision 2026-12-05).
  * - **Owner.** A write is told who may write (`allowed`): it is checked after the lock is granted and again inside the
  *   transaction, right before the commit, so a write that waited while the tab switched space is refused.
+ * - **Deleted account (AC-4a).** Once the server confirmed an account's deletion, its space row is marked `deleted`
+ *   (`markFenceDeleted`). The mark is only ever added: nothing clears it, every later row write keeps it (the erase too),
+ *   and every fenced write of the space is refused inside its transaction (`deleted`) — for every tab at once, unlike a
+ *   localStorage mark. It needs no lock: it only adds a refusal, and the transaction alone orders it against the writes.
+ *   It is one of the two stores of the deletion confirmation (lib/storage/account-deletion.ts); it is not data of the
+ *   space, so `fenceHolds` does not count it.
  */
 
 const DB_NAME = "ayra_space_fence";
@@ -45,7 +51,7 @@ export const FENCE_LOCK_TIMEOUT_MS = 5000;
 export const FENCE_OPEN_TIMEOUT_MS = 3000;
 
 export type EraseState = "started" | "done";
-export type FenceReason = "unsupported" | "busy" | "unavailable" | "erased" | "unfinished";
+export type FenceReason = "unsupported" | "busy" | "unavailable" | "erased" | "unfinished" | "deleted";
 
 export class FenceError extends Error {
   constructor(public readonly reason: FenceReason, message?: string) {
@@ -143,6 +149,8 @@ async function database(): Promise<IDBDatabase> {
 interface SpaceRow {
   epoch: number;
   erase: EraseState;
+  /** The server confirmed the deletion of this space's account (only ever set, never cleared). */
+  deleted: boolean;
 }
 
 function rowOf(v: unknown): SpaceRow {
@@ -150,14 +158,20 @@ function rowOf(v: unknown): SpaceRow {
   return {
     epoch: Number.isSafeInteger(o.epoch) && (o.epoch as number) >= 0 ? (o.epoch as number) : 0,
     erase: o.erase === "started" ? "started" : "done",
+    deleted: o.deleted === true,
   };
 }
+
+/** The stored row: every write keeps the deletion mark (it is never taken back). */
+const storedRow = (row: Omit<SpaceRow, "deleted">, deleted: boolean) => ({ ...row, ...(deleted ? { deleted: true } : {}), at: new Date().toISOString() });
 
 export interface FencedState {
   /** Raised by every erase of the space; 0 for a space never erased. */
   epoch: number;
   /** «started» when an erase stopped after its commit point (tab closed, crash) and was not repeated since. */
   erase: EraseState;
+  /** The server confirmed the deletion of the space's account: no fenced write is accepted any more. */
+  deleted: boolean;
   records: Record<string, string | null>;
 }
 
@@ -185,7 +199,7 @@ function transact<T>(
       return;
     }
     const stores = { spaces: tx.objectStore(SPACES), records: tx.objectStore(RECORDS) };
-    const state: FencedState = { epoch: 0, erase: "done", records: {} };
+    const state: FencedState = { epoch: 0, erase: "done", deleted: false, records: {} };
     let failure: unknown = null;
     let value: T;
     let pending = names.length + 1;
@@ -268,6 +282,7 @@ export async function writeFenced<T>(
       allowed(); // the owner as of the commit: a throw aborts the transaction
       if (state.epoch !== epoch) throw new FenceError("erased");
       if (state.erase === "started") throw new FenceError("unfinished");
+      if (state.deleted) throw new FenceError("deleted");
       const out = change(state);
       for (const [name, raw] of Object.entries(out.puts)) {
         if (!names.includes(name)) throw new Error(`Record ${name} was not read in this transaction`);
@@ -301,13 +316,13 @@ export async function eraseFenced<T>(spaceId: string, erase: () => Promise<T>, a
     const db = await database(); // cannot be opened: refused, nothing changed
     await transact(db, "readwrite", spaceId, [], (state, { spaces, records }) => {
       allowed(); // a throw aborts the transaction: nothing is changed
-      spaces.put({ epoch: state.epoch + 1, erase: "started", at: new Date().toISOString() }, spaceId);
+      spaces.put(storedRow({ epoch: state.epoch + 1, erase: "started" }, state.deleted), spaceId);
       records.delete(spaceRange(spaceId));
     }, true);
     announce(spaceId);
     const out = await erase();
     await transact(await database(), "readwrite", spaceId, [], (state, { spaces, records }) => {
-      spaces.put({ epoch: state.epoch, erase: "done", at: new Date().toISOString() }, spaceId);
+      spaces.put(storedRow({ epoch: state.epoch, erase: "done" }, state.deleted), spaceId);
       records.delete(spaceRange(spaceId));
     }, true);
     announce(spaceId);
@@ -343,6 +358,74 @@ export async function fenceHolds(spaceId: string): Promise<boolean> {
       count = records.result;
     };
     tx.oncomplete = () => resolve(started || count > 0);
+    tx.onabort = tx.onerror = () => reject(new FenceError("unavailable", String(tx.error)));
+  });
+}
+
+/**
+ * AC-4a: marks the space's account deleted on the server (see «Deleted account» above). Only adds the mark, keeps the
+ * epoch and the erase state, deletes nothing. Rejects (`unavailable`) when the database cannot be opened or written.
+ */
+export async function markFenceDeleted(spaceId: string): Promise<void> {
+  if (!deps().idb) throw new FenceError("unavailable", "IndexedDB is not available");
+  const db = await database();
+  await transact(db, "readwrite", spaceId, [], (state, { spaces }) => {
+    if (!state.deleted) spaces.put(storedRow({ epoch: state.epoch, erase: state.erase }, true), spaceId);
+  }, true);
+  announce(spaceId);
+}
+
+/** Whether the fence database exists, without creating it (pages that never used it do not get one by being read). */
+function fenceDatabaseExists(idb: IDBFactory): Promise<boolean> {
+  if (opened.has(idb)) return Promise.resolve(true);
+  return new Promise<boolean>((resolve, reject) => {
+    let absent = false;
+    let req: IDBOpenDBRequest;
+    try {
+      req = idb.open(DB_NAME);
+    } catch (e) {
+      reject(new FenceError("unavailable", String(e)));
+      return;
+    }
+    req.onupgradeneeded = () => {
+      absent = true;
+      req.transaction?.abort();
+    };
+    req.onsuccess = () => {
+      req.result.close();
+      resolve(true);
+    };
+    req.onerror = () => (absent ? resolve(false) : reject(new FenceError("unavailable", String(req.error))));
+    req.onblocked = () => reject(new FenceError("unavailable", "The fence database is blocked by another tab"));
+  });
+}
+
+/**
+ * AC-4a: every space whose account is marked deleted in the fence (none when the database was never created; it is not
+ * created by this). Rejects when the database cannot be read.
+ */
+export async function fenceDeletedSpaces(): Promise<string[]> {
+  const { idb } = deps();
+  if (!idb) throw new FenceError("unavailable", "IndexedDB is not available");
+  if (!(await fenceDatabaseExists(idb))) return [];
+  const db = await database();
+  return new Promise<string[]>((resolve, reject) => {
+    let tx: IDBTransaction;
+    try {
+      tx = db.transaction(SPACES, "readonly");
+    } catch (e) {
+      reject(new FenceError("unavailable", String(e)));
+      return;
+    }
+    const out: string[] = [];
+    const cursor = tx.objectStore(SPACES).openCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (!row) return;
+      if (typeof row.key === "string" && rowOf(row.value).deleted) out.push(row.key);
+      row.continue();
+    };
+    tx.oncomplete = () => resolve(out);
     tx.onabort = tx.onerror = () => reject(new FenceError("unavailable", String(tx.error)));
   });
 }

@@ -10,6 +10,7 @@ import { AuthGeneration } from "./auth-generation";
 import { SharedProfileRead, type ProfileAnswer } from "./profile-read";
 import { spaceTabChannel } from "./space-channel";
 import { AppStorage, GUEST_SPACE_ID } from "@/lib/storage";
+import { confirmServerDeletion } from "@/lib/storage/account-deletion";
 import { SESSION_MARK_MAX_AGE_S, joinVerifiedReading, mergeSessionEconomy, sessionEconomyOf, tokenClaims, type SessionEconomy } from "@/lib/economy-mode";
 import {
   getMockState,
@@ -373,10 +374,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // into its space here again, this device signs out, and the person is offered to erase the copy kept here
             const accountGone = (error: { code?: string; message?: string } | null) =>
               !!error && (error.code === "user_not_found" || /sub claim in JWT does not exist/i.test(error.message || ""));
+            // AC-4a: the confirmation (both stores) is written before the sign-out removes the session that proved it
             const markGone = () => {
-              AppStorage.markAccountDeleted(session.user.id);
-              void supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+              void confirmServerDeletion(session.user.id)
+                .catch(() => undefined)
+                .finally(() => void supabase.auth.signOut({ scope: "local" }).catch(() => undefined));
             };
+            // AC-4a: a «pending» deletion record of this account from before this check is answered by it when the auth
+            // server says the account exists (the deletion was refused or never reached the server)
+            const pendingBefore = AppStorage.pendingDeletions().includes(session.user.id);
             const answer: Promise<{ session: typeof session | null }> = old
               ? supabase.auth.refreshSession().then(async ({ data, error }) => {
                   // a refresh that fails cannot tell a deleted account from a signed-out one: ask about the token itself
@@ -392,6 +398,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 });
             answer
               .then(({ session: issued }) => {
+                if (pendingBefore && issued?.user?.id === session.user.id) AppStorage.cancelAccountDeletion(session.user.id);
                 // An answer for a session that is no longer the current one (a sign-out, another account, a new sign-in of
                 // the same account) changes nothing: neither the user flags nor the economy reading.
                 if (!isMounted || !issued?.user || issued.user.id !== session.user.id || !authGenerationRef.current.isCurrent(generation)) return;

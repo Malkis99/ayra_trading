@@ -26,9 +26,10 @@ const accountKeys = (page: Page, userId: string) => page.evaluate((u) => Object.
 async function account(page: Page, request: APIRequestContext, prefix: string) {
   const email = `${prefix}_${Date.now()}_${Math.round(Math.random() * 1e4)}@example.com`;
   await signIn(page, email);
-  await completeOnboarding(page, `Dl${Date.now() % 100000}`);
+  const nick = `Dl${Date.now() % 100000}`;
+  await completeOnboarding(page, nick);
   const userId = (await (await request.get(`${FAKE_SUPABASE}/__test/profile?email=${encodeURIComponent(email)}`)).json()).id as string;
-  return { email, userId };
+  return { email, userId, nick };
 }
 /**
  * Every kind of local copy a device keeps for a space, written straight into the browser's databases: a screenshot, a
@@ -399,9 +400,9 @@ test.describe("Q4.7-Б1 deleting one's own account (fake Supabase)", () => {
     await other.getByTestId("deleted-account-erase").click();
     await expect(other.getByTestId("deleted-account-notice")).toHaveCount(0);
     expect(await copyLeft(other, a.userId)).toEqual(erased);
-    // the other tab still shows its offer; erasing again there removes nothing more and closes it
-    await tab2.getByTestId("deleted-account-erase").click();
-    await expect(tab2.getByTestId("deleted-account-notice")).toHaveCount(0);
+    // the other tab hears the erase (AC-4a, D6: the fence's notice between tabs) and closes its offer by itself, without a
+    // reload; nothing was left for it to erase
+    await expect(tab2.getByTestId("deleted-account-notice")).toHaveCount(0, { timeout: 20_000 });
     expect(await copyLeft(tab2, a.userId)).toEqual(erased);
     expect(await copyLeft(tab2, null)).toMatchObject(guestKept);
     // erasing signed nobody in again
@@ -474,7 +475,9 @@ test.describe("Q4.7-Б1 deleting one's own account (fake Supabase)", () => {
     await tab2.close();
     await page.waitForTimeout(1000);
     expect(await accountKeys(page, a.userId)).toEqual([]);
-    expect(await page.evaluate((u) => JSON.parse(localStorage.getItem("ayra_deleted_accounts") || "[]").includes(u), a.userId)).toBe(true);
+    // the confirmation (AC-4a: its own key, only ever added; the shared list is no longer written)
+    expect(await page.evaluate((u) => localStorage.getItem(`ayra_account_deleted:${u}`), a.userId)).toBe("1");
+    expect(await page.evaluate(() => localStorage.getItem("ayra_deleted_accounts"))).toBeNull();
   });
 
   test("a sign-in by another method (OAuth): the password is asked even right after it", async ({ page, request }) => {
@@ -495,51 +498,66 @@ test.describe("Q4.7-Б1 deleting one's own account (fake Supabase)", () => {
   });
 });
 
-// AC-4a (audit MAJOR, rounds 6 and 7): the erase after the server deletion meets another tab of the same browser still
-// holding the account's Academy lock (a running write). Real IndexedDB and Web Locks: the erase gives up at its lock limit
-// and must remove nothing — neither the Journal and game keys nor the Academy progress — and this device must still offer
-// the erase afterwards (also after a reload and a reopened tab), even when the «deleted» list could not be written.
-test.describe("AC-4a: erasing this device's copy while another tab holds the Academy lock (fake Supabase)", () => {
+// AC-4a — the deletion contract of this device (lib/storage/account-deletion.ts, docs/academy-ac4a-progress.md): pending
+// before the request; the server's answer read by the route's contract; the confirmation only ever added, in localStorage
+// and in the Academy fence (IndexedDB); the erase through the fence; an unknown result offered for the person's own erase of
+// this device's copy (A2). Real IndexedDB and Web Locks. Nothing of the deletion state is set by hand: the network, a full
+// storage or a broken database is what a test changes, never a mark.
+test.describe("AC-4a: the deletion contract of this device (fake Supabase)", () => {
   test.use({ reducedMotion: "reduce" });
   test.setTimeout(180_000);
 
-  /** Inside the page: refuses writes of the matched keys (storage full for them) until the page is reloaded or closed. */
-  const refuseWrites = (tab: Page, what: "list" | "record") => tab.evaluate((which) => {
+  /**
+   * Inside the page, until it is reloaded or closed: the storage refuses every write that would record the server's
+   * confirmation (any build's: the shared list, the confirmation key, a «deleted» value of the pending key). The pending
+   * record itself is still written.
+   */
+  const refuseConfirmation = (tab: Page) => tab.evaluate(() => {
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key: string, value: string) {
-      const hit = which === "list" ? key === "ayra_deleted_accounts" : key.startsWith("ayra_account_deletion:");
-      if (hit) throw new DOMException("full", "QuotaExceededError");
+      const confirmation = key === "ayra_deleted_accounts" || key.startsWith("ayra_account_deleted:") || (key.startsWith("ayra_account_deletion:") && value !== "pending");
+      if (confirmation) throw new DOMException("full", "QuotaExceededError");
       return setItem.call(this, key, value);
     };
-  }, what);
-
-  for (const listFails of [false, true]) test(`the lock is busy past its limit${listFails ? " and the «deleted» list cannot be written (the audit's sequence): after a reload and a reopened tab the erase is still offered" : ""}: nothing of the copy is removed; once released, the notice erases everything`, async ({ page, request }) => {
-    let tab = page;
-    const a = await account(tab, request, "DelLock");
+  });
+  /** Inside the page, until it is reloaded or closed: the Academy fence database refuses every write (a broken database). */
+  const breakFence = (tab: Page) => tab.evaluate(() => {
+    const original = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (this: IDBDatabase, names: string | string[], mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+      if (this.name === "ayra_space_fence" && mode === "readwrite") throw new DOMException("broken", "UnknownError");
+      return original.call(this, names, mode, options);
+    };
+  });
+  const academy = (tab: Page, space: string) => tab.evaluate((s) => new Promise<string | null>((resolve) => {
+    const req = indexedDB.open("ayra_space_fence");
+    req.onupgradeneeded = () => req.transaction?.abort();
+    req.onerror = () => resolve(null);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("records")) { db.close(); resolve(null); return; }
+      const get = db.transaction("records").objectStore("records").get([s, "academy-progress"]);
+      get.onsuccess = () => { db.close(); resolve(typeof get.result === "string" ? get.result : null); };
+      get.onerror = () => { db.close(); resolve(null); };
+    };
+  }), space);
+  /** A with a studied Academy topic (through the app) and a Journal trade; returns its ids and the trade's key. */
+  async function seeded(tab: Page, request: APIRequestContext, prefix: string) {
+    const a = await account(tab, request, prefix);
     const space = `account:${a.userId}`;
     await tab.goto("/academy/risk/risk-in-money-and-percent");
     await tab.getByTestId("academy-mark").click();
     await expect(tab.getByTestId("academy-study-mark")).toHaveAttribute("data-studied", "true");
-    const academy = () => tab.evaluate((s) => new Promise<string | null>((resolve) => {
-      const req = indexedDB.open("ayra_space_fence");
-      req.onupgradeneeded = () => req.transaction?.abort();
-      req.onerror = () => resolve(null);
-      req.onsuccess = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains("records")) { db.close(); resolve(null); return; }
-        const get = db.transaction("records").objectStore("records").get([s, "academy-progress"]);
-        get.onsuccess = () => { db.close(); resolve(typeof get.result === "string" ? get.result : null); };
-        get.onerror = () => { db.close(); resolve(null); };
-      };
-    }), space);
-    expect(await academy()).toContain("topic_risk_mgmt");
-    await tab.evaluate((u) => localStorage.setItem(`ayra:${u}:ayra_journal_v1`, JSON.stringify({ trades: [{ id: "lock-t1" }] })), a.userId);
-    // the sign-out itself releases the cloud sync lease; everything else of the copy must stay
-    const content = async () => (await accountKeys(tab, a.userId)).filter((k) => !k.endsWith(":ayra_sync_lease")).sort();
-    const keysBefore = await content();
-    expect(keysBefore).toEqual(expect.arrayContaining([`ayra:${a.userId}:ayra_journal_v1`, `ayra:${a.userId}:ayra_demo_v1`]));
-
-    // another tab of this browser holds the account's Academy lock (shared, as a write does) and does not let go
+    expect(await academy(tab, space)).toContain("topic_risk_mgmt");
+    await tab.evaluate((u) => localStorage.setItem(`ayra:${u}:ayra_journal_v1`, JSON.stringify({ trades: [{ id: "c-t1" }] })), a.userId);
+    return { ...a, space };
+  }
+  const submit = async (tab: Page) => {
+    await tab.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await tab.getByTestId("delete-account-password").fill(TEST_PASSWORD);
+    await tab.getByTestId("delete-account-submit").click();
+  };
+  /** Another tab of this browser holds the space's Academy lock shared (a running write) until released. */
+  async function holdLock(tab: Page, space: string) {
     const holder = await tab.context().newPage();
     await holder.goto("/favicon.ico"); // same origin, no app code running in it
     await holder.evaluate((name) => new Promise<void>((granted) => {
@@ -548,65 +566,281 @@ test.describe("AC-4a: erasing this device's copy while another tab holds the Aca
         return new Promise<void>((release) => { (window as unknown as { __release: () => void }).__release = release; });
       });
     }), `ayra:space-fence:${space}`);
+    return async () => {
+      await holder.evaluate(() => (window as unknown as { __release: () => void }).__release());
+      await holder.close();
+    };
+  }
+  /** The person closes the dialog and signs out on the same page (no reload in between). */
+  const closeAndSignOut = async (tab: Page) => {
+    await tab.keyboard.press("Escape");
+    await expect(tab.getByTestId("delete-account-dialog")).toHaveCount(0);
+    await tab.getByRole("button", { name: "Выйти", exact: true }).click();
+    await tab.waitForURL((u) => u.pathname === "/login" || u.pathname === "/", { timeout: 30_000 });
+  };
+  const keysOf = async (tab: Page, userId: string) => (await accountKeys(tab, userId)).filter((k) => !k.endsWith(":ayra_sync_lease")).sort();
+  const pendingOf = (tab: Page, userId: string) => tab.evaluate((u) => localStorage.getItem(`ayra_account_deletion:${u}`), userId);
+  const notice = (tab: Page) => tab.getByTestId("deleted-account-notice");
+  const unknownNotice = (tab: Page) => tab.getByTestId("unknown-deletion-notice");
 
+  test("the lock is busy past its limit: nothing of the copy is removed; once released, the notice erases everything", async ({ page, request }) => {
+    const a = await seeded(page, request, "DelLock");
+    const keysBefore = await keysOf(page, a.userId);
+    const release = await holdLock(page, a.space);
+    await openDelete(page);
+    await submit(page);
+    await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+    expect((await deletion(request, a.email)).exists).toBe(false);
+    await expect(page.getByText("Копию на этом устройстве стереть полностью не удалось")).toBeVisible({ timeout: 20_000 });
+    expect(await keysOf(page, a.userId)).toEqual(keysBefore);
+    expect(await academy(page, a.space)).toContain("topic_risk_mgmt");
+    await expect(notice(page)).toBeVisible({ timeout: 20_000 });
+    await release();
+    await page.getByTestId("deleted-account-erase").click();
+    await expect(notice(page)).toHaveCount(0, { timeout: 20_000 });
+    expect(await accountKeys(page, a.userId)).toEqual([]);
+    expect(await academy(page, a.space)).toBeNull();
+  });
+
+  test("the confirmation key cannot be written and the lock is busy (round-7 sequence): the database keeps the confirmation; after a reload and a reopened tab the erase is offered; erased through the interface", async ({ page, request }) => {
+    let tab = page;
+    const a = await seeded(tab, request, "DelKeyFull");
+    const keysBefore = await keysOf(tab, a.userId);
+    const release = await holdLock(tab, a.space);
     await openDelete(tab);
-    if (listFails) await refuseWrites(tab, "list"); // storage full for the «deleted» list
-    await tab.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
-    await tab.getByTestId("delete-account-password").fill(TEST_PASSWORD);
-    await tab.getByTestId("delete-account-submit").click();
+    await tab.evaluate(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (key.startsWith("ayra_account_deleted:")) throw new DOMException("full", "QuotaExceededError");
+        return setItem.call(this, key, value);
+      };
+    });
+    await submit(tab);
     await tab.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
-    expect((await deletion(request, a.email)).exists).toBe(false); // the server part is done
-    // the sign-out opens /login at once; the device erase reports when it gave up at the lock (5 s), not before
+    expect((await deletion(request, a.email)).exists).toBe(false);
+    // remembered (by the database), so the copy is said to be left and offered — not «could not be remembered»
     await expect(tab.getByText("Копию на этом устройстве стереть полностью не удалось")).toBeVisible({ timeout: 20_000 });
-    // the device erase gave up at the lock: every part of the copy is still here, nothing half-erased
-    expect(await content()).toEqual(keysBefore);
-    expect(await tab.evaluate((u) => localStorage.getItem(`ayra:${u}:ayra_journal_v1`), a.userId)).toContain("lock-t1");
-    expect(await academy()).toContain("topic_risk_mgmt");
-    const notice = () => tab.getByTestId("deleted-account-notice");
-    if (listFails) {
-      expect(await tab.evaluate(() => localStorage.getItem("ayra_deleted_accounts"))).toBeNull(); // the list never got the mark
-      // the other tab lets go; the page is reloaded (its storage works again — nothing is set by hand): the erase is offered
-      await holder.evaluate(() => (window as unknown as { __release: () => void }).__release());
-      await tab.reload();
-      await expect(notice()).toBeVisible({ timeout: 20_000 });
-      // the tab is closed and opened again: still offered, nothing lost meanwhile
-      const context = tab.context();
-      await tab.close();
-      tab = await context.newPage();
-      await tab.goto("/login");
-      await expect(notice()).toBeVisible({ timeout: 20_000 });
-      expect(await content()).toEqual(keysBefore);
-      expect(await academy()).toContain("topic_risk_mgmt");
-    } else {
-      await expect(notice()).toBeVisible({ timeout: 20_000 });
-      await holder.evaluate(() => (window as unknown as { __release: () => void }).__release());
-    }
-
-    // the erase through the interface removes all of A
-    await tab.getByTestId("deleted-account-erase").click();
-    await expect(notice()).toHaveCount(0, { timeout: 20_000 });
-    expect(await accountKeys(tab, a.userId)).toEqual([]);
-    expect(await academy()).toBeNull();
-    expect(await tab.evaluate((u) => localStorage.getItem(`ayra_account_deletion:${u}`), a.userId)).toBeNull(); // completed
+    expect(await keysOf(tab, a.userId)).toEqual(keysBefore);
+    expect(await academy(tab, a.space)).toContain("topic_risk_mgmt");
+    await release();
     await tab.reload();
-    await expect(notice()).toHaveCount(0);
-    await holder.close();
+    await expect(notice(tab)).toBeVisible({ timeout: 20_000 });
+    const context = tab.context();
+    await tab.close();
+    tab = await context.newPage();
+    await tab.goto("/login");
+    await expect(notice(tab)).toBeVisible({ timeout: 20_000 });
+    expect(await keysOf(tab, a.userId)).toEqual(keysBefore);
+    await tab.getByTestId("deleted-account-erase").click();
+    await expect(notice(tab)).toHaveCount(0, { timeout: 20_000 });
+    expect(await accountKeys(tab, a.userId)).toEqual([]);
+    expect(await academy(tab, a.space)).toBeNull();
+    await tab.reload();
+    await expect(notice(tab)).toHaveCount(0);
+    await expect(unknownNotice(tab)).toHaveCount(0);
+  });
+
+  test("neither store takes the confirmation (storage full for it, the fence database broken): no success, nothing removed; after a reload the copy is offered as «result unknown» (A2) and erased only after the person confirms", async ({ page, request }) => {
+    const a = await seeded(page, request, "DelNoStore");
+    const keysBefore = await keysOf(page, a.userId);
+    await openDelete(page);
+    await refuseConfirmation(page);
+    await breakFence(page);
+    await submit(page);
+    await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+    expect((await deletion(request, a.email)).exists).toBe(false);
+    await expect(page.getByText("запомнить удаление не дало хранилище браузера")).toBeVisible({ timeout: 20_000 });
+    expect(await keysOf(page, a.userId)).toEqual(keysBefore);
+    expect(await academy(page, a.space)).toContain("topic_risk_mgmt");
+    expect(await pendingOf(page, a.userId)).toBe("pending");
+    await page.reload();
+    await expect(unknownNotice(page)).toBeVisible({ timeout: 20_000 });
+    await expect(notice(page)).toHaveCount(0);
+    await expect(page.getByTestId("unknown-deletion-profile")).toContainText(a.nick);
+    await expect(page.getByTestId("unknown-deletion-profile")).toContainText("сделок в Журнале: 1");
+    // the first click only asks; «Отмена» keeps everything
+    await page.getByTestId("unknown-deletion-erase").click();
+    await expect(page.getByTestId("unknown-deletion-confirm")).toContainText("прогресс Академии");
+    await page.getByTestId("unknown-deletion-cancel").click();
+    expect(await keysOf(page, a.userId)).toEqual(keysBefore);
+    await page.getByTestId("unknown-deletion-erase").click();
+    await page.getByTestId("unknown-deletion-confirm-erase").click();
+    await expect(unknownNotice(page)).toHaveCount(0, { timeout: 20_000 });
+    expect(await accountKeys(page, a.userId)).toEqual([]);
+    expect(await academy(page, a.space)).toBeNull();
+    expect(await pendingOf(page, a.userId)).toBeNull();
+    await page.reload();
+    await expect(unknownNotice(page)).toHaveCount(0);
+  });
+
+  test("the answer is lost after the server deleted the account, then the person signs out: the copy stays, offered as «result unknown»; the person's erase removes it", async ({ page, request }) => {
+    const a = await seeded(page, request, "DelLost");
+    const keysBefore = await keysOf(page, a.userId);
+    await openDelete(page);
+    await page.route("**/api/account/delete", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fetch(); // the server deletes the account
+      await route.abort("failed"); // the answer never reaches the page
+    });
+    await submit(page);
+    await expect(page.getByTestId("delete-account-error")).toHaveAttribute("data-code", "result_unknown");
+    expect((await deletion(request, a.email)).exists).toBe(false);
+    expect(await keysOf(page, a.userId)).toEqual(keysBefore);
+    expect(await pendingOf(page, a.userId)).toBe("pending");
+    await page.unroute("**/api/account/delete");
+    await closeAndSignOut(page);
+    await expect(unknownNotice(page)).toBeVisible({ timeout: 20_000 });
+    expect(await keysOf(page, a.userId)).toEqual(keysBefore);
+    expect(await academy(page, a.space)).toContain("topic_risk_mgmt");
+    await page.getByTestId("unknown-deletion-erase").click();
+    await page.getByTestId("unknown-deletion-confirm-erase").click();
+    await expect(unknownNotice(page)).toHaveCount(0, { timeout: 20_000 });
+    expect(await accountKeys(page, a.userId)).toEqual([]);
+    expect(await academy(page, a.space)).toBeNull();
+  });
+
+  test("a 200 whose body cannot be read is unknown, not a refusal: pending stays; signed out, the copy is offered as «result unknown»", async ({ page, request }) => {
+    const a = await seeded(page, request, "DelGarbled");
+    await openDelete(page);
+    await page.route("**/api/account/delete", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fetch();
+      await route.fulfill({ status: 200, contentType: "text/html", body: "<html>proxy</html>" });
+    });
+    await submit(page);
+    await expect(page.getByTestId("delete-account-error")).toHaveAttribute("data-code", "result_unknown");
+    expect((await deletion(request, a.email)).exists).toBe(false);
+    expect(await pendingOf(page, a.userId)).toBe("pending");
+    await page.unroute("**/api/account/delete");
+    await closeAndSignOut(page);
+    await expect(unknownNotice(page)).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("the request never reaches the server: the person's A2 erase removes only this device's copy — the account on the server stays and its sign-in works", async ({ page, request }) => {
+    const a = await seeded(page, request, "DelNoReach");
+    await openDelete(page);
+    await page.route("**/api/account/delete", (route) => (route.request().method() === "POST" ? route.abort("failed") : route.continue()));
+    await submit(page);
+    await expect(page.getByTestId("delete-account-error")).toHaveAttribute("data-code", "result_unknown");
+    await page.unroute("**/api/account/delete");
+    await closeAndSignOut(page);
+    await expect(unknownNotice(page)).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("unknown-deletion-erase").click();
+    await page.getByTestId("unknown-deletion-confirm-erase").click();
+    await expect(unknownNotice(page)).toHaveCount(0, { timeout: 20_000 });
+    expect(await accountKeys(page, a.userId)).toEqual([]);
+    expect(await academy(page, a.space)).toBeNull();
+    const state = await deletion(request, a.email);
+    expect(state.exists).toBe(true); // the server was never asked by the erase
+    expect(state.deletion).toBeNull();
+    await signIn(page, a.email); // the account still signs in
+    await expect.poll(() => page.evaluate(() => location.pathname), { timeout: 30_000 }).not.toBe("/login");
+    expect((await deletion(request, a.email)).exists).toBe(true);
+  });
+
+  test("the request never reaches the server, the page is reloaded while signed in: the session proves the account exists, pending is answered; after sign-out nothing is offered", async ({ page, request }) => {
+    const a = await seeded(page, request, "DelReload");
+    await openDelete(page);
+    await page.route("**/api/account/delete", (route) => (route.request().method() === "POST" ? route.abort("failed") : route.continue()));
+    await submit(page);
+    await expect(page.getByTestId("delete-account-error")).toHaveAttribute("data-code", "result_unknown");
+    await page.unroute("**/api/account/delete");
+    await page.reload();
+    await expect.poll(() => pendingOf(page, a.userId), { timeout: 20_000 }).toBeNull();
+    await page.getByRole("button", { name: "Выйти", exact: true }).click();
+    await page.waitForURL((u) => u.pathname === "/login" || u.pathname === "/", { timeout: 30_000 });
+    await expect(unknownNotice(page)).toHaveCount(0);
+    await expect(notice(page)).toHaveCount(0);
+    expect(await keysOf(page, a.userId)).not.toEqual([]);
+  });
+
+  test("the server refuses (wrong password): pending dropped, the account and its copy stay, nothing is ever offered", async ({ page, request }) => {
+    const a = await seeded(page, request, "DelRefused");
+    const keysBefore = await keysOf(page, a.userId);
+    await openDelete(page);
+    await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await page.getByTestId("delete-account-password").fill("wrong-password-1");
+    await page.getByTestId("delete-account-submit").click();
+    await expect(page.getByTestId("delete-account-error")).toHaveAttribute("data-code", "wrong_password");
+    expect(await pendingOf(page, a.userId)).toBeNull();
+    expect((await deletion(request, a.email)).exists).toBe(true);
+    await closeAndSignOut(page);
+    await expect(unknownNotice(page)).toHaveCount(0);
+    await expect(notice(page)).toHaveCount(0);
+    expect(await keysOf(page, a.userId)).toEqual(keysBefore);
+  });
+
+  test("the tab is closed after the server answered, before this device wrote anything: the stored session tells the next visit; the copy is offered and erased", async ({ page, request }) => {
+    const a = await seeded(page, request, "DelClosed");
+    const context = page.context();
+    await openDelete(page);
+    let answered!: () => void;
+    const serverDone = new Promise<void>((r) => (answered = r));
+    await page.route("**/api/account/delete", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fetch();
+      answered(); // the answer is held: the tab is closed before it arrives
+    });
+    await submit(page);
+    await serverDone;
+    await page.close();
+    expect((await deletion(request, a.email)).exists).toBe(false);
+    const tab = await context.newPage();
+    await tab.goto("/");
+    await expect(notice(tab)).toBeVisible({ timeout: 30_000 });
+    expect(await academy(tab, a.space)).toContain("topic_risk_mgmt");
+    await tab.getByTestId("deleted-account-erase").click();
+    await expect(notice(tab)).toHaveCount(0, { timeout: 20_000 });
+    expect(await accountKeys(tab, a.userId)).toEqual([]);
+    expect(await academy(tab, a.space)).toBeNull();
+  });
+
+  test("IndexedDB unavailable while deleting: confirmed by the key, the erase refused before any change (nothing removed); with IndexedDB back the notice erases everything", async ({ page, request }) => {
+    const a = await seeded(page, request, "DelNoIdb");
+    const keysBefore = await keysOf(page, a.userId);
+    // this tab loses IndexedDB (disabled by the browser) from its next load on; a new tab has it again
+    await page.context().addInitScript(() => {
+      if (sessionStorage.getItem("__e2e_no_idb") === "1") Object.defineProperty(window, "indexedDB", { configurable: true, get: () => undefined });
+    });
+    await page.evaluate(() => sessionStorage.setItem("__e2e_no_idb", "1"));
+    await openDelete(page);
+    expect(await page.evaluate(() => typeof window.indexedDB)).toBe("undefined");
+    await submit(page);
+    await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+    expect((await deletion(request, a.email)).exists).toBe(false);
+    await expect(page.getByText("Копию на этом устройстве стереть полностью не удалось")).toBeVisible({ timeout: 20_000 });
+    expect(await keysOf(page, a.userId)).toEqual(keysBefore);
+    await expect(notice(page)).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("deleted-account-erase").click();
+    await expect(page.getByTestId("deleted-account-erase-failed")).toContainText("хранилище браузера недоступно");
+    expect(await keysOf(page, a.userId)).toEqual(keysBefore);
+    const tab = await page.context().newPage();
+    await tab.goto("/login");
+    expect(await academy(tab, a.space)).toContain("topic_risk_mgmt"); // nothing of the database was touched either
+    await expect(notice(tab)).toBeVisible({ timeout: 20_000 });
+    await tab.getByTestId("deleted-account-erase").click();
+    await expect(notice(tab)).toHaveCount(0, { timeout: 20_000 });
+    expect(await accountKeys(tab, a.userId)).toEqual([]);
+    expect(await academy(tab, a.space)).toBeNull();
   });
 
   test("storage full before the request: the deletion does not start, the account and its copy stay, the person is told why", async ({ page, request }) => {
     const a = await account(page, request, "DelFull");
     await page.evaluate((u) => localStorage.setItem(`ayra:${u}:ayra_journal_v1`, JSON.stringify({ trades: [{ id: "full-t1" }] })), a.userId);
     await openDelete(page);
-    await refuseWrites(page, "record");
-    await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
-    await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
-    await page.getByTestId("delete-account-submit").click();
+    await page.evaluate(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (key.startsWith("ayra_account_deletion:")) throw new DOMException("full", "QuotaExceededError");
+        return setItem.call(this, key, value);
+      };
+    });
+    await submit(page);
     await expect(page.getByTestId("delete-account-error")).toHaveAttribute("data-code", "device_storage_full");
     await expect(page.getByTestId("delete-account-error")).toContainText("Удаление не начато: хранилище браузера переполнено или недоступно");
     const state = await deletion(request, a.email);
     expect(state.exists).toBe(true); // the server was not asked
     expect(state.deletion).toBeNull();
     expect(await page.evaluate((u) => localStorage.getItem(`ayra:${u}:ayra_journal_v1`), a.userId)).toContain("full-t1");
-    expect(await page.evaluate(() => localStorage.getItem("ayra_deleted_accounts"))).toBeNull();
   });
 });
