@@ -97,7 +97,7 @@ export async function deleteAccountDeviceData(userId: string): Promise<{ removed
     for (const k of keys) localStorage.removeItem(k);
     return keys.length;
   }, refuseActive);
-  rememberErased(userId);
+  answerPending(userId);
   return { removedKeys: removed };
 }
 
@@ -130,28 +130,14 @@ export async function eraseUnconfirmedCopy(userId: string): Promise<void> {
   AppStorage.cancelAccountDeletion(userId);
 }
 
-const ERASED_KEY = "ayra_deleted_erased";
-function erasedAccounts(): string[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(ERASED_KEY) || "[]");
-    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
 /**
- * Only an account marked deleted is remembered (a later deletion of an account erased before is looked for afresh). Its
- * pending record is answered now; the confirmation itself stays (it is never removed).
+ * The copy of a confirmed deletion is gone: its pending record (if any) is answered. Nothing is cached about it: whether a
+ * copy is left is always read from the keys and the databases themselves (`ayra_deleted_erased`, a list older builds
+ * kept, is neither read nor written).
  */
-function rememberErased(userId: string) {
+function answerPending(userId: string) {
   if (typeof window === "undefined" || !AppStorage.isAccountDeleted(userId)) return;
   AppStorage.cancelAccountDeletion(userId);
-  try {
-    const list = erasedAccounts();
-    if (!list.includes(userId)) localStorage.setItem(ERASED_KEY, JSON.stringify([...list, userId].slice(-20)));
-  } catch {
-    // not remembered: the databases are looked at again next time, which is only slower
-  }
 }
 
 /** Whether one store of one database holds a matching record; an absent database or store holds none and is not created. */
@@ -217,10 +203,11 @@ export async function deletedAccountsWithDeviceCopy(confirmed?: string[]): Promi
   if (typeof window === "undefined") return [];
   const ids = confirmed ?? (await confirmedDeletions());
   const withKeys = AppStorage.deletedAccountsWithLocalData(ids);
-  const erased = erasedAccounts();
   const out = [...withKeys];
   for (const id of ids) {
-    if (withKeys.includes(id) || erased.includes(id)) continue;
+    // no key left: the account's own databases are read every time — an erase done before proves nothing about now (a
+    // stale tab may have written a draft, a Focus entry or a screenshot back since)
+    if (withKeys.includes(id)) continue;
     try {
       validateUserId(id);
     } catch {
@@ -233,7 +220,7 @@ export async function deletedAccountsWithDeviceCopy(confirmed?: string[]): Promi
     }
     const left = await databasesHold(id).catch(() => true);
     if (left) out.push(id);
-    else rememberErased(id);
+    else answerPending(id);
   }
   return out;
 }

@@ -20,7 +20,8 @@ export const DEVICE_KEYS = [
   // Q4.7-Б1: accounts deleted on the server whose space this device must never write again (ids only, the same ids its
   // own keys «ayra:<id>:…» already carry; nothing else). AC-4a: only read now (older devices); never written again
   "ayra_deleted_accounts",
-  // of those, the ones whose copy this device erased completely or found absent (ids only), so it is not looked for again
+  // older builds: the deleted accounts whose copy was found erased (ids only). AC-4a: neither read nor written — whether a
+  // copy is left is always read from the keys and databases themselves; kept here so it stays a device key
   "ayra_deleted_erased",
 ] as const;
 

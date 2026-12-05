@@ -333,11 +333,14 @@ export async function eraseFenced<T>(spaceId: string, erase: () => Promise<T>, a
 
 /**
  * Whether the fence still holds anything of the space: a record, or an erase that stopped after its commit point
- * («started», not repeated to «done»). Rejects when the database cannot be opened or read (for example a newer version
+ * («started», not repeated to «done»). Read-only: a missing database is not created (it holds nothing). Rejects when the database cannot be opened or read (for example a newer version
  * of the database this code cannot open), and without IndexedDB too: what cannot be checked is never taken for empty.
  */
 export async function fenceHolds(spaceId: string): Promise<boolean> {
-  if (!deps().idb) throw new FenceError("unavailable", "IndexedDB is not available: whether the space holds fenced records is unknown");
+  const { idb } = deps();
+  if (!idb) throw new FenceError("unavailable", "IndexedDB is not available: whether the space holds fenced records is unknown");
+  // a check creates nothing: no database means no record (an open that fails rejects, never «none»)
+  if (!(await fenceDatabaseExists(idb))) return false;
   const db = await database();
   return new Promise<boolean>((resolve, reject) => {
     let tx: IDBTransaction;
@@ -379,12 +382,20 @@ export async function markFenceDeleted(spaceId: string): Promise<void> {
 function fenceDatabaseExists(idb: IDBFactory): Promise<boolean> {
   if (opened.has(idb)) return Promise.resolve(true);
   return new Promise<boolean>((resolve, reject) => {
+    // bounded like opening it: a database that does not answer in time is unavailable, never «absent»
+    const timer = setTimeout(() => reject(new FenceError("unavailable", "Checking the fence database timed out")), FENCE_OPEN_TIMEOUT_MS);
+    const done = <T>(settle: (v: T) => void) => (v: T) => {
+      clearTimeout(timer);
+      settle(v);
+    };
+    const ok = done(resolve);
+    const fail = done(reject);
     let absent = false;
     let req: IDBOpenDBRequest;
     try {
       req = idb.open(DB_NAME);
     } catch (e) {
-      reject(new FenceError("unavailable", String(e)));
+      fail(new FenceError("unavailable", String(e)));
       return;
     }
     req.onupgradeneeded = () => {
@@ -393,10 +404,10 @@ function fenceDatabaseExists(idb: IDBFactory): Promise<boolean> {
     };
     req.onsuccess = () => {
       req.result.close();
-      resolve(true);
+      ok(true);
     };
-    req.onerror = () => (absent ? resolve(false) : reject(new FenceError("unavailable", String(req.error))));
-    req.onblocked = () => reject(new FenceError("unavailable", "The fence database is blocked by another tab"));
+    req.onerror = () => (absent ? ok(false) : fail(new FenceError("unavailable", String(req.error))));
+    req.onblocked = () => fail(new FenceError("unavailable", "The fence database is blocked by another tab"));
   });
 }
 

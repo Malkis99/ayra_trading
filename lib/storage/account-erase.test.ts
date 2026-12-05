@@ -179,16 +179,25 @@ describe("erasing an account's copy from this device", () => {
       removeKeys(A);
     }
 
-    it.each(["screenshots", "drafts", "focus"] as const)("only %s left: still offered; the erase removes it, then it is not looked for again", async (part) => {
+    const databaseNames = async () => (await indexedDB.databases()).map((d) => d.name).sort();
+
+    it.each(["screenshots", "drafts", "focus"] as const)("only %s left: still offered; the erase removes it; looked at again (only A's own databases, nothing created), nothing offered", async (part) => {
       AppStorage.markAccountDeleted(A);
       await onlyLeft(part);
       expect(AppStorage.deletedAccountsWithLocalData()).toEqual([]);
       expect(await deletedAccountsWithDeviceCopy()).toEqual([A]);
       await deleteAccountDeviceData(A);
       expect(await left(A)).toEqual(none);
+      const before = await databaseNames();
       const names = opened();
       expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
-      expect(names).toEqual([]);
+      // AC-4a: an erase done before proves nothing about now — A's databases are read again, every time
+      expect(names).toEqual(expect.arrayContaining([AppStorage.getAttachmentDbName(A), "ayra-plan-drafts", FOCUS_DATABASE]));
+      expect(names).not.toContain(AppStorage.getAttachmentDbName(B));
+      expect(names).not.toContain(AppStorage.getAttachmentDbName(null));
+      expect(await databaseNames()).toEqual(before); // read-only: no database created
+      expect(await left(B)).toEqual(full);
+      expect(await left(null)).toEqual(full);
     });
 
     it("only the marked account's own databases are looked at; the guest and B, unmarked, are never offered", async () => {
@@ -205,14 +214,18 @@ describe("erasing an account's copy from this device", () => {
       expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
     });
 
-    it("a marked account with nothing left anywhere is not offered, and creates no database", async () => {
+    it("a marked account with nothing left anywhere is not offered, is looked at again each time, and creates no database", async () => {
       const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
       AppStorage.markAccountDeleted(C);
+      const before = await databaseNames();
       expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
-      expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(AppStorage.getAttachmentDbName(C));
       const names = opened();
       expect(await deletedAccountsWithDeviceCopy()).toEqual([]);
-      expect(names).toEqual([]);
+      expect(names).toContain(AppStorage.getAttachmentDbName(C)); // read again, not skipped
+      expect(names).not.toContain(AppStorage.getAttachmentDbName(A));
+      expect(await databaseNames()).toEqual(before); // neither C's screenshots database nor the fence database is created
+      expect(before).not.toContain(AppStorage.getAttachmentDbName(C));
+      expect(await left(A)).toEqual(full);
     });
 
     it("a database that cannot be read keeps the erase offered (never a silent «nothing left»)", async () => {

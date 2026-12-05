@@ -8,7 +8,8 @@ import { deleteGuestData, exportGuestData } from "./profile-transfer";
 import {
   ACADEMY_BACKUPS, ACADEMY_EXPORT_UNAVAILABLE, ACADEMY_RECORD, loadAcademyProgress, MAX_BACKUPS, resetAcademyProgressForTests, subscribeAcademyProgress, updateAcademyProgress,
 } from "./academy-progress";
-import { eraseFenced, fenceDeletedSpaces, markFenceDeleted, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
+import { eraseFenced, fenceDeletedSpaces, fenceHolds, markFenceDeleted, readFenced, setFenceDepsForTests, writeFenced } from "./space-fence";
+import { FOCUS_DATABASE, openFocusDatabase } from "./market-focus-db";
 import { fakeLocks, type FakeLocks } from "./fake-locks.test-helper";
 import { planDrafts } from "./plan-drafts";
 import { ayraTradesFrom } from "@/lib/journal/import/parsers/ayra";
@@ -1075,6 +1076,97 @@ describe("the deletion contract: pending → confirmed (only ever added) → era
     AppStorage.clear(B);
     expect(localStorage.getItem(PENDING(A))).toBe("pending");
     expect(localStorage.getItem(CONFIRMED(B))).toBe("1");
+  });
+
+  describe("a copy written back after a completed erase (a stale tab) is found again: no «already erased» cache stands for the databases", () => {
+    /** Writes one record straight into a database store, as a tab that never saw the confirmation would. */
+    const putRaw = (dbName: string, version: number | undefined, store: string, value: unknown, key?: IDBValidKey, create?: (db: IDBDatabase) => void) =>
+      new Promise<void>((resolve, reject) => {
+        const r = version ? indexedDB.open(dbName, version) : indexedDB.open(dbName);
+        r.onupgradeneeded = () => create?.(r.result);
+        r.onsuccess = () => {
+          const tx = r.result.transaction(store, "readwrite");
+          if (key === undefined) tx.objectStore(store).put(value);
+          else tx.objectStore(store).put(value, key);
+          tx.oncomplete = () => { r.result.close(); resolve(); };
+          tx.onerror = () => { r.result.close(); reject(tx.error); };
+        };
+        r.onerror = () => reject(r.error);
+      });
+    /** Whether a store holds a record matching (an absent database or store holds none). */
+    const holdsRaw = (dbName: string, store: string, match: (key: IDBValidKey, value: unknown) => boolean) =>
+      new Promise<boolean>((resolve) => {
+        const r = indexedDB.open(dbName);
+        r.onupgradeneeded = () => r.transaction?.abort();
+        r.onerror = () => resolve(false);
+        r.onsuccess = () => {
+          const db = r.result;
+          if (!db.objectStoreNames.contains(store)) { db.close(); resolve(false); return; }
+          let found = false;
+          const c = db.transaction(store).objectStore(store).openCursor();
+          c.onsuccess = () => {
+            const row = c.result;
+            if (!row) { db.close(); resolve(found); return; }
+            if (match(row.key, row.value)) found = true;
+            row.continue();
+          };
+        };
+      });
+    const focusDb = async () => (await openFocusDatabase(FOCUS_DATABASE)).close();
+    const parts: [string, () => Promise<void>, () => Promise<boolean>][] = [
+      ["Plan drafts", () => putRaw("ayra-plan-drafts", 1, "drafts", { id: "stale-draft", scope: SA }, undefined, (db) => db.createObjectStore("drafts", { keyPath: "id" })),
+        () => holdsRaw("ayra-plan-drafts", "drafts", (_k, v) => (v as { scope?: string }).scope === SA)],
+      ["Market Focus entries", async () => { await focusDb(); await putRaw(FOCUS_DATABASE, undefined, "entries", { spaceId: SA, instrumentId: "EURUSD" }); },
+        () => holdsRaw(FOCUS_DATABASE, "entries", (k) => Array.isArray(k) && k[0] === SA)],
+      ["Market Focus preferences", async () => { await focusDb(); await putRaw(FOCUS_DATABASE, undefined, "preferences", { spaceId: SA }); },
+        () => holdsRaw(FOCUS_DATABASE, "preferences", (k) => k === SA)],
+      ["attachments", () => putRaw(AppStorage.getAttachmentDbName(A), 1, "attachments", { bytes: [1] }, "stale-shot", (db) => db.createObjectStore("attachments")),
+        () => holdsRaw(AppStorage.getAttachmentDbName(A), "attachments", () => true)],
+    ];
+
+    for (const [what, writeBack, held] of parts) {
+      it(`${what}: confirmed, erased, written back by a stale tab → offered again; the repeated erase leaves nothing`, async () => {
+        await seed(A, SA);
+        AppStorage.setUserId(B);
+        await confirmServerDeletion(A);
+        await deleteAccountDeviceData(A);
+        expect(await deletionsOnDevice()).toEqual({ deleted: [], unknown: [] });
+        await writeBack();
+        expect(await held()).toBe(true);
+        reload();
+        expect(await deletionsOnDevice()).toEqual({ deleted: [A], unknown: [] });
+        await deleteAccountDeviceData(A); // what the notice's «Erase the copy» calls
+        expect(await held()).toBe(false);
+        expect(await deletionsOnDevice()).toEqual({ deleted: [], unknown: [] });
+        expect(AppStorage.isAccountDeleted(A)).toBe(true); // the confirmation stays
+      });
+    }
+
+    it("Academy: a stale tab cannot write A back — refused with the old epoch (erased) and with the current one (deleted); nothing to offer", async () => {
+      await seed(A, SA);
+      const staleEpoch = await epochOf(SA); // the epoch a stale tab of A still holds
+      AppStorage.setUserId(B);
+      await confirmServerDeletion(A);
+      await deleteAccountDeviceData(A);
+      const write = (epoch: number) => writeFenced(SA, [ACADEMY_RECORD], epoch, () => ({ puts: { [ACADEMY_RECORD]: "{}" }, value: null }));
+      await expect(write(staleEpoch)).rejects.toMatchObject({ reason: "erased" });
+      await expect(write((await readFenced(SA, [])).epoch)).rejects.toMatchObject({ reason: "deleted" });
+      expect(await rawOf(SA)).toBeNull();
+      expect(await fenceHolds(SA)).toBe(false);
+      expect(await deletionsOnDevice()).toEqual({ deleted: [], unknown: [] });
+    });
+
+    it("checks are read-only: fenceHolds creates no database; a database that cannot be opened is never taken for «nothing left»", async () => {
+      const fresh = new IDBFactory();
+      setFenceDepsForTests({ idb: fresh, locks, lockTimeoutMs: 300 });
+      expect(await fenceHolds(SA)).toBe(false);
+      expect(await fresh.databases()).toEqual([]);
+      const broken = { open: () => { throw new DOMException("blocked", "SecurityError"); } } as unknown as IDBFactory;
+      setFenceDepsForTests({ idb: broken, locks, lockTimeoutMs: 300 });
+      await expect(fenceHolds(SA)).rejects.toMatchObject({ reason: "unavailable" });
+      AppStorage.markAccountDeleted(A);
+      expect((await deletionsOnDevice()).deleted).toEqual([A]); // unknown database: still offered
+    });
   });
 
   it("unknownDeletions: a pending account confirmed in the database only is never «unknown»", async () => {
