@@ -1,5 +1,5 @@
 import { AppStorage, validateUserId } from "./index";
-import { fenceDeletedSpaces, markFenceDeleted } from "./space-fence";
+import { fenceDeletedSpaces, markFenceDeleted, noteFenceDeleted } from "./space-fence";
 
 /**
  * AC-4a — the deletion contract of this device (docs/academy-ac4a-progress.md, «Контракт удаления аккаунта»).
@@ -64,6 +64,7 @@ export async function confirmServerDeletion(userId: string): Promise<Confirmatio
   let database = false;
   try {
     await markFenceDeleted(`account:${userId}`);
+    noteFenceDeleted(`account:${userId}`);
     database = true;
   } catch {
     // no IndexedDB, or it cannot be opened or written: the key may still hold it
@@ -87,6 +88,7 @@ export async function confirmedDeletions(): Promise<string[]> {
   const out = AppStorage.deletedAccounts();
   try {
     for (const space of await fenceDeletedSpaces()) {
+      noteFenceDeleted(space); // D7: this tab's write guards know it from now on
       const id = accountOf(space);
       if (id && !out.includes(id)) out.push(id);
     }

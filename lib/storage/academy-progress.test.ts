@@ -189,7 +189,8 @@ describe("an erase refused inside the lock changes nothing (the space became act
     expect(await readFenced(SA, [])).toMatchObject({ epoch: 0, erase: "done" });
     expect(await studied(SA)).toEqual(["topic_biases", "topic_drawdown"]);
     expect(accountKeys(A)).toContain(`ayra:${A}:ayra_lang_note`);
-    expect(locks.held()).toEqual([]);
+    // no write or erase left holding anything: only this tab's presence in A, its active space (D7)
+    expect(locks.held()).toEqual([{ name: `ayra:space-fence:${SA}`, mode: "shared" }]);
     // A goes on saving normally
     expect((await update(SA, mark("topic_risk_mgmt"))).ok).toBe(true);
   });
@@ -648,11 +649,15 @@ describe("the guest export while Academy cannot be checked (owner decision 2026-
 });
 
 describe("a save that waited for the lock while the tab changed owner (final audit P1)", () => {
-  /** Another holder (an erase, a tab) keeps the space's lock exclusive until released. */
+  /**
+   * An erase of another tab takes the space's lock exclusive and keeps it until released. While this tab is present in
+   * the space (D7) the erase waits for it to leave, and every later shared request (this tab's save) queues behind it.
+   */
   const holdExclusive = (space: string) => {
-    let release!: () => void;
-    void locks.request(`ayra:space-fence:${space}`, { mode: "exclusive" }, () => new Promise<void>((r) => (release = r)));
-    return () => release();
+    let release: (() => void) | null = null;
+    let early = false;
+    void locks.request(`ayra:space-fence:${space}`, { mode: "exclusive" }, () => new Promise<void>((r) => (early ? r() : (release = r))));
+    return () => (release ? release() : (early = true));
   };
 
   it("Guest → A: refused (space), the guest record and A stay as they were", async () => {
@@ -687,11 +692,12 @@ describe("a save that waited for the lock while the tab changed owner (final aud
   it("A deleted on the server while the save waits: refused (deleted), nothing written", async () => {
     AppStorage.setUserId(A);
     const epoch = await epochOf(SA);
-    const release = holdExclusive(SA);
+    // A is this tab's active space, so no erase can hold A's lock (D7): the save is held right after its lock is granted
+    const pause = locks.pauseNext(`ayra:space-fence:${SA}`, "shared");
     const write = updateAcademyProgress(SA, epoch, mark());
-    await new Promise((r) => setTimeout(r, 10));
+    await pause.granted;
     AppStorage.markAccountDeleted(A);
-    release();
+    pause.resume();
     expect(await write).toEqual({ ok: false, reason: "deleted" });
     expect(await rawOf(SA)).toBeNull();
   });
@@ -1020,11 +1026,14 @@ describe("the deletion contract: pending → confirmed (only ever added) → era
   it("the database mark lands while a save waits for the lock: the save is refused inside its transaction (deleted), even with no localStorage mark", async () => {
     await seed(A, SA);
     const restore = fullFor((k) => k.startsWith("ayra_account_deleted:"));
-    const release = holdExclusive(SA);
+    // A is this tab's active space (D7: no erase holds its lock meanwhile): the save is held right after its lock is granted
+    const pause = locks.pauseNext(`ayra:space-fence:${SA}`, "shared");
     try {
-      const saving = update(SA, mark("topic_biases"));
+      const epoch = await epochOf(SA);
+      const saving = updateAcademyProgress(SA, epoch, mark("topic_biases"));
+      await pause.granted;
       expect(await confirmServerDeletion(A)).toEqual({ local: false, database: true });
-      release();
+      pause.resume();
       expect(await saving).toEqual({ ok: false, reason: "deleted" });
     } finally {
       restore();

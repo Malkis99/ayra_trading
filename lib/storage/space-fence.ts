@@ -37,6 +37,13 @@
  *   localStorage mark. It needs no lock: it only adds a refusal, and the transaction alone orders it against the writes.
  *   It is one of the two stores of the deletion confirmation (lib/storage/account-deletion.ts); it is not data of the
  *   space, so `fenceHolds` does not count it.
+ * - **Presence (D7).** A tab holds the space's lock shared for as long as the space is its active one (`holdSpace`, called
+ *   by AppStorage.setUserId). An erase takes it exclusive, so it starts only after every tab has left the space — that is,
+ *   after each of them has processed the sign-out (a tab leaves an account space only then) — or it is refused at its
+ *   limit (`busy`) before anything is changed. Leaving an account space, a tab first reads the space's `deleted` mark
+ *   and remembers it (`fenceKnownDeleted`, read by AppStorage.isAccountDeleted), then lets go: so once an erase runs,
+ *   every tab that had the account open refuses its late writes into it, even when the localStorage confirmation did not
+ *   reach it or could not be written.
  */
 
 const DB_NAME = "ayra_space_fence";
@@ -75,6 +82,12 @@ export function setFenceDepsForTests(deps: Partial<FenceDeps> | null) {
   for (const db of opened.values()) void db.then((d) => d.close(), () => undefined);
   opened.clear();
   override = deps;
+  if (presence) {
+    presence.abort.abort();
+    presence.release();
+  }
+  presence = null;
+  knownDeleted.clear();
 }
 
 function deps(): FenceDeps {
@@ -443,6 +456,59 @@ export async function fenceDeletedSpaces(): Promise<string[]> {
 
 /** Whether an erase or a check failed because the browser's database could not be checked (nothing was changed). */
 export const fenceUnavailable = (e: unknown) => e instanceof FenceError && e.reason === "unavailable";
+
+/* ---------------------------------------------------------------- presence of this tab in its active space (D7) */
+
+let presence: { spaceId: string; abort: AbortController; release: () => void } | null = null;
+/** Spaces whose fence row this tab has read as `deleted` (only ever added, like the mark itself). */
+const knownDeleted = new Set<string>();
+
+/** Whether this tab has read the space's `deleted` mark (synchronous: for the write guards). */
+export const fenceKnownDeleted = (spaceId: string) => knownDeleted.has(spaceId);
+/** This tab learned (wrote or read) the space's `deleted` mark. */
+export function noteFenceDeleted(spaceId: string) {
+  knownDeleted.add(spaceId);
+}
+
+/** The space this tab currently holds its presence in (tests). */
+export const heldSpaceForTests = () => presence?.spaceId ?? null;
+
+/**
+ * This tab's active space is now `spaceId` (null: none). The lock of the space left is let go only after its `deleted`
+ * mark was read (bounded: an unreadable database lets go without it); the new one is taken shared, without a limit — it
+ * waits only behind an erase already running, which is right: the space is being erased.
+ */
+export function holdSpace(spaceId: string | null) {
+  if (presence?.spaceId === spaceId) return;
+  const previous = presence;
+  presence = null;
+  if (previous) void leave(previous);
+  const { locks } = deps();
+  if (!spaceId || !locks) return;
+  const abort = new AbortController();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  presence = { spaceId, abort, release };
+  locks.request(`ayra:space-fence:${spaceId}`, { mode: "shared", signal: abort.signal }, () => held).catch(() => undefined);
+}
+
+async function leave(left: { spaceId: string; abort: AbortController; release: () => void }) {
+  try {
+    const { idb } = deps();
+    if (idb && left.spaceId.startsWith("account:") && (await fenceDatabaseExists(idb))) {
+      const state = await Promise.race([
+        readFenced(left.spaceId, []),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new FenceError("unavailable")), FENCE_OPEN_TIMEOUT_MS)),
+      ]);
+      if (state.deleted) knownDeleted.add(left.spaceId);
+    }
+  } catch {
+    // unreadable: the localStorage confirmation still guards; the erase is not held up by it
+  } finally {
+    left.abort.abort(); // not granted yet: never granted
+    left.release(); // granted: let go
+  }
+}
 
 /* ---------------------------------------------------------------- change notices between tabs */
 
