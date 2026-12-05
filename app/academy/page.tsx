@@ -2,11 +2,12 @@
 
 import React, { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { BarChart3, FlaskConical } from "lucide-react";
+import { FlaskConical } from "lucide-react";
 import { Button, EmptyState, Tabs } from "@/components/ui";
 import { useApp } from "@/lib/context";
 import { KnowledgeMap } from "@/components/academy/KnowledgeMap";
 import { PracticeCatalog } from "@/components/academy/PracticeCatalog";
+import { ProgressOverview } from "@/components/academy/ProgressOverview";
 
 const ACADEMY_TABS = ["knowledge", "practice", "progress", "backtests"] as const;
 type AcademyTab = typeof ACADEMY_TABS[number];
@@ -48,7 +49,7 @@ function AcademySections() {
         id={`academy-panel-${activeTab}`} aria-labelledby={`academy-tab-${activeTab}`} tabIndex={0}>
         {activeTab === "knowledge" && <KnowledgeMap />}
         {activeTab === "practice" && <PracticeCatalog />}
-        {activeTab === "progress" && <EmptyState icon={<BarChart3 size={18} />} title={t.progressEmptyTitle} description={t.progressEmptyText} action={toMap} />}
+        {activeTab === "progress" && <ProgressOverview toMap={toMap} />}
         {activeTab === "backtests" && <EmptyState icon={<FlaskConical size={18} />} title={t.tabs.backtests} description={t.inDev} />}
       </div>
     </div>

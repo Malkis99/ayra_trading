@@ -23,7 +23,15 @@ for (const lang of ["ru", "en"] as const) for (const width of [360,390,768,1024,
     await expect(page.getByTestId("statistics-activity-grid").locator('[data-value="40"]')).toHaveCount(1);
     await page.getByRole("button",{name:d.profile.statsTab.periodSelector.all,exact:true}).click();await expect(metric("closed")).toHaveText("6");await expect(metric("r")).toHaveText("+13.25 R");await expect(page.getByTestId("statistics-activity-value")).toHaveText("5");
     await page.getByRole("button",{name:d.profile.statsTab.periodSelector.d7,exact:true}).click();await expect(metric("closed")).toHaveText("1");await expect(metric("r")).toHaveText("—");await expect(metric("process")).toHaveText("—");
-    await page.getByRole("tab",{name:d.profile.tabsV3.coins,exact:true}).click();await page.getByRole("tab",{name:d.profile.tabsV3.stats,exact:true}).click();await expect(journal).toHaveAttribute("data-period","7d");
+    const coinsTab = page.getByRole("tab", { name: d.profile.tabsV3.coins, exact: true });
+    const statsTab = page.getByRole("tab", { name: d.profile.tabsV3.stats, exact: true });
+    await coinsTab.click();
+    // App Router commits the selected tab asynchronously; finish that visit before returning.
+    await expect(coinsTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel", { name: d.profile.tabsV3.coins, exact: true })).toBeVisible();
+    await statsTab.click();
+    await expect(statsTab).toHaveAttribute("aria-selected", "true");
+    await expect(journal).toHaveAttribute("data-period", "7d");
     await page.getByRole("button",{name:d.profile.statsTab.periodSelector.d30,exact:true}).click();
     if((lang==="ru"&&width===1440)||(lang==="en"&&width===390)){
       mkdirSync("docs/screenshots/profile-statistics-2",{recursive:true});await page.getByRole("heading",{name:t.title,exact:true}).scrollIntoViewIfNeeded();await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:`docs/screenshots/profile-statistics-2/${lang}-${width}-after.png`});

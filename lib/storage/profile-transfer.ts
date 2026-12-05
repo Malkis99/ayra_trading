@@ -1,3 +1,5 @@
+import { eraseFenced } from "./space-fence";
+import { exportAcademyProgress, type AcademyExport } from "./academy-progress";
 import { AppStorage, parseKey, validateUserId, STORAGE_SCHEMA_KEY, GUEST_SPACE_ID } from "./index";
 import { IndexedDBAttachmentRepository } from "./indexeddb-repository";
 import { INITIAL_GAME_STATE } from "@/lib/game";
@@ -206,6 +208,11 @@ export interface GuestExport {
   attachmentsCount: number;
   data: Record<string, unknown>;
   marketFocus: FocusSnapshot;
+  /**
+   * Academy progress of the guest (AC-4a): null when the database was read and none is stored; `{ status: "unavailable" }`
+   * when it could not be checked — the file then is a partial export, not a full backup (the UI says so).
+   */
+  academyProgress: AcademyExport;
 }
 
 /**
@@ -215,6 +222,7 @@ export interface GuestExport {
 export async function exportGuestData(): Promise<GuestExport> {
   // Failure is explicit: never download a file pretending to include unreadable local Focus.
   const marketFocus = await focusStorage.exportSpace(GUEST_SPACE_ID);
+  const academyProgress = await exportAcademyProgress(GUEST_SPACE_ID);
   const data: Record<string, unknown> = {};
   for (const key of listGuestDataKeys()) {
     const raw = AppStorage.getItem(key, null);
@@ -241,6 +249,7 @@ export async function exportGuestData(): Promise<GuestExport> {
     attachmentsCount,
     data,
     marketFocus,
+    academyProgress,
   };
 }
 
@@ -249,12 +258,17 @@ export async function exportGuestData(): Promise<GuestExport> {
  * so no in-memory provider can write the guest data back.
  */
 export async function deleteGuestData(): Promise<{ removedKeys: number }> {
-  if (AppStorage.getActiveSpaceId() === GUEST_SPACE_ID) {
-    throw new Error("deleteGuestData requires an account to be the active space.");
-  }
-  // browser databases first, keys last: a failure leaves the guest profile visible and the delete repeatable
-  await clearSpaceDatabases(GUEST_SPACE_ID, AppStorage.getAttachmentDbName(null));
-  const keys = listGuestDataKeys();
-  for (const key of keys) AppStorage.removeItem(key, null);
-  return { removedKeys: keys.length };
+  const refuseActive = () => {
+    if (AppStorage.getActiveSpaceId() === GUEST_SPACE_ID) throw new Error("deleteGuestData requires an account to be the active space.");
+  };
+  // inside the space fence (Academy progress), which checks refuseActive inside its lock before its commit point (a refused
+  // delete changes nothing); browser databases first, keys last: a failure leaves the guest profile visible and the delete
+  // repeatable
+  return eraseFenced(GUEST_SPACE_ID, async () => {
+    refuseActive();
+    await clearSpaceDatabases(GUEST_SPACE_ID, AppStorage.getAttachmentDbName(null));
+    const keys = listGuestDataKeys();
+    for (const key of keys) AppStorage.removeItem(key, null);
+    return { removedKeys: keys.length };
+  }, refuseActive);
 }
