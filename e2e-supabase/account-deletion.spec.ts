@@ -495,20 +495,32 @@ test.describe("Q4.7-Б1 deleting one's own account (fake Supabase)", () => {
   });
 });
 
-// AC-4a (audit MAJOR, round 6): the erase after the server deletion meets another tab of the same browser still holding
-// the account's Academy lock (a running write). Real IndexedDB and Web Locks: the erase gives up at its lock limit and must
-// remove nothing — neither the Journal and game keys nor the Academy progress; the notice then finishes it.
+// AC-4a (audit MAJOR, rounds 6 and 7): the erase after the server deletion meets another tab of the same browser still
+// holding the account's Academy lock (a running write). Real IndexedDB and Web Locks: the erase gives up at its lock limit
+// and must remove nothing — neither the Journal and game keys nor the Academy progress — and this device must still offer
+// the erase afterwards (also after a reload and a reopened tab), even when the «deleted» list could not be written.
 test.describe("AC-4a: erasing this device's copy while another tab holds the Academy lock (fake Supabase)", () => {
   test.use({ reducedMotion: "reduce" });
-  test.setTimeout(150_000);
+  test.setTimeout(180_000);
 
-  for (const markFails of [false, true]) test(`the lock is busy past its limit${markFails ? " and the «deleted» mark cannot be written (storage full: the audit's sequence)" : ""}: nothing of the copy is removed; once released, the notice erases everything`, async ({ page, request }) => {
-    const a = await account(page, request, "DelLock");
+  /** Inside the page: refuses writes of the matched keys (storage full for them) until the page is reloaded or closed. */
+  const refuseWrites = (tab: Page, what: "list" | "record") => tab.evaluate((which) => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      const hit = which === "list" ? key === "ayra_deleted_accounts" : key.startsWith("ayra_account_deletion:");
+      if (hit) throw new DOMException("full", "QuotaExceededError");
+      return setItem.call(this, key, value);
+    };
+  }, what);
+
+  for (const listFails of [false, true]) test(`the lock is busy past its limit${listFails ? " and the «deleted» list cannot be written (the audit's sequence): after a reload and a reopened tab the erase is still offered" : ""}: nothing of the copy is removed; once released, the notice erases everything`, async ({ page, request }) => {
+    let tab = page;
+    const a = await account(tab, request, "DelLock");
     const space = `account:${a.userId}`;
-    await page.goto("/academy/risk/risk-in-money-and-percent");
-    await page.getByTestId("academy-mark").click();
-    await expect(page.getByTestId("academy-study-mark")).toHaveAttribute("data-studied", "true");
-    const academy = () => page.evaluate((s) => new Promise<string | null>((resolve) => {
+    await tab.goto("/academy/risk/risk-in-money-and-percent");
+    await tab.getByTestId("academy-mark").click();
+    await expect(tab.getByTestId("academy-study-mark")).toHaveAttribute("data-studied", "true");
+    const academy = () => tab.evaluate((s) => new Promise<string | null>((resolve) => {
       const req = indexedDB.open("ayra_space_fence");
       req.onupgradeneeded = () => req.transaction?.abort();
       req.onerror = () => resolve(null);
@@ -521,14 +533,14 @@ test.describe("AC-4a: erasing this device's copy while another tab holds the Aca
       };
     }), space);
     expect(await academy()).toContain("topic_risk_mgmt");
-    await page.evaluate((u) => localStorage.setItem(`ayra:${u}:ayra_journal_v1`, JSON.stringify({ trades: [{ id: "lock-t1" }] })), a.userId);
+    await tab.evaluate((u) => localStorage.setItem(`ayra:${u}:ayra_journal_v1`, JSON.stringify({ trades: [{ id: "lock-t1" }] })), a.userId);
     // the sign-out itself releases the cloud sync lease; everything else of the copy must stay
-    const content = async () => (await accountKeys(page, a.userId)).filter((k) => !k.endsWith(":ayra_sync_lease")).sort();
+    const content = async () => (await accountKeys(tab, a.userId)).filter((k) => !k.endsWith(":ayra_sync_lease")).sort();
     const keysBefore = await content();
     expect(keysBefore).toEqual(expect.arrayContaining([`ayra:${a.userId}:ayra_journal_v1`, `ayra:${a.userId}:ayra_demo_v1`]));
 
     // another tab of this browser holds the account's Academy lock (shared, as a write does) and does not let go
-    const holder = await page.context().newPage();
+    const holder = await tab.context().newPage();
     await holder.goto("/favicon.ico"); // same origin, no app code running in it
     await holder.evaluate((name) => new Promise<void>((granted) => {
       void navigator.locks.request(name, { mode: "shared" }, () => {
@@ -537,47 +549,64 @@ test.describe("AC-4a: erasing this device's copy while another tab holds the Aca
       });
     }), `ayra:space-fence:${space}`);
 
+    await openDelete(tab);
+    if (listFails) await refuseWrites(tab, "list"); // storage full for the «deleted» list
+    await tab.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await tab.getByTestId("delete-account-password").fill(TEST_PASSWORD);
+    await tab.getByTestId("delete-account-submit").click();
+    await tab.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+    expect((await deletion(request, a.email)).exists).toBe(false); // the server part is done
+    // the sign-out opens /login at once; the device erase reports when it gave up at the lock (5 s), not before
+    await expect(tab.getByText("Копию на этом устройстве стереть полностью не удалось")).toBeVisible({ timeout: 20_000 });
+    // the device erase gave up at the lock: every part of the copy is still here, nothing half-erased
+    expect(await content()).toEqual(keysBefore);
+    expect(await tab.evaluate((u) => localStorage.getItem(`ayra:${u}:ayra_journal_v1`), a.userId)).toContain("lock-t1");
+    expect(await academy()).toContain("topic_risk_mgmt");
+    const notice = () => tab.getByTestId("deleted-account-notice");
+    if (listFails) {
+      expect(await tab.evaluate(() => localStorage.getItem("ayra_deleted_accounts"))).toBeNull(); // the list never got the mark
+      // the other tab lets go; the page is reloaded (its storage works again — nothing is set by hand): the erase is offered
+      await holder.evaluate(() => (window as unknown as { __release: () => void }).__release());
+      await tab.reload();
+      await expect(notice()).toBeVisible({ timeout: 20_000 });
+      // the tab is closed and opened again: still offered, nothing lost meanwhile
+      const context = tab.context();
+      await tab.close();
+      tab = await context.newPage();
+      await tab.goto("/login");
+      await expect(notice()).toBeVisible({ timeout: 20_000 });
+      expect(await content()).toEqual(keysBefore);
+      expect(await academy()).toContain("topic_risk_mgmt");
+    } else {
+      await expect(notice()).toBeVisible({ timeout: 20_000 });
+      await holder.evaluate(() => (window as unknown as { __release: () => void }).__release());
+    }
+
+    // the erase through the interface removes all of A
+    await tab.getByTestId("deleted-account-erase").click();
+    await expect(notice()).toHaveCount(0, { timeout: 20_000 });
+    expect(await accountKeys(tab, a.userId)).toEqual([]);
+    expect(await academy()).toBeNull();
+    expect(await tab.evaluate((u) => localStorage.getItem(`ayra_account_deletion:${u}`), a.userId)).toBeNull(); // completed
+    await tab.reload();
+    await expect(notice()).toHaveCount(0);
+    await holder.close();
+  });
+
+  test("storage full before the request: the deletion does not start, the account and its copy stay, the person is told why", async ({ page, request }) => {
+    const a = await account(page, request, "DelFull");
+    await page.evaluate((u) => localStorage.setItem(`ayra:${u}:ayra_journal_v1`, JSON.stringify({ trades: [{ id: "full-t1" }] })), a.userId);
     await openDelete(page);
-    // storage full for the «deleted» mark: the erase then runs without it (until the page lets the mark be written again)
-    if (markFails) await page.evaluate(() => {
-      const setItem = Storage.prototype.setItem;
-      const w = window as unknown as { __markFull: boolean; __restore: () => void };
-      w.__markFull = true;
-      Storage.prototype.setItem = function (key: string, value: string) {
-        if (key === "ayra_deleted_accounts" && w.__markFull) throw new DOMException("full", "QuotaExceededError");
-        return setItem.call(this, key, value);
-      };
-      w.__restore = () => { Storage.prototype.setItem = setItem; };
-    });
+    await refuseWrites(page, "record");
     await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
     await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
     await page.getByTestId("delete-account-submit").click();
-    await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
-    expect((await deletion(request, a.email)).exists).toBe(false); // the server part is done
-    // the sign-out opens /login at once; the device erase reports when it gave up at the lock (5 s), not before
-    await expect(page.getByText("Копию на этом устройстве стереть полностью не удалось")).toBeVisible({ timeout: 20_000 });
-    // the device erase gave up at the lock: every part of the copy is still here, nothing half-erased
-    expect(await content()).toEqual(keysBefore);
-    expect(await page.evaluate((u) => localStorage.getItem(`ayra:${u}:ayra_journal_v1`), a.userId)).toContain("lock-t1");
-    expect(await academy()).toContain("topic_risk_mgmt");
-    if (markFails) {
-      expect(await page.evaluate(() => localStorage.getItem("ayra_deleted_accounts"))).toBeNull(); // the mark never got in
-      // room again: the mark is written (as the app does on its next try) and the page reloads
-      await page.evaluate((u) => {
-        (window as unknown as { __restore: () => void }).__restore();
-        localStorage.setItem("ayra_deleted_accounts", JSON.stringify([u]));
-      }, a.userId);
-      await page.reload();
-      expect(await content()).toEqual(keysBefore);
-    }
-    await expect(page.getByTestId("deleted-account-notice")).toBeVisible({ timeout: 20_000 });
-
-    // the other tab lets go: the notice erases all of it
-    await holder.evaluate(() => (window as unknown as { __release: () => void }).__release());
-    await page.getByTestId("deleted-account-erase").click();
-    await expect(page.getByTestId("deleted-account-notice")).toHaveCount(0, { timeout: 20_000 });
-    expect(await accountKeys(page, a.userId)).toEqual([]);
-    expect(await academy()).toBeNull();
-    await holder.close();
+    await expect(page.getByTestId("delete-account-error")).toHaveAttribute("data-code", "device_storage_full");
+    await expect(page.getByTestId("delete-account-error")).toContainText("Удаление не начато: хранилище браузера переполнено или недоступно");
+    const state = await deletion(request, a.email);
+    expect(state.exists).toBe(true); // the server was not asked
+    expect(state.deletion).toBeNull();
+    expect(await page.evaluate((u) => localStorage.getItem(`ayra:${u}:ayra_journal_v1`), a.userId)).toContain("full-t1");
+    expect(await page.evaluate(() => localStorage.getItem("ayra_deleted_accounts"))).toBeNull();
   });
 });

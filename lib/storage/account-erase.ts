@@ -142,6 +142,7 @@ function erasedAccounts(): string[] {
 /** Only an account marked deleted is remembered (a later deletion of an account erased before is looked for afresh). */
 function rememberErased(userId: string) {
   if (typeof window === "undefined" || !AppStorage.isAccountDeleted(userId)) return;
+  AppStorage.settleAccountDeletion(userId); // the copy is gone: the deletion record is no longer needed once the list holds it
   try {
     const list = erasedAccounts();
     if (!list.includes(userId)) localStorage.setItem(ERASED_KEY, JSON.stringify([...list, userId].slice(-20)));

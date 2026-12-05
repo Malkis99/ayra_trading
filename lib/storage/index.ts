@@ -1,4 +1,4 @@
-import { DEVICE_KEYS, isDeviceKey } from "./device-keys";
+import { ACCOUNT_DELETION_PREFIX, DEVICE_KEYS, isDeviceKey } from "./device-keys";
 
 export const GUEST_SPACE_ID = "guest";
 /** Q4.7-Б1: fired in this tab when an account is marked deleted on this device or its copy here is erased. */
@@ -53,6 +53,10 @@ export function getSpaceIdFromSpace(space: StorageSpace): string {
   }
   return `account:${space.userId}`;
 }
+
+/** AC-4a: the two states of an account's deletion record; the same length, so confirming never needs more room. */
+const DELETION_PENDING = "pending";
+const DELETION_CONFIRMED = "deleted";
 
 /**
  * Builds the canonical storage key for a space and key name.
@@ -278,29 +282,123 @@ class AppStorageImpl {
     }
   }
 
-  /** Q4.7-Б1: the accounts this device knows were deleted on the server. */
+  /**
+   * Q4.7-Б1: the accounts this device knows were deleted on the server: the list `ayra_deleted_accounts`, and (AC-4a) every
+   * account whose deletion record says «deleted» — the server confirmed it — even when the list could not be written.
+   * A «pending» record never counts: it gives no right to erase or to stop writing a living account.
+   */
   public deletedAccounts(): string[] {
     if (typeof window === "undefined") return [];
+    const out: string[] = [];
     try {
       const list = JSON.parse(localStorage.getItem("ayra_deleted_accounts") || "[]");
-      return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+      if (Array.isArray(list)) out.push(...list.filter((x): x is string => typeof x === "string"));
     } catch {
-      return [];
+      // unreadable list: the deletion records below still count
+    }
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k?.startsWith(ACCOUNT_DELETION_PREFIX) || localStorage.getItem(k) !== DELETION_CONFIRMED) continue;
+        const id = k.slice(ACCOUNT_DELETION_PREFIX.length);
+        try {
+          validateUserId(id);
+        } catch {
+          continue;
+        }
+        if (!out.includes(id)) out.push(id);
+      }
+    } catch {
+      // nothing more to add
+    }
+    return out;
+  }
+
+  /**
+   * AC-4a, before asking the server to delete the account: writes the account's deletion record as «pending». It is
+   * written now, while nothing is deleted yet, and has the same length as «deleted», so confirming it later only replaces
+   * the value in place and needs no more room. False when it cannot be written (storage full or blocked): the deletion
+   * must not start, since this device could not remember afterwards that its copy is to be erased. Touches no user data.
+   */
+  public reserveAccountDeletion(userId: string): boolean {
+    if (typeof window === "undefined") return false;
+    validateUserId(userId);
+    const key = ACCOUNT_DELETION_PREFIX + userId;
+    try {
+      if (localStorage.getItem(key) === DELETION_CONFIRMED) return true;
+      localStorage.setItem(key, DELETION_PENDING);
+      return localStorage.getItem(key) === DELETION_PENDING;
+    } catch {
+      return false;
+    }
+  }
+
+  /** AC-4a: the server refused the deletion (the account lives on): a «pending» record is dropped; «deleted» never is. */
+  public cancelAccountDeletion(userId: string): void {
+    if (typeof window === "undefined") return;
+    const key = ACCOUNT_DELETION_PREFIX + userId;
+    try {
+      if (localStorage.getItem(key) === DELETION_PENDING) localStorage.removeItem(key);
+    } catch {
+      // stays «pending», which counts for nothing
+    }
+  }
+
+  /** AC-4a: the copy was erased and the list holds the account: its deletion record is no longer needed («completed»). */
+  public settleAccountDeletion(userId: string): void {
+    if (typeof window === "undefined") return;
+    try {
+      const list = JSON.parse(localStorage.getItem("ayra_deleted_accounts") || "[]");
+      if (!Array.isArray(list) || !list.includes(userId)) {
+        if (!this.listAccountDeleted(userId)) return; // keep the record: it is still the only mark
+      }
+      localStorage.removeItem(ACCOUNT_DELETION_PREFIX + userId);
+    } catch {
+      // kept: a redundant «deleted» record is harmless
+    }
+  }
+
+  /** Adds the account to `ayra_deleted_accounts`; false when the list cannot be written. */
+  private listAccountDeleted(userId: string): boolean {
+    try {
+      const raw = JSON.parse(localStorage.getItem("ayra_deleted_accounts") || "[]");
+      const list = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+      if (!list.includes(userId)) localStorage.setItem("ayra_deleted_accounts", JSON.stringify([...list, userId].slice(-20)));
+      return true;
+    } catch {
+      return false;
     }
   }
 
   public isAccountDeleted(userId: string): boolean {
-    return this.deletedAccounts().includes(userId);
+    if (typeof window === "undefined" || !userId) return false;
+    // the record first: one read, no scan (every write into an account space asks this)
+    try {
+      if (localStorage.getItem(ACCOUNT_DELETION_PREFIX + userId) === DELETION_CONFIRMED) return true;
+      const list = JSON.parse(localStorage.getItem("ayra_deleted_accounts") || "[]");
+      return Array.isArray(list) && list.includes(userId);
+    } catch {
+      return false;
+    }
   }
 
   /** Q4.7-Б1: from now on nothing is written into this account's space on this device. */
   public markAccountDeleted(userId: string): void {
     if (typeof window === "undefined" || !userId) return;
+    // AC-4a: the deletion record reserved before the request becomes «deleted» in place (same length: no more room needed)
+    const record = ACCOUNT_DELETION_PREFIX + userId;
     try {
-      const list = this.deletedAccounts();
-      if (!list.includes(userId)) localStorage.setItem("ayra_deleted_accounts", JSON.stringify([...list, userId].slice(-20)));
+      if (localStorage.getItem(record) === DELETION_PENDING) localStorage.setItem(record, DELETION_CONFIRMED);
     } catch {
-      // storage full or blocked: the copy is still erased by the caller
+      // the list below may still be written
+    }
+    if (!this.listAccountDeleted(userId)) {
+      // storage full or blocked: the record is the mark then (written here when there was no reservation, if it fits)
+      try {
+        if (localStorage.getItem(record) !== DELETION_CONFIRMED) localStorage.setItem(record, DELETION_CONFIRMED);
+      } catch {
+        // neither could be written: the caller says so, the copy is still erased by it
+      }
     }
     // the mark may come after the sign-out it causes was already shown: whoever offers the copy hears it directly
     window.dispatchEvent(new CustomEvent(DELETED_ACCOUNTS_EVENT, { detail: userId }));

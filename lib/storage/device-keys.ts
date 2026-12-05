@@ -26,11 +26,17 @@ export const DEVICE_KEYS = [
 
 export type DeviceKey = (typeof DEVICE_KEYS)[number];
 
+/**
+ * AC-4a: one key per account whose deletion this device asked the server for (`ayra_account_deletion:<id>`, the id only):
+ * «pending» before the request, «deleted» once the server confirmed it (lib/storage/index.ts, reserveAccountDeletion).
+ */
+export const ACCOUNT_DELETION_PREFIX = "ayra_account_deletion:";
+
 const DEVICE_KEYS_SET = new Set<string>(DEVICE_KEYS);
 
 /**
  * Checks if a given key is registered as a device-wide key.
  */
 export function isDeviceKey(key: string): boolean {
-  return DEVICE_KEYS_SET.has(key);
+  return DEVICE_KEYS_SET.has(key) || key.startsWith(ACCOUNT_DELETION_PREFIX);
 }

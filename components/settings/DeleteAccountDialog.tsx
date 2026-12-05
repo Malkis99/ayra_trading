@@ -77,6 +77,13 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
     if (busy || !confirmed || !user) return;
     setBusy(true);
     setError(null);
+    // AC-4a: written down before the server is asked, so this device can remember afterwards that its copy is to be
+    // erased; when that cannot be written (storage full) the deletion does not start
+    if (!AppStorage.reserveAccountDeletion(user.id)) {
+      setError("device_storage_full");
+      setBusy(false);
+      return;
+    }
     try {
       const res = await fetch("/api/account/delete", {
         method: "POST",
@@ -94,10 +101,12 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
         // the server part is done and is not asked again; an unfinished erase of this device is said so, and the notice
         // (also on the sign-in screen) offers finishing it
         const erasedHere = await eraseAfterServerDeletion(userId);
-        showToast(erasedHere ? t.done : t.doneCopyLeft);
+        // never a local success that did not happen; when even the mark could not be kept, the person is told what to do
+        showToast(erasedHere ? t.done : AppStorage.isAccountDeleted(userId) ? t.doneCopyLeft : t.doneNotRemembered);
         router.replace("/login");
         return;
       }
+      AppStorage.cancelAccountDeletion(user.id); // the account lives on (a network failure below keeps «pending»: it counts for nothing)
       showError(body, res.status);
       setLeft(typeof body.listed === "number" && typeof body.gone === "number" ? Math.max(0, body.listed - body.gone) : null);
     } catch {
