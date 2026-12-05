@@ -582,6 +582,25 @@ test.describe("AC-4a: the deletion contract of this device (fake Supabase)", () 
   const pendingOf = (tab: Page, userId: string) => tab.evaluate((u) => localStorage.getItem(`ayra_account_deletion:${u}`), userId);
   const notice = (tab: Page) => tab.getByTestId("deleted-account-notice");
   const unknownNotice = (tab: Page) => tab.getByTestId("unknown-deletion-notice");
+  /**
+   * Whether the notice is really what the person sees (not painted over by a page's backdrop): hit-testing follows the
+   * paint order, so every layer that ignores the pointer is made to take it for this one check.
+   */
+  const onTop = (tab: Page, testId: string) => tab.evaluate((id) => {
+    const el = document.querySelector(`[data-testid="${id}"]`);
+    if (!el) return false;
+    const changed: [HTMLElement, string][] = [];
+    document.querySelectorAll<HTMLElement>("*").forEach((n) => {
+      if (getComputedStyle(n).pointerEvents === "none") {
+        changed.push([n, n.style.pointerEvents]);
+        n.style.pointerEvents = "auto";
+      }
+    });
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    for (const [n, v] of changed) n.style.pointerEvents = v;
+    return !!hit && el.contains(hit);
+  }, testId);
 
   test("the lock is busy past its limit: nothing of the copy is removed; once released, the notice erases everything", async ({ page, request }) => {
     const a = await seeded(page, request, "DelLock");
@@ -595,6 +614,7 @@ test.describe("AC-4a: the deletion contract of this device (fake Supabase)", () 
     expect(await keysOf(page, a.userId)).toEqual(keysBefore);
     expect(await academy(page, a.space)).toContain("topic_risk_mgmt");
     await expect(notice(page)).toBeVisible({ timeout: 20_000 });
+    expect(await onTop(page, "deleted-account-notice")).toBe(true); // on the sign-in screen, above its backdrop
     await release();
     await page.getByTestId("deleted-account-erase").click();
     await expect(notice(page)).toHaveCount(0, { timeout: 20_000 });
@@ -655,6 +675,7 @@ test.describe("AC-4a: the deletion contract of this device (fake Supabase)", () 
     expect(await pendingOf(page, a.userId)).toBe("pending");
     await page.reload();
     await expect(unknownNotice(page)).toBeVisible({ timeout: 20_000 });
+    expect(await onTop(page, "unknown-deletion-notice")).toBe(true);
     await expect(notice(page)).toHaveCount(0);
     await expect(page.getByTestId("unknown-deletion-profile")).toContainText(a.nick);
     await expect(page.getByTestId("unknown-deletion-profile")).toContainText("сделок в Журнале: 1");

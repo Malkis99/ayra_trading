@@ -18,7 +18,8 @@ type Failure = false | "partial" | "storage";
  * - its deletion was asked from this device but the server's answer is unknown (A2): the person may erase this device's
  *   copy after seeing which profile it is and confirming; the account on the server is not touched.
  */
-export function DeletedAccountNotice() {
+/** `onAuthScreen`: below the auth screens' fixed language switch (top right), which would cover the notice's corner. */
+export function DeletedAccountNotice({ onAuthScreen = false }: { onAuthScreen?: boolean }) {
   const { dict } = useApp();
   const t = dict.account.deletion;
   const { authState } = useAuth();
@@ -93,7 +94,7 @@ export function DeletedAccountNotice() {
   };
   const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(v[k] ?? ""));
   return (
-    <div className="mx-4 mt-3 space-y-2">
+    <div className={`mx-4 space-y-2 ${onAuthScreen ? "mt-16" : "mt-3"}`}>
       {ids.length > 0 && (
         <div role="status" className="flex flex-col gap-2 rounded-xl border border-vi/40 bg-pri/20 p-3 text-xs text-tx sm:flex-row sm:items-center sm:justify-between"
           data-testid="deleted-account-notice">
