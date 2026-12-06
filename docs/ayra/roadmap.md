@@ -50,9 +50,10 @@ Weekly Review (T10); Guilds/Arena (T14; вкладки-заглушки); эко
 | Шаг | Статус |
 |---|---|
 | Процесс «Claude Code / Codex / владелец», правила в `AGENTS.md`, реестр инструментов | ✅ (этот PR) |
-| Оформление DEV CORE + AUDIT как направлений с правами и журналами | 🔬 предложение — [agent-architecture.md](agent-architecture.md) |
+| Первый этап: DEV и AUDIT как направления с правами и журналами | 🎯 утверждено владельцем 2026-12-06 — [agent-architecture.md](agent-architecture.md) |
+| ECONOMY | 🎯 позже, при необходимости |
 | Общая память агентов (claude-mem vs MemPalace) | 🔬 сравнение на синтетических данных |
-| Остальные направления (SECURITY, INTELLIGENCE, ECONOMY, TRADING LAB, MEDIA, DESIGN, ACADEMY, PRODUCT, NEXUS) | 🎯 по одному, по решению владельца |
+| Остальные направления (SECURITY, INTELLIGENCE, TRADING LAB, MEDIA, DESIGN, ACADEMY, PRODUCT, NEXUS) | 🔬 долгосрочная концепция, не активные агенты |
 
 ## Этап C. Сообщество
 
