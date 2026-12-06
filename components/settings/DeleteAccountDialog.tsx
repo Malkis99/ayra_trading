@@ -6,6 +6,7 @@ import { useApp } from "@/lib/context";
 import { useAuth } from "@/lib/auth/auth-context";
 import { AppStorage } from "@/lib/storage";
 import { eraseAfterServerDeletion } from "@/lib/storage/account-erase";
+import { setLocalEraseRunning } from "@/lib/auth/local-erase";
 import { classifyDeletionResponse, confirmServerDeletion, confirmationKept, type DeletionAnswer } from "@/lib/storage/account-deletion";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { Button, Modal } from "@/components/ui";
@@ -109,17 +110,26 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
       if (answer === "deleted") {
         // the confirmation is written before the sign-out removes the session — the only other way to ask the server later
         const kept = confirmationKept(await confirmServerDeletion(userId));
-        // signed out: no tab of this device writes the account again. When neither store took the confirmation, the
-        // session cannot be kept either (it would keep the deleted account the active space, taking writes); signing out
-        // frees the room it took, and the confirmation is written again
-        await signOut().catch(() => undefined);
-        const remembered = kept || AppStorage.markAccountDeleted(userId);
-        const erasedHere = await eraseAfterServerDeletion(userId);
-        if (erasedHere) AppStorage.cancelAccountDeletion(userId);
-        // never a local success that did not happen. Not remembered and not erased: the pending record stays, so this
-        // device offers erasing its copy as one whose result it does not know (A2); the person is told so now
-        showToast(erasedHere ? t.done : remembered ? t.doneCopyLeft : t.doneNotRemembered);
-        router.replace("/login");
+        // from the sign-out until /login the shell keeps «do not close the page» on screen instead of sending the
+        // now-guest tab to the sign-in screen while this device's copy is still being erased (lib/auth/local-erase.ts)
+        setLocalEraseRunning(true);
+        let leaving = false;
+        try {
+          // signed out: no tab of this device writes the account again. When neither store took the confirmation, the
+          // session cannot be kept either (it would keep the deleted account the active space, taking writes); signing out
+          // frees the room it took, and the confirmation is written again
+          await signOut().catch(() => undefined);
+          const remembered = kept || AppStorage.markAccountDeleted(userId);
+          const erasedHere = await eraseAfterServerDeletion(userId);
+          if (erasedHere) AppStorage.cancelAccountDeletion(userId);
+          // never a local success that did not happen. Not remembered and not erased: the pending record stays, so this
+          // device offers erasing its copy as one whose result it does not know (A2); the person is told so now
+          showToast(erasedHere ? t.done : remembered ? t.doneCopyLeft : t.doneNotRemembered);
+          router.replace("/login");
+          leaving = true; // the shell ends the erase state once the tab is on /login
+        } finally {
+          if (!leaving) setLocalEraseRunning(false);
+        }
         return;
       }
       if (answer === "refused") AppStorage.cancelAccountDeletion(userId); // the account lives on

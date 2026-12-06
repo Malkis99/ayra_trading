@@ -106,13 +106,22 @@ async function deletedElsewhere(page: Page, request: APIRequestContext, browser:
   await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
   await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
   await page.getByTestId("delete-account-submit").click();
-  await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+  await deletedHere(page);
   await beforeOffer?.(other);
   await other.reload();
   await expect(other.getByTestId("deleted-account-notice")).toBeVisible({ timeout: 20_000 });
   return { a, otherCtx, other };
 }
 const erased = { keys: 0, screenshots: 0, drafts: 0, focus: 0 };
+/**
+ * The deletion is over on this device: the dialog itself sent the tab to /login after its erase (the shell's own redirect of
+ * a signed-out tab would add ?next= and used to come first, while the erase still ran) and said the copy is gone.
+ */
+async function deletedHere(page: Page) {
+  await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+  expect(new URL(page.url()).search).toBe("");
+  await expect(page.getByTestId("toast")).toHaveText("Аккаунт удалён"); // t.done: not «…a copy is left» (t.doneCopyLeft)
+}
 const guestKept = { drafts: 1, focus: 1 };
 
 async function openDelete(page: Page) {
@@ -162,7 +171,7 @@ test.describe("Q4.7-Б1 deleting one's own account (fake Supabase)", () => {
 
     await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
     await page.getByTestId("delete-account-submit").click();
-    await page.waitForURL((u) => u.pathname === "/login", { timeout: 30_000 });
+    await deletedHere(page);
     const after = await deletion(request, a.email);
     expect(after.exists).toBe(false);
     expect(after.deletedUsers).toContain(a.userId);

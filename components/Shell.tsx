@@ -27,6 +27,7 @@ import { DeletedAccountNotice } from "@/components/settings/DeletedAccountNotice
 import { OwnerDiagnosticsBlock } from "@/components/OwnerDiagnosticsBlock";
 import { UserCheck } from "lucide-react";
 import { UniverseLoader } from "@/components/universe/UniverseBackdrop";
+import { setLocalEraseRunning, useLocalEraseRunning } from "@/lib/auth/local-erase";
 import { useLazyModal as useModal, useModalWarmUp, useOpenedOnce } from "@/components/lazy-modals";
 import { MARKET_WARM_UP_DELAY_MS } from "@/components/lazy-load";
 
@@ -107,6 +108,12 @@ function ShellContent({ children }: { children: React.ReactNode }) {
     (p) => pathname?.startsWith(p)
   );
 
+  // Q4.7-Б1: a deleted account's copy is being erased in this tab (lib/auth/local-erase.ts); over once the tab is on /login
+  const localEraseRunning = useLocalEraseRunning();
+  useEffect(() => {
+    if (localEraseRunning && pathname === "/login") setLocalEraseRunning(false);
+  }, [localEraseRunning, pathname]);
+
   // A signed-in account whose cloud profile is not loaded yet or has no nickname (onboarding not finished)
   // must not see app pages such as Home: the post-login router decides where it goes.
   const isOnboardingPath = pathname === "/awakening" || pathname === "/profile-select";
@@ -123,6 +130,8 @@ function ShellContent({ children }: { children: React.ReactNode }) {
   const handleAuthAndLocalSync = useCallback(async () => {
     // Never route on data of the previous space: wait until storage switched to the auth space.
     if (authLoading || !isLoaded || !isSpaceReady) return;
+    // the delete dialog sends the tab to /login itself once its erase is over
+    if (localEraseRunning) return;
 
     // 1. If Supabase is NOT configured and on /login, send to /
     if (!isConfigured && pathname === "/login") {
@@ -161,6 +170,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
     mustUsePostLoginRouter,
     router,
     isSpaceReady,
+    localEraseRunning,
   ]);
 
   useEffect(() => {
@@ -175,6 +185,8 @@ function ShellContent({ children }: { children: React.ReactNode }) {
   }, [cloudNickname, isLoaded, isSpaceReady, syncCloudNickname]);
 
   const isFocusPage = isOnboardingPath || pathname === POST_LOGIN_ROUTER;
+
+  if (localEraseRunning && pathname !== "/login") return <UniverseLoader label={dict.account.deletion.working} />;
 
   if (mustUsePostLoginRouter) return <UniverseLoader label={dict.auth.continueLoading} />;
 
