@@ -1,4 +1,5 @@
 import { ACCOUNT_DELETED_PREFIX, ACCOUNT_DELETION_PREFIX, DEVICE_KEYS, isDeviceKey } from "./device-keys";
+import { fenceKnownDeleted, holdSpace } from "./space-fence";
 
 export const GUEST_SPACE_ID = "guest";
 /** Q4.7-Б1: fired in this tab when an account is marked deleted on this device or its copy here is erased. */
@@ -143,6 +144,8 @@ class AppStorageImpl {
     } else {
       this.activeUserId = null;
     }
+    // D7: this tab is present in its active space (an erase of it waits until every tab has left it)
+    if (typeof window !== "undefined") holdSpace(this.getSpaceId());
   }
 
   /**
@@ -380,7 +383,9 @@ class AppStorageImpl {
 
   public isAccountDeleted(userId: string): boolean {
     if (typeof window === "undefined" || !userId) return false;
-    // the confirmation key first: one read, no scan (every write into an account space asks this)
+    // what this tab read from the fence first (D7: also when the localStorage confirmation did not reach this tab), then the
+    // confirmation key: one read, no scan (every write into an account space asks this)
+    if (fenceKnownDeleted(`account:${userId}`)) return true;
     try {
       if (localStorage.getItem(ACCOUNT_DELETED_PREFIX + userId) === DELETION_CONFIRMED) return true;
       if (localStorage.getItem(ACCOUNT_DELETION_PREFIX + userId) === LEGACY_DELETION_CONFIRMED) return true;
