@@ -88,6 +88,30 @@ test.describe("Journal first-run setup window", () => {
     await ctx.close();
   });
 
+  // The CI flake of the test above (2026-12-06): on a slow runner Esc arrived after the hint showed as open but before it
+  // listened for Esc, and the dialog took it. A slowed-down CPU makes that window wide; every Esc must close only the hint.
+  test("Esc right after a hint opens closes only the hint, even on a slow CPU", async ({ browser }) => {
+    const { ctx, page } = await device(browser);
+    await signIn(page, `Setup1b_${Date.now()}@example.com`);
+    await completeOnboarding(page, `Su1b${Date.now() % 100000}`, { after: "left" });
+    await page.goto("/journal?tab=trades");
+    const win = page.getByTestId("journal-setup");
+    await expect(win).toBeVisible({ timeout: 15000 });
+    const unitHint = win.getByRole("button", { name: "Подсказка: Показатель результата по умолчанию" });
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
+    for (let i = 0; i < 5; i++) {
+      await page.mouse.move(5, 5); // the pointer leaves, so the next hover opens the hint again
+      await unitHint.hover();
+      await expect(unitHint).toHaveAttribute("aria-expanded", "true");
+      await page.keyboard.press("Escape");
+      await expect(unitHint).toHaveAttribute("aria-expanded", "false");
+      await expect(win).toBeVisible();
+    }
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    await ctx.close();
+  });
+
   test("Skip changes nothing and the window does not come back", async ({ browser, request }) => {
     const { ctx, page } = await device(browser);
     const email = `Setup2_${Date.now()}@example.com`;
