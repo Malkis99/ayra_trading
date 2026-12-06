@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR cancels that PR's older, still running CI (its HEAD is no longer the one to merge).
+# Pushes to main and manual runs get a group of their own commit and are never cancelled.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Fast checks: types, lint, unit tests, migrations (PGlite, in memory), production build
   check:
@@ -148,18 +154,56 @@ jobs:
       - run: npm ci
       - run: node scripts/test-risk-postgres.mjs
 
-  # Independent local stand-ins: each complete suite keeps its own 45-minute budget.
-  # Failure in one suite must not cancel coverage of the other.
+  # The full list of E2E tests of this commit, without running them (no build, no server): the gate below checks that
+  # the shards together ran exactly these tests — a wrong shard setting can never drop a test and still pass.
+  e2e-inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
+          persist-credentials: false
+      - name: Verify exact manual HEAD
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          test "$EXPECTED_SHA" = "$EVENT_SHA"
+          test "$(git rev-parse HEAD)" = "$EVENT_SHA"
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - name: List both complete suites
+        env:
+          CI: 'true'
+        run: |
+          mkdir -p e2e-inventory
+          PLAYWRIGHT_JSON_OUTPUT_NAME=e2e-inventory/mock-auth.json npx playwright test --list --reporter=json > /dev/null
+          PLAYWRIGHT_JSON_OUTPUT_NAME=e2e-inventory/fake-supabase.json npx playwright test -c playwright.supabase.config.ts --list --reporter=json > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-inventory
+          path: e2e-inventory/
+          retention-days: 7
+
+  # Each complete suite is split into shards on separate runners: every shard builds its own app and, for fake-supabase,
+  # starts its own fake server — shards share no server, database or browser state. Inside a shard the suite runs as
+  # before (1 worker, the suite's own retries). Failure in one shard must not cancel the others.
   e2e-suites:
-    name: e2e (${{ matrix.suite }})
+    name: e2e (${{ matrix.suite }} ${{ matrix.shard }}/${{ matrix.total }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - suite: mock-auth
-            command: npx playwright test
-          - suite: fake-supabase
-            command: npx playwright test -c playwright.supabase.config.ts
+          - { suite: mock-auth, config: playwright.config.ts, shard: 1, total: 3 }
+          - { suite: mock-auth, config: playwright.config.ts, shard: 2, total: 3 }
+          - { suite: mock-auth, config: playwright.config.ts, shard: 3, total: 3 }
+          - { suite: fake-supabase, config: playwright.supabase.config.ts, shard: 1, total: 4 }
+          - { suite: fake-supabase, config: playwright.supabase.config.ts, shard: 2, total: 4 }
+          - { suite: fake-supabase, config: playwright.supabase.config.ts, shard: 3, total: 4 }
+          - { suite: fake-supabase, config: playwright.supabase.config.ts, shard: 4, total: 4 }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Playwright's own image: Chromium and WebKit (iPhone browsers are WebKit) with their system packages already
@@ -183,24 +227,81 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20, cache: npm }
       - run: npm ci
-      - name: Run complete suite
-        run: ${{ matrix.command }}
+      - name: Run shard of the suite
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/${{ matrix.suite }}-${{ matrix.shard }}.json
+        run: npx playwright test -c ${{ matrix.config }} --shard=${{ matrix.shard }}/${{ matrix.total }} --reporter=list,json
+      - name: Upload shard report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report-${{ matrix.suite }}-${{ matrix.shard }}
+          path: e2e-report/
+          retention-days: 7
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results-${{ matrix.suite }}
+          name: playwright-results-${{ matrix.suite }}-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
 
-  # Preserve the existing required status. Failed, cancelled or skipped suites
-  # must never produce a green gate; all matrix runs must succeed.
+  # The required E2E status. Green only when every shard succeeded AND the shards together ran exactly the tests of the
+  # inventory (each once, none missing, none extra). Failed, cancelled or skipped shards, a missing report or a missing
+  # inventory never produce a green gate.
   e2e:
-    needs: e2e-suites
+    needs: [e2e-suites, e2e-inventory]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require both complete E2E suites
+      - name: Require every shard and the inventory
         env:
           E2E_RESULT: ${{ needs['e2e-suites'].result }}
-        run: test "$E2E_RESULT" = success
+          INVENTORY_RESULT: ${{ needs['e2e-inventory'].result }}
+        run: |
+          test "$E2E_RESULT" = success
+          test "$INVENTORY_RESULT" = success
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-inventory
+          path: inventory
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-report-*
+          path: reports
+          merge-multiple: true
+      - name: Shards ran exactly the complete suites
+        run: |
+          node --input-type=module <<'EOF'
+          import { readFileSync, readdirSync } from "node:fs";
+          // file:line:column, describe path and project: unique per test in both suites (checked 2026-12-06)
+          const tests = (file, executedOnly) => {
+            const out = [];
+            const walk = (suite, path) => {
+              const p = suite.title ? [...path, suite.title] : path;
+              for (const spec of suite.specs ?? [])
+                for (const t of spec.tests)
+                  if (!executedOnly || t.results.length > 0)
+                    out.push(`${spec.file}:${spec.line}:${spec.column} ${[...p, spec.title].join(" › ")} [${t.projectName}]`);
+              for (const child of suite.suites ?? []) walk(child, p);
+            };
+            for (const s of JSON.parse(readFileSync(file, "utf8")).suites) walk(s, []);
+            return out;
+          };
+          const count = (list) => list.reduce((m, id) => m.set(id, (m.get(id) ?? 0) + 1), new Map());
+          const shardTotals = { "mock-auth": 3, "fake-supabase": 4 };
+          let failed = false;
+          for (const [suite, total] of Object.entries(shardTotals)) {
+            const expected = count(tests(`inventory/${suite}.json`, false));
+            const files = readdirSync("reports").filter((f) => f.startsWith(`${suite}-`) && f.endsWith(".json"));
+            if (files.length !== total) { console.log(`${suite}: ${files.length} shard reports, expected ${total}`); failed = true; continue; }
+            const ran = count(files.flatMap((f) => tests(`reports/${f}`, true)));
+            const keys = new Set([...expected.keys(), ...ran.keys()]);
+            const wrong = [...keys].filter((k) => (expected.get(k) ?? 0) !== (ran.get(k) ?? 0));
+            const sum = (m) => [...m.values()].reduce((a, b) => a + b, 0);
+            console.log(`${suite}: inventory ${sum(expected)} tests, shards ran ${sum(ran)}, mismatches ${wrong.length}`);
+            for (const k of wrong.slice(0, 20)) console.log(`  ${k}: inventory ${expected.get(k) ?? 0}, ran ${ran.get(k) ?? 0}`);
+            if (wrong.length > 0 || sum(expected) === 0) failed = true;
+          }
+          process.exit(failed ? 1 : 0);
+          EOF
