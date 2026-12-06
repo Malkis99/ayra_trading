@@ -1,17 +1,23 @@
-# AGENTS.md — rules for AI developers (Jules and others)
+# AGENTS.md — rules for AI agents working on AYRA
 
 ## Project
-AYRA Trading is a web platform for traders: trading journal, market center, daily quests, living RPG-style character, wardrobe, community. Web is the main platform; a Telegram Mini App will reuse the same Next.js app later.
+**AYRA** is the umbrella brand and one long-term ecosystem (digital products, AI agents, analytics, communities, content, learning, later virtual worlds). This repository is its **Trading** direction: trading journal, analytics, market center and economic calendar, plan and discipline, quests, XP and achievements, living RPG-style character with wardrobe, Academy; community is planned. Web is the main platform; a Telegram Mini App may reuse the same Next.js app later.
+- Do not call the company or ecosystem "AYRA Trading" or "AYRA Universe" in new docs. The in-app product name stays "AYRA Trading" until the owner decides otherwise.
+- Never rename technical names on your own: repo `ayra_trading`, package, API routes, domains, env variables, storage keys (`ayra_*`), DB identifiers.
+- Do not describe planned features as implemented. Use the status legend of `docs/ayra/README.md`; real readiness lives in `docs/ayra/roadmap.md`.
+
 Owner: Givi (no coding experience, reads Russian). **Write PR titles/descriptions and questions in Russian. Code, identifiers and commit messages in English.**
 
 ## Sources of truth (read before any task)
-1. `docs/ayra-pack-v1.0.md` — product decisions D-01…D-27 (highest priority)
-2. `docs/ayra-spec-v1.1-quests-community.md`, `v1.2-economy-safety-social.md`, `v1.3-living-character-navigation.md` (later versions override earlier ones)
-3. `docs/reference/ayra-nav-prototype.html` — behavior and look reference (port to React, do not copy as-is)
-4. `docs/TASKS.md` — the ordered task queue. Work on ONE task per PR.
+1. The owner's decisions in the current request / PR — newest wins.
+2. `docs/ayra-pack-v1.0.md` — product decisions D-01…D-27 for Trading (highest priority among docs)
+3. `docs/ayra-spec-v1.1-quests-community.md`, `v1.2-economy-safety-social.md`, `v1.3-living-character-navigation.md`, `v1.4`, `v1.6`, `v1.7` (later versions override earlier ones), then the stage docs `docs/<area>-*.md`
+4. `docs/ayra/` — ecosystem vision, architecture, AI agents, tool registry, roadmap. On a Trading product conflict the Pack/spec wins; report the conflict.
+5. `docs/reference/ayra-nav-prototype.html` — behavior and look reference (port to React, do not copy as-is)
+6. `docs/TASKS.md` — historical task queue T0–T14 (status not maintained). The current task comes from the owner. Work on ONE task per PR.
 
 ## Stack
-Next.js 14 (App Router) + TypeScript (strict) + Tailwind CSS + lucide-react. Later: Supabase (Postgres/Auth/Storage/RLS). No other major dependencies without asking.
+Next.js 14 (App Router) + TypeScript (strict) + Tailwind CSS + lucide-react; Supabase (Postgres/Auth/Storage/RLS, migrations in `supabase/migrations`); Vercel hosting. No other major dependencies without asking.
 
 ## Hard rules
 - No blockchain, tokens, NFTs, crypto-wallet code, real-money payments, or real-money economy. The in-game currency (Coins) is earned only, never bought, sold, or withdrawn.
@@ -36,6 +42,15 @@ Next.js 14 (App Router) + TypeScript (strict) + Tailwind CSS + lucide-react. Lat
 - Works at 360px and 1440px widths.
 - PR description (Russian): what changed, how to check (steps), screenshots if UI, open questions, placeholders used.
 - If anything is ambiguous, ask in the PR instead of guessing.
+
+## AI agents (owner decisions 2026-11-12, 2026-12-06)
+- Developers: **Claude Code** (own git worktree, branches `claude/*`) and **Codex** (main folder, branches `codex/*`). Google Jules is no longer used (`docs/archive/JULES_PROMPT.md`).
+- Each agent works only in its own folder and branch from fresh `main`; never switch branches or edit files in another agent's folder. List planned files at the start; report overlaps in shared areas (i18n dictionaries, `lib/game-context.tsx`, Supabase migration numbers, navigation, Home) before touching them.
+- Draft PRs only. **The owner alone merges**, applies production migrations and changes Vercel/Supabase settings.
+- Independent review: for economy, money/financial accuracy, data deletion, RLS and auth, the other agent reviews before the owner decides. An author is never the final reviewer of their own change.
+- Needs owner approval first: merge; SQL/migrations/RLS; auth, economy and deletion logic; production; secrets; CI changes; new dependencies; new hooks, MCP servers, orchestrators or subagents; paid APIs; actions in external accounts (GitHub apps, tokens).
+- Installed skills/plugins are tools, not AYRA agents. Registry and limits: `docs/ayra/tool-registry.md`; agent model: `docs/ayra/agent-architecture.md`. Keep long tool descriptions out of always-loaded instructions.
+- Keep knowledge current: a PR that changes feature readiness updates `docs/ayra/roadmap.md`; a tool change updates `docs/ayra/tool-registry.md`.
 
 ## Efficient development protocol (owner decision 2026-11-29)
 - Audit the task's files first; expand only for a concrete dependency or risk.
