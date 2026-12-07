@@ -19,6 +19,33 @@ const markFirstSyncDone = (page: Page, userId: string) =>
 
 
 /** The <img> has really been decoded and drawn (a broken picture has naturalWidth 0). */
+// WebKit in CI now and then fails a navigation with exactly this internal error (runs 46955745746, 47770835532: 2 of ~150).
+// Only that error, only once: the navigation is simply made again (like a reload — saved data stays as it was); any other
+// error, a crashed or closed page, or a second failure fails the test. Nothing else is repeated.
+const WEBKIT_INTERNAL_ERROR = "WebKit encountered an internal error";
+async function gotoRetryingWebKitInternalError(page: Page, url: string) {
+  try {
+    await page.goto(url);
+  } catch (e) {
+    if (!String(e).includes(WEBKIT_INTERNAL_ERROR) || page.isClosed()) throw e;
+    console.warn(`[webkit diagnostics] ${WEBKIT_INTERNAL_ERROR} on ${url} — navigating once more`);
+    test.info().annotations.push({ type: "webkit-internal-error", description: `goto ${url} retried once` });
+    await page.goto(url);
+  }
+}
+/** A crashed page says so (which page, where, when) in the output and the report instead of a silent wait. */
+function reportCrash(page: Page, label: string) {
+  page.on("crash", () => {
+    const where = `${label} page crashed at ${new Date().toISOString()} on ${page.url()}`;
+    console.error(`[webkit diagnostics] ${where}`);
+    try {
+      test.info().annotations.push({ type: "page-crash", description: where });
+    } catch {
+      // the test is already over: the line above is the record
+    }
+  });
+}
+
 async function drawn(page: Page, selector: string) {
   await expect
     .poll(async () => page.locator(selector).first().evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)), { timeout: 15000 })
@@ -58,6 +85,7 @@ test.describe("Screenshots in the cloud on WebKit (0005-B)", () => {
     try {
       const bContext = await wk.newContext({ ...devices["iPhone 13"] });
       const B = await bContext.newPage();
+      reportCrash(B, "phone (webkit)");
       // a failed download explains itself in the test output
       B.on("console", (m) => {
         if (m.type() === "warning" || m.type() === "error") console.log("[phone]", m.text().slice(0, 300));
@@ -68,11 +96,11 @@ test.describe("Screenshots in the cloud on WebKit (0005-B)", () => {
 
       const openTrade = async () => {
         // right after a reload the app may pass through its sign-in check (/auth/continue) and come back by itself
-        await B.goto("/journal?tab=trades").catch((e: unknown) => {
+        await gotoRetryingWebKitInternalError(B, "/journal?tab=trades").catch((e: unknown) => {
           if (!/interrupted by another navigation/.test(String(e))) throw e;
         });
         await B.waitForURL((url) => url.pathname === "/journal", { timeout: 15000 });
-        await B.getByText("NAS100").locator("visible=true").first().click();
+        await B.getByText("NAS100").locator("visible=true").first().click({ timeout: 30_000 });
         await expect(B.getByTestId("trade-quick-view")).toBeVisible();
       };
       await openTrade();
