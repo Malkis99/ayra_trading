@@ -1091,6 +1091,11 @@ export function createFakeSupabase() {
 
     return send(404, { error: `fake-supabase: unhandled ${req.method} ${path}` });
   });
+  // A test may leave its request connection idle longer than Node's 5 s default (account-deletion.spec.ts:634 waits 5 s for a
+  // busy erase lock): a socket the server closes just as the test reuses it fails with «socket hang up». Kept open longer
+  // than any test pause; headersTimeout stays above it, as Node requires.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 
   return server;
 }
