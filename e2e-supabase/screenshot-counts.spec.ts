@@ -18,8 +18,35 @@ const markFirstSyncDone = (page: Page, userId: string) =>
   page.evaluate((id) => localStorage.setItem(`ayra:${id}:ayra_sync_state`, JSON.stringify({ initialSyncAt: new Date().toISOString() })), userId);
 
 /** The journal page, also when the app passes through its sign-in check right after a reload. */
+// WebKit in CI now and then fails a navigation with exactly this internal error (runs 46955745746, 47770835532: 2 of ~150).
+// Only that error, only once: the navigation is simply made again (like a reload — saved data stays as it was); any other
+// error, a crashed or closed page, or a second failure fails the test. Nothing else is repeated.
+const WEBKIT_INTERNAL_ERROR = "WebKit encountered an internal error";
+async function gotoRetryingWebKitInternalError(page: Page, url: string) {
+  try {
+    await page.goto(url);
+  } catch (e) {
+    if (!String(e).includes(WEBKIT_INTERNAL_ERROR) || page.isClosed()) throw e;
+    console.warn(`[webkit diagnostics] ${WEBKIT_INTERNAL_ERROR} on ${url} — navigating once more`);
+    test.info().annotations.push({ type: "webkit-internal-error", description: `goto ${url} retried once` });
+    await page.goto(url);
+  }
+}
+/** A crashed page says so (which page, where, when) in the output and the report instead of a silent wait. */
+function reportCrash(page: Page, label: string) {
+  page.on("crash", () => {
+    const where = `${label} page crashed at ${new Date().toISOString()} on ${page.url()}`;
+    console.error(`[webkit diagnostics] ${where}`);
+    try {
+      test.info().annotations.push({ type: "page-crash", description: where });
+    } catch {
+      // the test is already over: the line above is the record
+    }
+  });
+}
+
 async function gotoJournal(page: Page) {
-  await page.goto("/journal?tab=trades").catch((e: unknown) => {
+  await gotoRetryingWebKitInternalError(page, "/journal?tab=trades").catch((e: unknown) => {
     if (!/interrupted by another navigation/.test(String(e))) throw e;
   });
   await page.waitForURL((url) => url.pathname === "/journal", { timeout: 15000 });
@@ -27,7 +54,8 @@ async function gotoJournal(page: Page) {
 async function openTrade(page: Page) {
   await gotoJournal(page);
   // a table row on a laptop, a card on a phone
-  await page.getByText("US30").locator("visible=true").first().click();
+  // a hung page (run 47782558180 waited here until the 150 s test limit) fails within 30 s with this step named
+  await page.getByText("US30").locator("visible=true").first().click({ timeout: 30_000 });
   await expect(page.getByTestId("trade-quick-view")).toBeVisible();
 }
 const countInList = (page: Page) => page.locator("tr:has-text('US30')").getByTestId("trade-shots-count");
@@ -39,6 +67,7 @@ const countInList = (page: Page) => page.locator("tr:has-text('US30')").getByTes
 async function accountWithTrade(browser: Browser, request: APIRequestContext, baseURL: string | undefined, shots: number) {
   const email = `Counts_${Date.now()}_${Math.floor(Math.random() * 1000)}@example.com`;
   const A = await (await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } })).newPage();
+  reportCrash(A, `laptop (${browser.browserType().name()})`);
   await signIn(A, email);
   await completeOnboarding(A, `Cnt${Date.now() % 100000}`);
   const userId = (await (await request.get(`${FAKE_SUPABASE}/__test/profile?email=${encodeURIComponent(email)}`)).json()).id as string;
@@ -67,6 +96,7 @@ async function accountWithTrade(browser: Browser, request: APIRequestContext, ba
 /** Device B (a phone) of the same account, its trade card open with every screenshot downloaded. */
 async function phoneWithTrade(browser: Browser, baseURL: string | undefined, email: string, userId: string, shots: number) {
   const B = await (await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } })).newPage();
+  reportCrash(B, `phone (${browser.browserType().name()})`);
   await signIn(B, email);
   await B.waitForURL((url) => url.pathname === "/", { timeout: 15000 });
   await markFirstSyncDone(B, userId);
