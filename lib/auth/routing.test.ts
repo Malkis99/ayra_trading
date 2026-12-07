@@ -67,10 +67,11 @@ describe("resolvePostLoginRoute (T7a.3)", () => {
     expect(res.destination).toBe("/");
     expect(res.source).toBe("onboarding_answers");
     expect(saveNickMock).toHaveBeenCalledWith("GuestTrader");
+    // Identity F1 (0026): never a direct age_group write (the server would refuse the whole update); the age group goes
+    // through set_age_group (components/ProfileAgeSync.tsx)
     expect(updateProfileMock).toHaveBeenCalledWith({
       locale: "ru",
       timezone: "Europe/Moscow",
-      age_group: "18-24",
     });
   });
 

@@ -109,6 +109,14 @@ export function mockSetNickname(nick: string): { ok: true } | { ok: false; reaso
   return { ok: true };
 }
 
+/** e2e mock of set_age_group (0026): the signed-in mock account's group; minor_mode follows it as on the server. */
+export function mockSetAgeGroup(group: string): boolean {
+  const { user, profile } = getMockState();
+  if (!user || !profile) return false;
+  setMockState(user, { ...profile, age_group: group, minor_mode: group === "16-17", updated_at: new Date().toISOString() });
+  return true;
+}
+
 // ---- e2e auth mock only: accounts registered with a password (never used outside AYRA_E2E_AUTH_MOCK) ----
 const MOCK_ACCOUNTS_KEY = "ayra_mock_accounts_v1";
 

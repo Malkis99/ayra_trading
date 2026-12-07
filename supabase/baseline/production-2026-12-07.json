@@ -1,0 +1,1568 @@
+{
+ "_about": "Production Baseline 2026-12-07: application part of a read-only catalog snapshot (supabase/checks/production_snapshot.sql), see supabase/PRODUCTION.md. Function body hashes, platform roles, extensions and migration history are left out (line endings of the apply channel; not our schema).",
+ "app_schemas": [
+  "ons_internal",
+  "public",
+  "risk_internal"
+ ],
+ "buckets": {
+  "journal-attachments": {
+   "mime": [
+    "image/webp",
+    "image/png",
+    "image/jpeg"
+   ],
+   "public": false,
+   "size_limit": 5242880
+  }
+ },
+ "column_privileges": {
+  "public.journal_accounts.client_updated_at:authenticated": "SELECT",
+  "public.journal_accounts.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_accounts.deleted_at:authenticated": "SELECT",
+  "public.journal_accounts.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_accounts.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_accounts.updated_at:authenticated": "SELECT",
+  "public.journal_accounts.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_attachments.bytes:authenticated": "SELECT",
+  "public.journal_attachments.client_updated_at:authenticated": "SELECT",
+  "public.journal_attachments.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_attachments.deleted_at:authenticated": "SELECT",
+  "public.journal_attachments.deleted_server_at:authenticated": "SELECT",
+  "public.journal_attachments.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_attachments.file_path:authenticated": "SELECT",
+  "public.journal_attachments.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_attachments.mime:authenticated": "SELECT",
+  "public.journal_attachments.trade_id:authenticated": "SELECT",
+  "public.journal_attachments.updated_at:authenticated": "SELECT",
+  "public.journal_attachments.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_day_plans.client_updated_at:authenticated": "SELECT",
+  "public.journal_day_plans.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_day_plans.deleted_at:authenticated": "SELECT",
+  "public.journal_day_plans.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_day_plans.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_day_plans.updated_at:authenticated": "SELECT",
+  "public.journal_day_plans.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_import_batches.account_id:authenticated": "SELECT",
+  "public.journal_import_batches.client_updated_at:authenticated": "SELECT",
+  "public.journal_import_batches.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_import_batches.deleted_at:authenticated": "SELECT",
+  "public.journal_import_batches.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_import_batches.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_import_batches.updated_at:authenticated": "SELECT",
+  "public.journal_import_batches.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_limits.attachment_delete_after_days:authenticated": "SELECT",
+  "public.journal_limits.attachment_file_bytes:authenticated": "SELECT",
+  "public.journal_limits.attachment_hard_cap_bytes:authenticated": "SELECT",
+  "public.journal_limits.attachment_quota_bytes:authenticated": "SELECT",
+  "public.journal_limits.id:authenticated": "SELECT",
+  "public.journal_limits.orphan_min_age_hours:authenticated": "SELECT",
+  "public.journal_limits.updated_at:authenticated": "SELECT",
+  "public.journal_no_trades.account_id:authenticated": "SELECT",
+  "public.journal_no_trades.client_updated_at:authenticated": "SELECT",
+  "public.journal_no_trades.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_no_trades.date_key:authenticated": "SELECT",
+  "public.journal_no_trades.deleted_at:authenticated": "SELECT",
+  "public.journal_no_trades.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_no_trades.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_no_trades.instrument:authenticated": "SELECT",
+  "public.journal_no_trades.updated_at:authenticated": "SELECT",
+  "public.journal_no_trades.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_notes.client_updated_at:authenticated": "SELECT",
+  "public.journal_notes.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_notes.deleted_at:authenticated": "SELECT",
+  "public.journal_notes.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_notes.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_notes.updated_at:authenticated": "SELECT",
+  "public.journal_notes.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_settings.client_updated_at:authenticated": "SELECT",
+  "public.journal_settings.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_settings.deleted_at:authenticated": "SELECT",
+  "public.journal_settings.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_settings.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_settings.updated_at:authenticated": "SELECT",
+  "public.journal_settings.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_strategies.client_updated_at:authenticated": "SELECT",
+  "public.journal_strategies.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_strategies.deleted_at:authenticated": "SELECT",
+  "public.journal_strategies.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_strategies.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_strategies.updated_at:authenticated": "SELECT",
+  "public.journal_strategies.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_trades.account_id:authenticated": "SELECT",
+  "public.journal_trades.client_updated_at:authenticated": "SELECT",
+  "public.journal_trades.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_trades.deleted_at:authenticated": "SELECT",
+  "public.journal_trades.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_trades.direction:authenticated": "SELECT",
+  "public.journal_trades.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_trades.instrument:authenticated": "SELECT",
+  "public.journal_trades.opened_at:authenticated": "SELECT",
+  "public.journal_trades.result:authenticated": "SELECT",
+  "public.journal_trades.updated_at:authenticated": "SELECT",
+  "public.journal_trades.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_week_plans.client_updated_at:authenticated": "SELECT",
+  "public.journal_week_plans.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_week_plans.deleted_at:authenticated": "SELECT",
+  "public.journal_week_plans.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_week_plans.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.journal_week_plans.updated_at:authenticated": "SELECT",
+  "public.journal_week_plans.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.market_user_data.client_updated_at:authenticated": "SELECT",
+  "public.market_user_data.data:authenticated": "INSERT,SELECT,UPDATE",
+  "public.market_user_data.deleted_at:authenticated": "SELECT",
+  "public.market_user_data.device_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.market_user_data.id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.market_user_data.updated_at:authenticated": "SELECT",
+  "public.market_user_data.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_preferences.channel_code:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_preferences.enabled:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_preferences.type_code:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_preferences.user_id:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_settings.all_disabled:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_settings.instrument_ids:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_settings.min_importance:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_settings.quiet_enabled:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_settings.quiet_end:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_settings.quiet_start:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_settings.timezone:authenticated": "INSERT,SELECT,UPDATE",
+  "public.notification_settings.updated_at:authenticated": "INSERT,SELECT",
+  "public.notification_settings.user_id:authenticated": "INSERT,SELECT",
+  "public.notifications.created_at:authenticated": "SELECT",
+  "public.notifications.event_key:authenticated": "SELECT",
+  "public.notifications.href:authenticated": "SELECT",
+  "public.notifications.id:authenticated": "SELECT",
+  "public.notifications.payload:authenticated": "SELECT",
+  "public.notifications.read_at:authenticated": "SELECT,UPDATE",
+  "public.notifications.type_code:authenticated": "SELECT",
+  "public.notifications.user_id:authenticated": "SELECT",
+  "public.profiles.age_group:authenticated": "SELECT,UPDATE",
+  "public.profiles.consent_at:authenticated": "SELECT,UPDATE",
+  "public.profiles.consent_version:authenticated": "SELECT,UPDATE",
+  "public.profiles.created_at:authenticated": "SELECT",
+  "public.profiles.id:authenticated": "SELECT",
+  "public.profiles.locale:authenticated": "SELECT,UPDATE",
+  "public.profiles.minor_mode:authenticated": "SELECT",
+  "public.profiles.nickname:authenticated": "SELECT,UPDATE",
+  "public.profiles.nickname_changed_at:authenticated": "SELECT",
+  "public.profiles.timezone:authenticated": "SELECT,UPDATE",
+  "public.profiles.updated_at:authenticated": "SELECT",
+  "public.user_features.cloud_sync:authenticated": "SELECT",
+  "public.user_features.updated_at:authenticated": "SELECT",
+  "public.user_features.user_id:authenticated": "SELECT"
+ },
+ "deletion_cover": {
+  "public.audit_log": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.journal_accounts": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.journal_attachments": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.journal_day_plans": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.journal_import_batches": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.journal_no_trades": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.journal_notes": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.journal_settings": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.journal_strategies": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.journal_trades": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.journal_week_plans": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.link_tokens": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.market_user_data": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.notification_preferences": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.notification_settings": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.notifications": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.profiles": {
+   "col": "id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.telegram_identities": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "public.user_features": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "risk_internal.heads": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "risk_internal.objects": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  },
+  "risk_internal.operations": {
+   "col": "user_id",
+   "fk_cascade_auth_users": true,
+   "guard": false
+  }
+ },
+ "foreign_keys": {
+  "ons_internal.slots.slots_utc_day_fkey": {
+   "def": "FOREIGN KEY (utc_day) REFERENCES ons_internal.days(utc_day)",
+   "on_delete": "a",
+   "ref": "ons_internal.days"
+  },
+  "public.audit_log.audit_log_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.journal_accounts.journal_accounts_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.journal_attachments.journal_attachments_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.journal_day_plans.journal_day_plans_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.journal_import_batches.journal_import_batches_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.journal_no_trades.journal_no_trades_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.journal_notes.journal_notes_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.journal_settings.journal_settings_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.journal_strategies.journal_strategies_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.journal_trades.journal_trades_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.journal_week_plans.journal_week_plans_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.link_tokens.link_tokens_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "public.profiles"
+  },
+  "public.market_news.market_news_event_id_fkey": {
+   "def": "FOREIGN KEY (event_id) REFERENCES market_events(id) ON DELETE SET NULL",
+   "on_delete": "n",
+   "ref": "public.market_events"
+  },
+  "public.market_user_data.market_user_data_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.notification_preferences.notification_preferences_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.notification_settings.notification_settings_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.notifications.notifications_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.profiles.profiles_id_fkey": {
+   "def": "FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "public.telegram_identities.telegram_identities_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "public.profiles"
+  },
+  "public.user_features.user_features_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "risk_internal.heads.heads_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "risk_internal.objects.objects_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  },
+  "risk_internal.operations.operations_user_id_fkey": {
+   "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+   "on_delete": "c",
+   "ref": "auth.users"
+  }
+ },
+ "functions": {
+  "public.calc_minor_mode()": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "anon,authenticated,service_role,supabase_auth_admin",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.cloud_sync_enabled()": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "authenticated,service_role",
+   "lang": "sql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.enforce_nickname_cooldown()": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "anon,authenticated,service_role,supabase_auth_admin",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.handle_new_user()": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "anon,authenticated,service_role,supabase_auth_admin",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.is_nickname_available(nick text)": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "anon,authenticated,service_role,supabase_auth_admin",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.journal_attachment_before_write()": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "anon,authenticated,service_role,supabase_auth_admin",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.journal_attachment_delete_ok(p_name text, p_created_at timestamp with time zone)": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "authenticated,service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.journal_attachment_space_ok(p_new_bytes bigint)": {
+   "config": [
+    "search_path=public, storage"
+   ],
+   "exec": "authenticated,service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.journal_risk_cas(p_expected_revision bigint, p_operation_id uuid, p_changes jsonb)": {
+   "config": [
+    "search_path=\"\""
+   ],
+   "exec": "authenticated",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.journal_risk_read()": {
+   "config": [
+    "search_path=\"\""
+   ],
+   "exec": "authenticated",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.journal_row_before_write()": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "anon,authenticated,service_role,supabase_auth_admin",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.market_event_version_newer(n jsonb, o jsonb)": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "service_role",
+   "lang": "sql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.market_events_apply(p_rows jsonb, p_mode text)": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.market_feed_touch()": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "anon,authenticated,service_role,supabase_auth_admin",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.market_feeds_prune()": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.market_release_finish(p_token uuid, p_verified boolean, p_failure text, p_retry_at timestamp with time zone, p_results jsonb, p_absences jsonb)": {
+   "config": [
+    "search_path=\"\""
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.market_release_reserve(p_family text, p_ids text[])": {
+   "config": [
+    "search_path=\"\""
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.market_row_before_write()": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "anon,authenticated,service_role,supabase_auth_admin",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.notification_read_stamp()": {
+   "config": [
+    "search_path=\"\""
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.ons_charge_slot(p_token uuid)": {
+   "config": [
+    "search_path=pg_catalog"
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.ons_daily(p_token uuid, p_ready boolean)": {
+   "config": [
+    "search_path=pg_catalog"
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.ons_finish_slot(p_token uuid, p_result jsonb, p_pause timestamp with time zone)": {
+   "config": [
+    "search_path=pg_catalog"
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.ons_release_slot(p_token uuid)": {
+   "config": [
+    "search_path=pg_catalog"
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.ons_reserve_slot(p_kind text, p_target text, p_daily uuid, p_expected_start timestamp with time zone)": {
+   "config": [
+    "search_path=pg_catalog"
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.save_notification_settings(p_user_id uuid, p_settings jsonb, p_preferences jsonb)": {
+   "config": [
+    "search_path=\"\""
+   ],
+   "exec": "authenticated,service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  },
+  "public.set_age_group(new_group text)": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "anon,authenticated,service_role,supabase_auth_admin",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.set_updated_at()": {
+   "config": [
+    "search_path=public"
+   ],
+   "exec": "anon,authenticated,service_role,supabase_auth_admin",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": true
+  },
+  "public.validate_notification_settings()": {
+   "config": [
+    "search_path=\"\""
+   ],
+   "exec": "service_role",
+   "lang": "plpgsql",
+   "owner": "postgres",
+   "secdef": false
+  }
+ },
+ "indexes": {
+  "ons_internal.days_pkey": "56fc42fbac3313ab0cc883b81ad38ac7",
+  "ons_internal.slots_pkey": "c3c1d2f75a983823ef1b123f5a37ddd8",
+  "ons_internal.slots_token_key": "4b39924ecbd73075f0e6e6b0870bd589",
+  "ons_internal.state_pkey": "74fdb96fbd0f3c47bfcddf9b4e01875d",
+  "public.audit_log_pkey": "699c2e83d7415b2bc46801f073cacbb8",
+  "public.journal_accounts_pkey": "3ffd646a5346a0942bd506f03f266fa7",
+  "public.journal_accounts_user_updated_idx": "b30c7331b760c9ac61934dedfe223ce1",
+  "public.journal_attachments_pkey": "881e17811d4598d043880c061720064e",
+  "public.journal_attachments_user_path_idx": "e87bf78c396e4c9127614aee71123f7a",
+  "public.journal_attachments_user_trade_idx": "3bdf3a238cf3624aa4ff76ff17601236",
+  "public.journal_attachments_user_updated_idx": "c48c031373c4e3d3046a0367ff5c2719",
+  "public.journal_day_plans_pkey": "f274b02afbad251c806a3978dfeeb876",
+  "public.journal_day_plans_user_updated_idx": "510422befdb40da2cbb9054e2dc4ede0",
+  "public.journal_import_batches_pkey": "17d13f861323c9b3d76d54b07de5b0df",
+  "public.journal_import_batches_user_updated_idx": "82998e2c1d6cd3d29c635fdad3890810",
+  "public.journal_limits_pkey": "464a449ec8f755a7c9c50d3bb93a103f",
+  "public.journal_no_trades_pkey": "5543e30d68917124b052d656ccae172a",
+  "public.journal_no_trades_user_date_idx": "f365db901debb07bfafb3908901f141c",
+  "public.journal_no_trades_user_updated_idx": "abb4a64a922748375ad6045ab7e057f3",
+  "public.journal_notes_pkey": "0c9d5389a769db84cc75479b83d73a25",
+  "public.journal_notes_user_updated_idx": "4c2b7399b36fa32d43e7306e29d1e43b",
+  "public.journal_settings_pkey": "6d3a0e319129b67d27c76d67b304b673",
+  "public.journal_settings_user_updated_idx": "c0f4258f42a70f0e27c90d10af85766d",
+  "public.journal_strategies_pkey": "357c0ed8270fb1c0fb2b2be17cd19864",
+  "public.journal_strategies_user_updated_idx": "300772a72941c2d2b92aba9cbd39f952",
+  "public.journal_trades_pkey": "1b09eb233b8b0424bd1b16ba4795c5c8",
+  "public.journal_trades_user_account_idx": "9680e33c0033250734697283c9714bd5",
+  "public.journal_trades_user_opened_idx": "3bf887e37a0f7f54a98b0bb2a5e5f52f",
+  "public.journal_trades_user_updated_idx": "3e604b3827444cc72b309d336864c7a8",
+  "public.journal_week_plans_pkey": "833df0ce58d67d61fa1f982bd23a45cf",
+  "public.journal_week_plans_user_updated_idx": "599b52ea386b7de46f94209c320e4cf5",
+  "public.link_tokens_pkey": "56b6f56adf4d87d5fdd50f22b8138e28",
+  "public.market_events_identity_idx": "29db0288dad0cecd0c5f301cbd3efcfd",
+  "public.market_events_important_idx": "2180cc774bb4d89419390e79d607d008",
+  "public.market_events_pkey": "72ecdfbf3e6a261638df1e152adcfd18",
+  "public.market_events_starts_idx": "1a8e0cc95e6db22f3d03c134d9792f79",
+  "public.market_feed_runs_pkey": "13ebcae14511a8eb53a438665ef40b48",
+  "public.market_feed_runs_started_idx": "9accd6574b95d046e8ed13e5285fcce7",
+  "public.market_news_dedupe_idx": "c2b869c9ab8ed5559410a3573386e183",
+  "public.market_news_pkey": "61f5af4ad605ba36748168205cd1d443",
+  "public.market_news_published_idx": "db628aece065f351fe6b60e07b07a3d2",
+  "public.market_release_checks_pkey": "16af5ca3846a8eae5ded5ce132a437f2",
+  "public.market_release_checks_token_key": "3300c1c98c458c1882f60f53ab7a908b",
+  "public.market_user_data_pkey": "e1a5726b1e8f14f2ccd0eb7387397c1e",
+  "public.market_user_data_user_updated_idx": "d099f8d188c2edc3772ad96e488388ff",
+  "public.notification_preferences_pkey": "0945a5a457e24410405d0176641af9b1",
+  "public.notification_settings_pkey": "c8ab6468d1cdb6e796b7199838d4b131",
+  "public.notifications_inbox_idx": "ab537bce51c4b3b933d861c2b84bb77b",
+  "public.notifications_pkey": "3435fbb51aa7e7d2ac858b253960952b",
+  "public.notifications_unread_idx": "a21c9bf9ceba92964af780401b5e193e",
+  "public.notifications_user_id_event_key_type_code_key": "f2448ae4f1363735f1b78766ac5a266a",
+  "public.profiles_nickname_key": "9a52983c45faeb48643d3743de8fbf56",
+  "public.profiles_nickname_lower_idx": "c58cd8bf4ce37db2d7d4effa6b32b4c7",
+  "public.profiles_pkey": "b7142bbffc23de763c1bd9f00489ec05",
+  "public.telegram_identities_pkey": "1bc13aea30046ed8c4edcf4f09e6b054",
+  "public.telegram_identities_telegram_id_key": "30dbe8783c17c59ed2883bfc72947fa1",
+  "public.user_features_pkey": "491e309b77c66c5193daa3180f984540",
+  "risk_internal.heads_pkey": "9a14d6bb42253a99dd3bd96724646a54",
+  "risk_internal.objects_pkey": "a557c09d0ef5f70de22479dd5a492fe1",
+  "risk_internal.operations_pkey": "71a5a6e2177755a34242cfde9b899b99"
+ },
+ "meta": {
+  "captured_at": "2026-12-07T19:58:18.768094+00:00",
+  "server_version": "17.11"
+ },
+ "policies": {
+  "public.journal_accounts.journal_accounts_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.journal_accounts.journal_accounts_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_accounts.journal_accounts_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_attachments.journal_attachments_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.journal_attachments.journal_attachments_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_attachments.journal_attachments_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_day_plans.journal_day_plans_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.journal_day_plans.journal_day_plans_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_day_plans.journal_day_plans_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_import_batches.journal_import_batches_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.journal_import_batches.journal_import_batches_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_import_batches.journal_import_batches_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_limits.journal_limits_select": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() IS NOT NULL)"
+  },
+  "public.journal_no_trades.journal_no_trades_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.journal_no_trades.journal_no_trades_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_no_trades.journal_no_trades_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_notes.journal_notes_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.journal_notes.journal_notes_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_notes.journal_notes_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_settings.journal_settings_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.journal_settings.journal_settings_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_settings.journal_settings_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_strategies.journal_strategies_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.journal_strategies.journal_strategies_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_strategies.journal_strategies_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_trades.journal_trades_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.journal_trades.journal_trades_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_trades.journal_trades_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_week_plans.journal_week_plans_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.journal_week_plans.journal_week_plans_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.journal_week_plans.journal_week_plans_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.market_events.market_events_read": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "anon",
+    "authenticated"
+   ],
+   "using": "(NOT hidden)"
+  },
+  "public.market_news.market_news_read": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "anon",
+    "authenticated"
+   ],
+   "using": "(NOT hidden)"
+  },
+  "public.market_user_data.market_user_data_insert_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": null
+  },
+  "public.market_user_data.market_user_data_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.market_user_data.market_user_data_update_own": {
+   "check": "((auth.uid() = user_id) AND cloud_sync_enabled())",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "public.notification_preferences.notification_preferences_own": {
+   "check": "(( SELECT auth.uid() AS uid) = user_id)",
+   "cmd": "ALL",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "authenticated"
+   ],
+   "using": "(( SELECT auth.uid() AS uid) = user_id)"
+  },
+  "public.notification_settings.notification_settings_insert": {
+   "check": "(( SELECT auth.uid() AS uid) = user_id)",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "authenticated"
+   ],
+   "using": null
+  },
+  "public.notification_settings.notification_settings_select": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "authenticated"
+   ],
+   "using": "(( SELECT auth.uid() AS uid) = user_id)"
+  },
+  "public.notification_settings.notification_settings_update": {
+   "check": "(( SELECT auth.uid() AS uid) = user_id)",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "authenticated"
+   ],
+   "using": "(( SELECT auth.uid() AS uid) = user_id)"
+  },
+  "public.notifications.notifications_delete": {
+   "check": null,
+   "cmd": "DELETE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "authenticated"
+   ],
+   "using": "(( SELECT auth.uid() AS uid) = user_id)"
+  },
+  "public.notifications.notifications_select": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "authenticated"
+   ],
+   "using": "((( SELECT auth.uid() AS uid) = user_id) AND (created_at >= (now() - '90 days'::interval)))"
+  },
+  "public.notifications.notifications_update": {
+   "check": "(( SELECT auth.uid() AS uid) = user_id)",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "authenticated"
+   ],
+   "using": "(( SELECT auth.uid() AS uid) = user_id)"
+  },
+  "public.profiles.profiles_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = id)"
+  },
+  "public.profiles.profiles_update_own": {
+   "check": "(auth.uid() = id)",
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = id)"
+  },
+  "public.user_features.user_features_select_own": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "public"
+   ],
+   "using": "(auth.uid() = user_id)"
+  },
+  "storage.objects.journal_attachments_files_delete": {
+   "check": null,
+   "cmd": "DELETE",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "authenticated"
+   ],
+   "using": "((bucket_id = 'journal-attachments'::text) AND ((storage.foldername(name))[1] = (auth.uid())::text) AND journal_attachment_delete_ok(name, created_at))"
+  },
+  "storage.objects.journal_attachments_files_insert": {
+   "check": "((bucket_id = 'journal-attachments'::text) AND ((storage.foldername(name))[1] = (auth.uid())::text) AND (name ~ (('^'::text || (auth.uid())::text) || '/[A-Za-z0-9_-]{1,64}\\.(webp|png|jpg)$'::text)) AND cloud_sync_enabled() AND (COALESCE((metadata ->> 'mimetype'::text), 'image/webp'::text) = ANY (ARRAY['image/webp'::text, 'image/png'::text, 'image/jpeg'::text])) AND (COALESCE(((metadata ->> 'size'::text))::bigint, (0)::bigint) <= ( SELECT journal_limits.attachment_file_bytes\n   FROM journal_limits\n  WHERE (journal_limits.id = 1))) AND journal_attachment_space_ok(COALESCE(((metadata ->> 'size'::text))::bigint, (0)::bigint)))",
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "authenticated"
+   ],
+   "using": null
+  },
+  "storage.objects.journal_attachments_files_select": {
+   "check": null,
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": [
+    "authenticated"
+   ],
+   "using": "((bucket_id = 'journal-attachments'::text) AND ((storage.foldername(name))[1] = (auth.uid())::text))"
+  }
+ },
+ "schema_create": {
+  "ons_internal:anon": false,
+  "ons_internal:authenticated": false,
+  "public:anon": false,
+  "public:authenticated": false,
+  "risk_internal:anon": false,
+  "risk_internal:authenticated": false
+ },
+ "tables": {
+  "ons_internal.days": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "service_role": "INSERT,SELECT,UPDATE"
+   },
+   "rls": true,
+   "user_cols": null
+  },
+  "ons_internal.slots": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "service_role": "INSERT,SELECT,UPDATE"
+   },
+   "rls": true,
+   "user_cols": null
+  },
+  "ons_internal.state": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "service_role": "SELECT,UPDATE"
+   },
+   "rls": true,
+   "user_cols": null
+  },
+  "public.audit_log": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.journal_accounts": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.journal_attachments": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.journal_day_plans": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.journal_import_batches": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.journal_limits": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id"
+   ]
+  },
+  "public.journal_no_trades": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.journal_notes": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.journal_settings": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.journal_strategies": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.journal_trades": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.journal_week_plans": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.link_tokens": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "user_id"
+   ]
+  },
+  "public.market_events": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "anon": "SELECT",
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id"
+   ]
+  },
+  "public.market_feed_runs": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id"
+   ]
+  },
+  "public.market_news": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "anon": "SELECT",
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id"
+   ]
+  },
+  "public.market_release_checks": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": null
+  },
+  "public.market_user_data": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.notification_preferences": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "DELETE,INSERT,SELECT,UPDATE",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "user_id"
+   ]
+  },
+  "public.notification_settings": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "INSERT,SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "user_id"
+   ]
+  },
+  "public.notifications": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "DELETE,SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "public.profiles": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "id"
+   ]
+  },
+  "public.telegram_identities": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "user_id"
+   ]
+  },
+  "public.user_features": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": {
+    "authenticated": "SELECT",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE"
+   },
+   "rls": true,
+   "user_cols": [
+    "user_id"
+   ]
+  },
+  "risk_internal.heads": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": null,
+   "rls": true,
+   "user_cols": [
+    "user_id"
+   ]
+  },
+  "risk_internal.objects": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": null,
+   "rls": true,
+   "user_cols": [
+    "id",
+    "user_id"
+   ]
+  },
+  "risk_internal.operations": {
+   "force_rls": false,
+   "kind": "r",
+   "owner": "postgres",
+   "priv": null,
+   "rls": true,
+   "user_cols": [
+    "user_id"
+   ]
+  }
+ },
+ "triggers": {
+  "auth.users.on_auth_user_created": "handle_new_user|O|CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION handle_new_user()",
+  "public.journal_accounts.tr_journal_accounts_before_write": "journal_row_before_write|O|CREATE TRIGGER tr_journal_accounts_before_write BEFORE INSERT OR UPDATE ON public.journal_accounts FOR EACH ROW EXECUTE FUNCTION journal_row_before_write()",
+  "public.journal_attachments.tr_journal_attachments_before_write": "journal_row_before_write|O|CREATE TRIGGER tr_journal_attachments_before_write BEFORE INSERT OR UPDATE ON public.journal_attachments FOR EACH ROW EXECUTE FUNCTION journal_row_before_write()",
+  "public.journal_attachments.tr_journal_attachments_files": "journal_attachment_before_write|O|CREATE TRIGGER tr_journal_attachments_files BEFORE INSERT OR UPDATE ON public.journal_attachments FOR EACH ROW EXECUTE FUNCTION journal_attachment_before_write()",
+  "public.journal_day_plans.tr_journal_day_plans_before_write": "journal_row_before_write|O|CREATE TRIGGER tr_journal_day_plans_before_write BEFORE INSERT OR UPDATE ON public.journal_day_plans FOR EACH ROW EXECUTE FUNCTION journal_row_before_write()",
+  "public.journal_import_batches.tr_journal_import_batches_before_write": "journal_row_before_write|O|CREATE TRIGGER tr_journal_import_batches_before_write BEFORE INSERT OR UPDATE ON public.journal_import_batches FOR EACH ROW EXECUTE FUNCTION journal_row_before_write()",
+  "public.journal_limits.tr_journal_limits_updated_at": "set_updated_at|O|CREATE TRIGGER tr_journal_limits_updated_at BEFORE UPDATE ON public.journal_limits FOR EACH ROW EXECUTE FUNCTION set_updated_at()",
+  "public.journal_no_trades.tr_journal_no_trades_before_write": "journal_row_before_write|O|CREATE TRIGGER tr_journal_no_trades_before_write BEFORE INSERT OR UPDATE ON public.journal_no_trades FOR EACH ROW EXECUTE FUNCTION journal_row_before_write()",
+  "public.journal_notes.tr_journal_notes_before_write": "journal_row_before_write|O|CREATE TRIGGER tr_journal_notes_before_write BEFORE INSERT OR UPDATE ON public.journal_notes FOR EACH ROW EXECUTE FUNCTION journal_row_before_write()",
+  "public.journal_settings.tr_journal_settings_before_write": "journal_row_before_write|O|CREATE TRIGGER tr_journal_settings_before_write BEFORE INSERT OR UPDATE ON public.journal_settings FOR EACH ROW EXECUTE FUNCTION journal_row_before_write()",
+  "public.journal_strategies.tr_journal_strategies_before_write": "journal_row_before_write|O|CREATE TRIGGER tr_journal_strategies_before_write BEFORE INSERT OR UPDATE ON public.journal_strategies FOR EACH ROW EXECUTE FUNCTION journal_row_before_write()",
+  "public.journal_trades.tr_journal_trades_before_write": "journal_row_before_write|O|CREATE TRIGGER tr_journal_trades_before_write BEFORE INSERT OR UPDATE ON public.journal_trades FOR EACH ROW EXECUTE FUNCTION journal_row_before_write()",
+  "public.journal_week_plans.tr_journal_week_plans_before_write": "journal_row_before_write|O|CREATE TRIGGER tr_journal_week_plans_before_write BEFORE INSERT OR UPDATE ON public.journal_week_plans FOR EACH ROW EXECUTE FUNCTION journal_row_before_write()",
+  "public.market_events.tr_market_events_touch": "market_feed_touch|O|CREATE TRIGGER tr_market_events_touch BEFORE UPDATE ON public.market_events FOR EACH ROW EXECUTE FUNCTION market_feed_touch()",
+  "public.market_news.tr_market_news_touch": "market_feed_touch|O|CREATE TRIGGER tr_market_news_touch BEFORE UPDATE ON public.market_news FOR EACH ROW EXECUTE FUNCTION market_feed_touch()",
+  "public.market_user_data.tr_market_user_data_before_write": "market_row_before_write|O|CREATE TRIGGER tr_market_user_data_before_write BEFORE INSERT OR UPDATE ON public.market_user_data FOR EACH ROW EXECUTE FUNCTION market_row_before_write()",
+  "public.notification_settings.notification_settings_validate": "validate_notification_settings|O|CREATE TRIGGER notification_settings_validate BEFORE INSERT OR UPDATE ON public.notification_settings FOR EACH ROW EXECUTE FUNCTION validate_notification_settings()",
+  "public.notifications.notification_read_stamp": "notification_read_stamp|O|CREATE TRIGGER notification_read_stamp BEFORE UPDATE OF read_at ON public.notifications FOR EACH ROW EXECUTE FUNCTION notification_read_stamp()",
+  "public.profiles.tr_profiles_minor_mode": "calc_minor_mode|O|CREATE TRIGGER tr_profiles_minor_mode BEFORE INSERT OR UPDATE OF age_group ON public.profiles FOR EACH ROW EXECUTE FUNCTION calc_minor_mode()",
+  "public.profiles.tr_profiles_nickname_cooldown": "enforce_nickname_cooldown|O|CREATE TRIGGER tr_profiles_nickname_cooldown BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION enforce_nickname_cooldown()",
+  "public.profiles.tr_profiles_updated_at": "set_updated_at|O|CREATE TRIGGER tr_profiles_updated_at BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION set_updated_at()",
+  "public.user_features.tr_user_features_updated_at": "set_updated_at|O|CREATE TRIGGER tr_user_features_updated_at BEFORE UPDATE ON public.user_features FOR EACH ROW EXECUTE FUNCTION set_updated_at()"
+ }
+}

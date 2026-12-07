@@ -272,6 +272,8 @@ export const en: Dictionary = {
       },
       ageRange: {
         title: "Your age range",
+        errorCooldown: "The age category can be changed at most once every 24 hours. Your account keeps the previous one for now — try again later.",
+        errorSave: "Couldn't save the age category to your account. Check the connection and try again.",
       },
       hobbies: {
         title: "What are your hobbies?",

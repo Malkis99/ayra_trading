@@ -7,7 +7,7 @@ type After = "home" | "left" | "none";
  * The onboarding of a new account, every step skipped where it can be. WebKit may take the typing of the nickname
  * before the page is ready (the field stays empty and «Continue» does nothing): it is typed again until the step moves.
  */
-export async function completeOnboarding(page: Page, nickname: string, opts: { after?: After } = {}) {
+export async function completeOnboarding(page: Page, nickname: string, opts: { after?: After; age?: string } = {}) {
   await page.waitForURL("**/awakening**", { timeout: 15000 });
   const nick = page.locator('input[placeholder="A-Z a-z 0-9 _ . -"]');
   await expect(async () => {
@@ -22,7 +22,7 @@ export async function completeOnboarding(page: Page, nickname: string, opts: { a
   }).toPass({ timeout: 45000 });
   await page.click('button:has-text("Продолжить")');
   await page.click('button:has-text("Продолжить")');
-  await page.click('button:has-text("18–24 года")');
+  await page.click(`button:has-text("${opts.age ?? "18–24 года"}")`);
   await page.click('button:has-text("Продолжить")');
   await page.click('button:has-text("Пропустить шаг целиком")');
   await page.click('button:has-text("1–2 года")');
