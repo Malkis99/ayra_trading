@@ -36,7 +36,13 @@ test.describe("cloud priority pins", () => {
       await a.page.getByTestId("market-watchlist-category").click();await a.page.getByRole("option", { name: "Все категории", exact: true }).click();
       await pin.focus();await a.page.keyboard.press("Space");
       await expect(a.page.getByTestId("market-watchlist-row-eurusd")).toHaveCount(0);await expect(a.page.getByTestId("market-watchlist-query")).toBeFocused();
-      await a.page.getByTestId("market-watchlist-clear-filters").click();await pin.click();await saved(a.page);
+      await a.page.getByTestId("market-watchlist-clear-filters").click();
+      // the re-pin's own write: «saved» may still show the previous (unpin) write, and the cloud may not have the pin yet.
+      // Registered before the click, so only later responses count; the unpin's has priority false and never matches.
+      const repinSaved = a.page.waitForResponse(r => r.request().method() === "PATCH" && r.url().includes("/rest/v1/market_user_data")
+        && r.url().includes("id=eq.watchlist_meta") && r.ok() && r.request().postDataJSON()?.data?.entries?.eurusd?.priority === true);
+      await pin.click();await repinSaved;await saved(a.page);
+      expect((await metadata(request, email))?.entries.eurusd.priority).toBe(true);
       await a.page.getByTestId("watchlist-pinned-filter").click();
       await a.page.getByTestId("market-watchlist-query").fill("gbpusd");await expect(a.page.getByTestId("market-watchlist-no-results")).toBeVisible();
       await a.page.getByTestId("market-watchlist-clear-filters").click();
