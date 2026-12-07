@@ -261,11 +261,42 @@ jobs:
         run: |
           test "$E2E_RESULT" = success
           test "$INVENTORY_RESULT" = success
-      - uses: actions/download-artifact@v4
+      # GitHub's artifact service now and then drops a connection (ECONNRESET seen 2026-12-07 with every shard green). The
+      # action does not say why it failed, so any failed download is tried once more, after a pause, into empty folders.
+      # A second failure fails the gate; a missing artifact fails both times. Nothing else is retried.
+      - name: Download inventory
+        id: inventory-first
+        continue-on-error: true
+        uses: actions/download-artifact@v4
         with:
           name: e2e-inventory
           path: inventory
-      - uses: actions/download-artifact@v4
+      - name: Download shard reports
+        id: reports-first
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-report-*
+          path: reports
+          merge-multiple: true
+      - name: Pause before the one retry of the downloads
+        if: steps.inventory-first.outcome == 'failure' || steps.reports-first.outcome == 'failure'
+        env:
+          INVENTORY_FIRST: ${{ steps.inventory-first.outcome }}
+          REPORTS_FIRST: ${{ steps.reports-first.outcome }}
+        run: |
+          echo "First download failed (inventory: $INVENTORY_FIRST, reports: $REPORTS_FIRST); one retry of both into empty folders"
+          rm -rf inventory reports
+          sleep 20
+      - name: Download inventory (retry)
+        if: steps.inventory-first.outcome == 'failure' || steps.reports-first.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-inventory
+          path: inventory
+      - name: Download shard reports (retry)
+        if: steps.inventory-first.outcome == 'failure' || steps.reports-first.outcome == 'failure'
+        uses: actions/download-artifact@v4
         with:
           pattern: e2e-report-*
           path: reports
