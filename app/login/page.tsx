@@ -654,7 +654,7 @@ Message: ${errorDetails.sanitizedMessage}${
                     : auth.errors[errorKey as keyof typeof auth.errors] || auth.errors.genericError}
                 </div>
                 {errorKey === "emailNotConfirmed" && emailOpen && (
-                  <button type="button" onClick={handleConfirmAgain} disabled={loading} className="text-sm font-semibold text-vi underline hover:text-tx">
+                  <button type="button" onClick={handleConfirmAgain} disabled={loading || captchaMissing} className="text-sm font-semibold text-vi underline hover:text-tx">
                     {auth.sendCodeAgainBtn}
                   </button>
                 )}
