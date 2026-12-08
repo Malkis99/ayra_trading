@@ -2,17 +2,26 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AlertTriangle, KeyRound } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { useAuth } from "@/lib/auth/auth-context";
+import { authEmailFlowsOpen } from "@/lib/auth/email-sending";
 import { AppStorage } from "@/lib/storage";
 import { eraseAfterServerDeletion } from "@/lib/storage/account-erase";
 import { setLocalEraseRunning } from "@/lib/auth/local-erase";
 import { classifyDeletionResponse, confirmServerDeletion, confirmationKept, type DeletionAnswer } from "@/lib/storage/account-deletion";
+import { deletionProof, type DeletionProofMode } from "@/lib/account-deletion/proof";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { Button, Modal } from "@/components/ui";
 import { PasswordInput } from "@/components/ui/forms";
 
-type Props = { isOpen: boolean; onClose: () => void; resuming?: boolean };
+type Props = {
+  isOpen: boolean;
+  onClose: () => void;
+  resuming?: boolean;
+  /** F2-B: no password and no auth letters — the settings close this and open «Create a password», then come back */
+  onNeedPassword?: () => void;
+};
 type ErrorKey = keyof ReturnType<typeof useApp>["dict"]["account"]["deletion"]["errors"];
 
 /**
@@ -21,15 +30,17 @@ type ErrorKey = keyof ReturnType<typeof useApp>["dict"]["account"]["deletion"]["
  * the account's e-mail (P5 remediation: a recent sign-in is no proof). The server decides; this form only collects them.
  * The server deletes the files first and the account last; until it answers «deleted» nothing is called done, and a
  * failed step can be repeated safely. After it: this device's copy of the account is erased and the person is signed out.
+ * F2-B: the code is offered only where auth letters can be sent; an account without a password there sets one first.
  */
-export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props) {
+export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedPassword }: Props) {
   const { dict, showToast } = useApp();
   const t = dict.account.deletion;
   const { user, signOut } = useAuth();
   const router = useRouter();
+  const proof = deletionProof(Boolean(user?.hasPassword), authEmailFlowsOpen());
   const [phrase, setPhrase] = useState("");
   const [password, setPassword] = useState("");
-  const [method, setMethod] = useState<"password" | "code">("password");
+  const [method, setMethod] = useState<DeletionProofMode>(proof.initial);
   const [code, setCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,10 +53,10 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
     setPassword("");
     setCode("");
     setCodeSent(false);
-    setMethod(user?.hasPassword ? "password" : "code");
+    setMethod(proof.initial);
     setError(null);
     setLeft(null);
-  }, [isOpen, user?.hasPassword]);
+  }, [isOpen, proof.initial]);
 
   const confirmed = phrase.trim() === t.phrase;
   const showError = (body: { error?: string }, status: number) => {
@@ -77,7 +88,8 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || !confirmed || !user) return;
+    // no proof possible yet (a password must be set first): the server is never asked
+    if (busy || !confirmed || !user || method === "set_password") return;
     setBusy(true);
     setError(null);
     // AC-4a (the deletion contract, lib/storage/account-deletion.ts): «pending» is written down before the server is asked,
@@ -159,6 +171,8 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
     }
   };
 
+  const proofLead = method === "set_password" ? t.proofLeadSetPassword : proof.canSwitch ? t.proofLead : method === "code" ? t.proofLeadCode : t.proofLeadPassword;
+
   return (
     <Modal isOpen={isOpen} onClose={busy ? () => undefined : onClose} title={t.title} subtitle={t.lead} closeLabel={t.cancel} size="sm" sheetOnMobile
       data-testid="delete-account-dialog">
@@ -167,54 +181,75 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
         {resuming && (
           <p className="rounded-xl border border-vi/40 bg-pri/20 p-3 text-xs text-tx" data-testid="delete-account-resuming">{t.unfinished}</p>
         )}
-        <div className="space-y-1.5 text-xs text-tx">
-          <p className="font-semibold">{t.willDelete}</p>
-          <ul className="list-disc space-y-0.5 pl-5 text-mu">
+
+        {/* what goes, and that it cannot come back */}
+        <div className="space-y-2 rounded-xl border border-line bg-s2/40 p-3.5">
+          <p className="text-xs font-semibold text-tx">{t.willDelete}</p>
+          <ul className="list-disc space-y-1 pl-5 text-xs text-mu">
             {[t.item1, t.item2, t.item3, t.item4, t.item5].map((x) => <li key={x}>{x}</li>)}
           </ul>
         </div>
-        <p className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">{t.irreversible}</p>
-        <p className="text-[11px] text-mu">{t.devices}</p>
-        <p className="text-[11px] text-mu" data-testid="delete-account-backups">{t.backups}</p>
+        <div className="flex gap-2.5 rounded-xl border border-danger/40 bg-danger/10 p-3.5 text-xs text-danger" data-testid="delete-account-irreversible">
+          <AlertTriangle size={16} className="mt-px shrink-0" aria-hidden="true" />
+          <p>{t.irreversible}</p>
+        </div>
+        <div className="space-y-1.5 text-xs text-mu">
+          <p>{t.devices}</p>
+          <p data-testid="delete-account-backups">{t.backups}</p>
+        </div>
 
-        <label className="block space-y-1 text-xs">
-          <span className="text-mu">{t.typeLabel}</span>
+        {/* the typed word: never an accidental click */}
+        <label className="block space-y-1.5 text-xs">
+          <span className="font-semibold text-tx">{t.typeLabel}</span>
           <input value={phrase} onChange={(e) => setPhrase(e.target.value)} className="input w-full text-sm" autoComplete="off" spellCheck={false}
-            data-testid="delete-account-phrase" disabled={busy} />
+            autoCapitalize="characters" data-testid="delete-account-phrase" disabled={busy} />
         </label>
-        <p className="text-[11px] text-mu">{t.proofLead}</p>
-        {method === "password" ? (
-          <PasswordInput label={t.password} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password"
-            showLabel={dict.account.password.show} hideLabel={dict.account.password.hide} data-testid="delete-account-password" />
-        ) : (
-          <div className="space-y-2" data-testid="delete-account-code-block">
-            {codeSent && (
-              <p className="text-[11px] text-mu" data-testid="delete-account-code-sent">{t.codeSent.replace("{email}", user?.email ?? "")}</p>
-            )}
-            {codeSent && (
-              <label className="block space-y-1 text-xs">
-                <span className="text-mu">{t.codeLabel}</span>
-                <input value={code} onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 10))} className="input w-full text-sm tracking-widest"
-                  inputMode="numeric" autoComplete="one-time-code" spellCheck={false} data-testid="delete-account-code" disabled={busy} />
-              </label>
-            )}
-            <button type="button" onClick={sendCode} disabled={!confirmed || busy} className="btn-ghost px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-              data-testid="delete-account-send-code">
-              {codeSent ? t.resendCode : t.sendCode}
+
+        {/* a proof made now that it is the person */}
+        <div className="space-y-2.5">
+          <p className="text-xs text-mu" data-testid="delete-account-proof-lead">{proofLead}</p>
+          {method === "password" && (
+            <PasswordInput label={t.password} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password"
+              showLabel={dict.account.password.show} hideLabel={dict.account.password.hide} data-testid="delete-account-password" />
+          )}
+          {method === "code" && (
+            <div className="space-y-2" data-testid="delete-account-code-block">
+              {codeSent && (
+                <p className="text-xs text-mu" data-testid="delete-account-code-sent">{t.codeSent.replace("{email}", user?.email ?? "")}</p>
+              )}
+              {codeSent && (
+                <label className="block space-y-1.5 text-xs">
+                  <span className="text-mu">{t.codeLabel}</span>
+                  <input value={code} onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 10))} className="input w-full text-sm tracking-widest"
+                    inputMode="numeric" autoComplete="one-time-code" spellCheck={false} data-testid="delete-account-code" disabled={busy} />
+                </label>
+              )}
+              <Button variant="secondary" size="sm" onClick={sendCode} disabled={!confirmed || busy} data-testid="delete-account-send-code">
+                {codeSent ? t.resendCode : t.sendCode}
+              </Button>
+            </div>
+          )}
+          {method === "set_password" && (
+            <div className="space-y-2.5 rounded-xl border border-line bg-s2/40 p-3.5" data-testid="delete-account-needs-password">
+              <p className="text-xs text-tx">{t.needPassword}</p>
+              <Button variant="secondary" size="sm" onClick={() => onNeedPassword?.()} disabled={busy || !onNeedPassword} data-testid="delete-account-set-password">
+                <KeyRound size={14} aria-hidden="true" className="mr-1.5 inline" />
+                {dict.account.password.create}
+              </Button>
+            </div>
+          )}
+          {proof.canSwitch && (
+            <button type="button" className="text-xs text-vi underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none" disabled={busy}
+              onClick={() => { setMethod(method === "password" ? "code" : "password"); setError(null); }} data-testid="delete-account-switch-proof">
+              {method === "password" ? t.useCode : t.usePassword}
             </button>
-          </div>
-        )}
-        {user?.hasPassword && (
-          <button type="button" className="text-[11px] text-vi underline-offset-2 hover:underline focus-visible:underline" disabled={busy}
-            onClick={() => { setMethod(method === "password" ? "code" : "password"); setError(null); }} data-testid="delete-account-switch-proof">
-            {method === "password" ? t.useCode : t.usePassword}
-          </button>
-        )}
+          )}
+        </div>
 
         <div aria-live="polite">
           {busy && <p className="text-xs text-mu" data-testid="delete-account-working">{t.working}</p>}
           {error && (
-            <div role="alert" className="space-y-1 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300" data-testid="delete-account-error"
+            <div role="alert" className="space-y-1 rounded-xl border border-danger/40 bg-danger/10 p-3 text-xs text-danger" data-testid="delete-account-error"
               data-code={error}>
               <p>{t.errors[error]}</p>
               {left !== null && left > 0 && <p data-testid="delete-account-left">{t.left.replace("{n}", String(left))}</p>}
@@ -222,12 +257,12 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false }: Props
           )}
         </div>
 
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
           <Button variant="ghost" onClick={onClose} disabled={busy}>{t.cancel}</Button>
-          <button type="submit" disabled={!confirmed || busy || (method === "code" && !codeSent)} className="btn-danger px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+          <Button type="submit" variant="danger" disabled={!confirmed || busy || method === "set_password" || (method === "code" && !codeSent)}
             data-testid="delete-account-submit">
             {error ? t.retry : t.submit}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

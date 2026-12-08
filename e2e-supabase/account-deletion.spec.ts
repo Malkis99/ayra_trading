@@ -187,6 +187,46 @@ test.describe("Q4.7-Б1 deleting one's own account (fake Supabase)", () => {
     await secondCtx.close();
   });
 
+  test("F2-B on a phone (390 px) and on a desktop: the deletion block, the dialog, a wrong password, then the whole path; no stub, no technical hint", async ({ page, request }) => {
+    const shots = process.env.SHOT_DIR;
+    const a = await account(page, request, "DelPhone");
+    await putFiles(request, a.email, 2);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/settings/account");
+    await expect(page.getByTestId("delete-account-zone")).toContainText("Удаление аккаунта");
+    await expect(page.getByText(/скоро|T7d/i)).toHaveCount(0);
+    if (shots) await page.screenshot({ path: `${shots}/f2b-settings-1440.png`, fullPage: true });
+    await page.getByTestId("delete-account-open").click();
+    if (shots) await page.screenshot({ path: `${shots}/f2b-dialog-1440.png` });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/settings/account");
+    await expect(page.getByTestId("delete-account-zone")).toBeVisible();
+    const noHScroll = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+    expect(noHScroll).toBe(true);
+    if (shots) await page.screenshot({ path: `${shots}/f2b-settings-390.png`, fullPage: true });
+    await page.getByTestId("delete-account-open").click();
+    const dialog = page.getByTestId("delete-account-dialog");
+    await expect(dialog).toBeVisible();
+    // the sheet fits the phone: the submit button is reachable and inside the screen width
+    await page.getByTestId("delete-account-submit").scrollIntoViewIfNeeded();
+    const box = await page.getByTestId("delete-account-submit").boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+    if (shots) await page.screenshot({ path: `${shots}/f2b-dialog-390.png` });
+    await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await page.getByTestId("delete-account-password").fill("not-the-password");
+    await page.getByTestId("delete-account-submit").click();
+    await expect(page.getByTestId("delete-account-error")).toHaveAttribute("data-code", "wrong_password");
+    if (shots) await page.screenshot({ path: `${shots}/f2b-dialog-error-390.png` });
+    expect((await deletion(request, a.email)).deletion).toBeNull();
+    await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
+    await page.getByTestId("delete-account-submit").click();
+    await deletedHere(page);
+    if (shots) await page.screenshot({ path: `${shots}/f2b-deleted-390.png` });
+    expect(await files(request, a.userId)).toHaveLength(0);
+    expect((await deletion(request, a.email)).exists).toBe(false);
+  });
+
   test("some files cannot be removed: «retry» with what is left, the account kept and closed to writes; the retry finishes", async ({ page, request }) => {
     const a = await account(page, request, "DelRetry");
     await putFiles(request, a.email, 5);
