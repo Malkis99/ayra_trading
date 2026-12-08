@@ -56,22 +56,22 @@ count_err() { grep -l -- "$1" "$TMP"/out/*.err 2>/dev/null | wc -l | tr -d ' '; 
 audits() { q "SELECT count(*) FROM public.audit_log WHERE user_id = '$1' AND event = 'age_group_changed'"; }
 
 # C1. The first choice from 10 sessions at once: all succeed, one change, one audit row
-for k in $(seq 1 10); do echo "SELECT public.set_age_group('18-24');"; done | parallel "$(u 1)"
-[ "$(count_out t)" = 10 ] && [ "$(audits "$(u 1)")" = 1 ] && [ "$(q "SELECT age_group || '/' || minor_mode FROM public.profiles WHERE id = '$(u 1)'")" = "18-24/false" ] \
+for k in $(seq 1 10); do echo "SELECT 'R:' || public.set_age_group('18-24');"; done | parallel "$(u 1)"
+[ "$(count_out R:true)" = 10 ] && [ "$(audits "$(u 1)")" = 1 ] && [ "$(q "SELECT age_group || '/' || minor_mode FROM public.profiles WHERE id = '$(u 1)'")" = "18-24/false" ] \
   && ok "C1: first choice ×10 at once → 1 change, 1 audit row, the rest are the same value" \
-  || bad "C1: true=$(count_out t) audits=$(audits "$(u 1)") errs=$(cat "$TMP"/out/*.err)"
+  || bad "C1: true=$(count_out R:true) audits=$(audits "$(u 1)") errs=$(cat "$TMP"/out/*.err)"
 
 # C2. Two different changes after 24 hours, 10 sessions at once: exactly one goes through, the others wait 24 hours
-for k in $(seq 1 5); do echo "SELECT public.set_age_group('18-24');"; echo "SELECT public.set_age_group('35+');"; done | parallel "$(u 2)"
+for k in $(seq 1 5); do echo "SELECT 'R:' || public.set_age_group('18-24');"; echo "SELECT 'R:' || public.set_age_group('35+');"; done | parallel "$(u 2)"
 final=$(q "SELECT age_group FROM public.profiles WHERE id = '$(u 2)'")
 won=$(q "SELECT meta ->> 'new_age_group' FROM public.audit_log WHERE user_id = '$(u 2)' AND created_at > now() - INTERVAL '1 hour'")
-[ "$(count_err age_group_cooldown)" = 5 ] && [ "$(count_out t)" = 5 ] && [ "$(audits "$(u 2)")" = 2 ] && [ "$won" = "$final" ] \
+[ "$(count_err age_group_cooldown)" = 5 ] && [ "$(count_out R:true)" = 5 ] && [ "$(audits "$(u 2)")" = 2 ] && [ "$won" = "$final" ] \
   && ok "C2: 10 concurrent changes → one change ($final), its 4 repeats are no-ops, 5 others refused (24 hours), 1 new audit row" \
-  || bad "C2: true=$(count_out t) cooldown=$(count_err age_group_cooldown) audits=$(audits "$(u 2)") final=$final won=$won errs=$(cat "$TMP"/out/*.err)"
+  || bad "C2: true=$(count_out R:true) cooldown=$(count_err age_group_cooldown) audits=$(audits "$(u 2)") final=$final won=$won errs=$(cat "$TMP"/out/*.err)"
 
 # C3. Into 16-17 and out of it at the same moment: whatever the order, a person never ends outside 16-17 within 24 hours
 #     of entering it
-for k in $(seq 1 5); do echo "SELECT public.set_age_group('16-17');"; echo "SELECT public.set_age_group('35+');"; done | parallel "$(u 3)"
+for k in $(seq 1 5); do echo "SELECT 'R:' || public.set_age_group('16-17');"; echo "SELECT 'R:' || public.set_age_group('35+');"; done | parallel "$(u 3)"
 final3=$(q "SELECT age_group || '/' || minor_mode FROM public.profiles WHERE id = '$(u 3)'")
 entered=$(q "SELECT count(*) FROM public.audit_log WHERE user_id = '$(u 3)' AND meta ->> 'new_age_group' = '16-17'")
 [ "$entered" = 1 ] && [ "$final3" = "16-17/true" ] \
