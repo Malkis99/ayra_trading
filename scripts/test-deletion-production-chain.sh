@@ -60,7 +60,7 @@ wait "$holder" 2>/dev/null || true
 refused=$(grep -l "account_deletion_in_progress" "$TMP"/out/w*.err 2>/dev/null | wc -l | tr -d ' ')
 others=$(cat "$TMP"/out/w*.err 2>/dev/null | grep "ERROR" | grep -vc -e "account_deletion_in_progress" -e "could not serialize" || true)
 after=$(psql -X -q -At -d "$DB" -c "SET ROLE authenticated;" -c "SELECT set_config('request.jwt.claim.sub', '$U', false);" \
-  -c "SELECT public.journal_risk_cas(999, gen_random_uuid(), '[]'::jsonb);" 2>&1 | tail -1)
+  -c "SELECT public.journal_risk_cas(999, gen_random_uuid(), '[]'::jsonb);" 2>&1)  # the whole answer: psql's last line is the CONTEXT
 q "DELETE FROM auth.users WHERE id = '$U';" >/dev/null
 left=$(q "SELECT (SELECT count(*) FROM risk_internal.heads WHERE user_id = '$U') + (SELECT count(*) FROM risk_internal.objects WHERE user_id = '$U')
   + (SELECT count(*) FROM risk_internal.operations WHERE user_id = '$U') + (SELECT count(*) FROM public.account_deletions WHERE user_id = '$U')")
