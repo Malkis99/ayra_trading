@@ -87,7 +87,7 @@ function toAuthUser(u: {
 /** set_age_group's answer and the profile read back after it (null: not read; the server's group wins). */
 export type AgeGroupSaveResult = { success: boolean; errorKey?: string; server?: Pick<UserProfile, "age_group" | "minor_mode"> | null };
 
-export type SetPasswordResult ={ success: boolean; errorKey?: string; errorDetails?: SanitizedErrorInfo };
+export type SetPasswordResult = { success: boolean; errorKey?: string; errorDetails?: SanitizedErrorInfo };
 export type AuthResult = SetPasswordResult;
 
 /** e2e auth mock only: codes the mock accepts (the real server sends its own). */
