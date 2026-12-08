@@ -50,7 +50,7 @@ sleep 0.4
 for i in $(seq 1 12); do
   ( psql -X -q -At -v ON_ERROR_STOP=1 -d "$DB" -c "SELECT pg_advisory_lock_shared(4242027); SELECT pg_advisory_unlock_shared(4242027);" \
       -c "SET ROLE authenticated;" -c "SELECT set_config('request.jwt.claim.sub', '$U', false);" \
-      -c "SELECT 'R:' || (public.journal_risk_cas((SELECT coalesce(max(revision), 0) FROM risk_internal.heads WHERE user_id = '$U'), gen_random_uuid(), '[]'::jsonb) ->> 'status');" \
+      -c "SELECT 'R:' || (public.journal_risk_cas(0, gen_random_uuid(), '[]'::jsonb) ->> 'status');" \
       >"$TMP/out/w$i.out" 2>"$TMP/out/w$i.err" ) &
 done
 ( psql -X -q -At -v ON_ERROR_STOP=1 -d "$DB" -c "SELECT pg_advisory_lock_shared(4242027); SELECT pg_advisory_unlock_shared(4242027);" \
@@ -66,7 +66,7 @@ left=$(q "SELECT (SELECT count(*) FROM risk_internal.heads WHERE user_id = '$U')
   + (SELECT count(*) FROM risk_internal.operations WHERE user_id = '$U') + (SELECT count(*) FROM public.account_deletions WHERE user_id = '$U')")
 [ "$(cat "$TMP/out/begin.out" | tail -1)" = requested ] && [[ "$after" == *account_deletion_in_progress* ]] && [ "$left" = 0 ] && [ "$others" = 0 ] \
   && ok "R: 12 risk writes racing the request: $refused refused by the guard, the rest committed before it; after the request every write is refused; after the deletion nothing is left in risk_internal" \
-  || bad "R: begin=$(cat "$TMP/out/begin.out" "$TMP/out/begin.err") refused=$refused others=$others after=$after left=$left"
+  || bad "R: begin=$(cat "$TMP/out/begin.out" "$TMP/out/begin.err" | tr '\n' ' ') refused=$refused others=$others after=$(echo "$after" | tr '\n' ' ') left=$left errs=$(cat "$TMP"/out/w*.err | grep ERROR | sort | uniq -c | tr '\n' ' ')"
 
 psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $DB" >/dev/null
 rm -rf "$TMP"
