@@ -795,35 +795,37 @@ const fail = (m) => { console.log("FAIL", m); failures++; };
   await db.close();
 }
 
+// The actual Production chain (supabase/PRODUCTION.md) and the catalog snapshot helpers, shared by sections Y and Z
+const PRODUCTION_CHAIN = ["migrations/0001_init", "migrations/0002_profile_defaults", "migrations/0003_nickname_cooldown",
+  "migrations/0004_journal_sync", "migrations/0005_journal_attachments", "migrations/0008_market_sync", "migrations/0009_market_feeds",
+  "migrations/0010_market_feeds_sources", "migrations/0011_notifications", "migrations/0012_market_event_integrity",
+  "migrations/0013_market_release_checks", "review/0014_ons_request_budget", "migrations/0017_watchlist_meta",
+  "review/0025_journal_personal_risk"];
+// what the Supabase platform grants on objects created in public (the Baseline's EXECUTE lists come from it)
+const SUPABASE_DEFAULTS = `GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;`;
+const baseline = JSON.parse(read("supabase/baseline/production-2026-12-07.json"));
+const SECTIONS = ["app_schemas", "tables", "column_privileges", "policies", "functions", "triggers", "foreign_keys", "indexes",
+  "deletion_cover", "buckets", "schema_create"];
+// the Baseline's shape: no function body hashes (they depend on the line endings of the apply channel), no Storage platform
+const appOnly = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !k.startsWith("storage.")));
+const shape = (s) => ({ ...s, tables: appOnly(s.tables), triggers: appOnly(s.triggers),
+  functions: Object.fromEntries(Object.entries(s.functions || {}).map(([k, { body_md5: _b, ...v }]) => [k, v])) });
+const stable = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+const diff = (a, b) => SECTIONS.flatMap((sec) => {
+  if (Array.isArray(a[sec]) || Array.isArray(b[sec])) return stable(a[sec]) === stable(b[sec]) ? [] : [`${sec}`];
+  const keys = new Set([...Object.keys(a[sec] || {}), ...Object.keys(b[sec] || {})]);
+  return [...keys].filter((k) => stable(a[sec]?.[k]) !== stable(b[sec]?.[k])).map((k) => `${sec}:${k}`);
+}).sort();
+const take = async (db) => shape((await db.query(read("supabase/checks/production_snapshot.sql"))).rows[0].f0_snapshot);
+
+
 // Y. Identity F1 — 0026 (age group only through set_age_group) on the ACTUAL Production chain (supabase/PRODUCTION.md):
 //    the chain reproduces the Production Baseline snapshot; existing rows survive 0026 applied twice; its tests pass; the
 //    catalog changes exactly as planned; rollback returns to the Baseline. Then 0026 on the full main chain (with 0023).
 {
-  const PRODUCTION_CHAIN = ["migrations/0001_init", "migrations/0002_profile_defaults", "migrations/0003_nickname_cooldown",
-    "migrations/0004_journal_sync", "migrations/0005_journal_attachments", "migrations/0008_market_sync", "migrations/0009_market_feeds",
-    "migrations/0010_market_feeds_sources", "migrations/0011_notifications", "migrations/0012_market_event_integrity",
-    "migrations/0013_market_release_checks", "review/0014_ons_request_budget", "migrations/0017_watchlist_meta",
-    "review/0025_journal_personal_risk"];
-  // what the Supabase platform grants on objects created in public (the Baseline's EXECUTE lists come from it)
-  const SUPABASE_DEFAULTS = `GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;`;
-  const baseline = JSON.parse(read("supabase/baseline/production-2026-12-07.json"));
-  const SECTIONS = ["app_schemas", "tables", "column_privileges", "policies", "functions", "triggers", "foreign_keys", "indexes",
-    "deletion_cover", "buckets", "schema_create"];
-  // the Baseline's shape: no function body hashes (they depend on the line endings of the apply channel), no Storage platform
-  const appOnly = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !k.startsWith("storage.")));
-  const shape = (s) => ({ ...s, tables: appOnly(s.tables), triggers: appOnly(s.triggers),
-    functions: Object.fromEntries(Object.entries(s.functions || {}).map(([k, { body_md5: _b, ...v }]) => [k, v])) });
-  const stable = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
-  const diff = (a, b) => SECTIONS.flatMap((sec) => {
-    if (Array.isArray(a[sec]) || Array.isArray(b[sec])) return stable(a[sec]) === stable(b[sec]) ? [] : [`${sec}`];
-    const keys = new Set([...Object.keys(a[sec] || {}), ...Object.keys(b[sec] || {})]);
-    return [...keys].filter((k) => stable(a[sec]?.[k]) !== stable(b[sec]?.[k])).map((k) => `${sec}:${k}`);
-  }).sort();
-  const take = async (db) => shape((await db.query(read("supabase/checks/production_snapshot.sql"))).rows[0].f0_snapshot);
-
   const db = await fresh();
   await db.exec(SUPABASE_DEFAULTS);
   for (const f of PRODUCTION_CHAIN) await db.exec(read(`supabase/${f}.sql`));
@@ -929,6 +931,107 @@ const fail = (m) => { console.log("FAIL", m); failures++; };
   }
   await full.close();
 }
+
+// Z. Foundation F2-A — the chain Production WILL have: the Production chain + 0026 (applied) + 0023 + 0024 (pending,
+//    unchanged) + every migration numbered 0027 and later, found in the directory (so a future migration is checked here
+//    the day it is added). Every table of a person's data, in every application schema, must be covered (guard + RLS +
+//    emptied with the auth user): THIS IS THE CI CONTROL FOR FUTURE TABLES (AYRA Core). Then the deletion's own tests, the
+//    risk records during a deletion, a new schema, F1 and RLS tests, rollback of 0027.
+{
+  const LATER = readdirSync(`${repo}supabase/migrations/`).filter((f) => /^\d{4}_.*\.sql$/.test(f) && !f.endsWith(".down.sql")
+    && Number(f.slice(0, 4)) >= 27).map((f) => `migrations/${f.slice(0, -4)}`).sort();
+  const FUTURE_CHAIN = [...PRODUCTION_CHAIN, "migrations/0026_age_group_rpc_only", "migrations/0023_account_deletion",
+    "migrations/0024_account_deletion_reauth", ...LATER];
+  const coverage = async (d) => (await d.query("SELECT table_name, problem FROM public.account_deletion_coverage()")).rows;
+
+  const db = await fresh();
+  await db.exec(SUPABASE_DEFAULTS);
+  let before0027 = null;
+  for (const f of FUTURE_CHAIN) {
+    if (f === "migrations/0027_account_deletion_coverage") before0027 = await take(db);
+    await db.exec(read(`supabase/${f}.sql`));
+  }
+  await db.exec(read("supabase/migrations/0027_account_deletion_coverage.sql"));
+  ok(`Z: the future Production chain applies (${FUTURE_CHAIN.length} files: …0026 → 0023 → 0024 → ${LATER.map((f) => f.slice(11, 15)).join(" → ")}); 0027 twice`);
+
+  const gaps = await coverage(db);
+  gaps.length === 0 ? ok("Z: CI CONTROL — every table of a person's data in every application schema is guarded, has RLS and is emptied with the auth user")
+    : fail(`Z: CI CONTROL — not covered: ${gaps.map((g) => `${g.table_name} (${g.problem})`).join("; ")} — end the migration with SELECT public.account_deletion_protect_all();`);
+  const snap = await take(db);
+  const guarded = Object.entries(snap.deletion_cover).filter(([, v]) => v.guard).map(([k]) => k).sort();
+  const unguarded = Object.entries(snap.deletion_cover).filter(([, v]) => !v.guard).map(([k]) => k).sort();
+  stable(unguarded) === stable(["public.account_deletion_challenges", "public.account_deletion_objects", "public.account_deletions"])
+    && guarded.includes("risk_internal.heads") && guarded.includes("risk_internal.objects") && guarded.includes("risk_internal.operations")
+    ? ok(`Z: ${guarded.length} tables guarded (risk_internal included); unguarded only the procedure's own 3`)
+    : fail(`Z: guarded ${guarded.length}, unguarded ${unguarded.join(", ")}`);
+  // 0027 adds exactly its three functions and the guard on the three risk_internal tables (in the chain as it stands today)
+  const added = diff(before0027, snap);
+  const planned0027 = ["functions:public.account_deletion_coverage()", "functions:public.account_deletion_person_tables()",
+    "functions:public.account_deletion_protect_all()", "triggers:risk_internal.heads.tr_account_deletion_guard",
+    "triggers:risk_internal.objects.tr_account_deletion_guard", "triggers:risk_internal.operations.tr_account_deletion_guard",
+    "deletion_cover:risk_internal.heads", "deletion_cover:risk_internal.objects", "deletion_cover:risk_internal.operations"].sort();
+  LATER.length > 1 || stable(added) === stable(planned0027)
+    ? ok("Z: 0027 changes exactly its 3 functions + the guard on the 3 risk_internal tables")
+    : fail(`Z: 0027 changed: ${added.join(", ")}`);
+  const fx = (await db.query(`SELECT bool_and(NOT has_function_privilege(r, f, 'EXECUTE')) AS closed FROM unnest(ARRAY['anon','authenticated','service_role']) r,
+    unnest(ARRAY['public.account_deletion_coverage()','public.account_deletion_protect_all()','public.account_deletion_person_tables()']) f`)).rows[0];
+  fx.closed ? ok("Z: the three functions of 0027 are nobody's from the API (owner only)") : fail("Z: 0027 functions reachable from the API");
+
+  for (const t of ["account_deletion", "account_deletion_reauth", "age_group_rpc", "journal_sync_rls", "journal_attachments_rls", "notifications_rls"]) {
+    try { await db.exec(read(`supabase/tests/${t}.sql`)); ok(`Z: tests/${t}.sql pass on the future Production chain`); }
+    catch (e) { await db.exec("ROLLBACK").catch(() => {}); fail(`Z: ${t} on the future Production chain: ${e.message}`); }
+  }
+
+  // a later table of a person's data (AYRA Core, a new schema): the control finds it; protect_all covers it; a deletion
+  // then refuses its writes. Without RLS or without the cascade it stays reported.
+  await db.exec("BEGIN");
+  try {
+    await db.exec(`CREATE SCHEMA core_test;
+      CREATE TABLE core_test.notes (user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, body text);
+      ALTER TABLE core_test.notes ENABLE ROW LEVEL SECURITY;
+      CREATE TABLE core_test.loose (user_id uuid, body text);`);
+    const found = (await coverage(db)).map((g) => `${g.table_name}: ${g.problem}`).sort();
+    const n = (await db.query("SELECT public.account_deletion_protect_all() AS n")).rows[0].n;
+    const after = (await coverage(db)).map((g) => `${g.table_name}: ${g.problem}`).sort();
+    await db.exec(`INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000f2c01', 'core@example.com');
+      SET LOCAL ROLE service_role; SELECT public.account_deletion_begin('00000000-0000-0000-0000-0000000f2c01'); RESET ROLE;`);
+    let refused = "";
+    try { await db.exec("SAVEPOINT w; INSERT INTO core_test.notes VALUES ('00000000-0000-0000-0000-0000000f2c01', 'late'); RELEASE SAVEPOINT w;"); }
+    catch (e) { refused = e.message; await db.exec("ROLLBACK TO SAVEPOINT w"); }
+    const want = ["core_test.loose: no deletion guard", "core_test.loose: no row level security",
+      "core_test.loose: not emptied with the auth user (no ON DELETE CASCADE path)", "core_test.notes: no deletion guard"];
+    stable(found) === stable(want) && n === 2 && stable(after) === stable(want.filter((w) => !w.includes("no deletion guard")))
+      && /account_deletion_in_progress/.test(refused)
+      ? ok("Z: a new schema's table is caught by the control; protect_all guards it; a deletion then refuses its writes; RLS / cascade gaps stay reported")
+      : fail(`Z: new schema: found=${JSON.stringify(found)} protected=${n} after=${JSON.stringify(after)} refused=${refused}`);
+  } finally { await db.exec("ROLLBACK"); }
+
+  // rollback of 0027: only its own triggers and functions go; then it applies again
+  await db.exec(read("supabase/migrations/0027_account_deletion_coverage.down.sql"));
+  const back = diff(before0027, await take(db));
+  const zeroTwentyThree = (await db.query("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname LIKE 'tr\\_%\\_account_deletion' AND NOT tgisinternal")).rows[0].n;
+  LATER.length > 1 || (back.length === 0 && zeroTwentyThree > 0)
+    ? ok(`Z: rollback of 0027 returns to 0023+0024 exactly (0023's ${zeroTwentyThree} guards stay)`) : fail(`Z: after rollback of 0027: ${back.join(", ")}`);
+  await db.exec(read("supabase/migrations/0027_account_deletion_coverage.sql"));
+  (await coverage(db)).length === 0 ? ok("Z: 0027 applies again after its rollback") : fail("Z: 0027 after rollback");
+  await db.close();
+
+  // the full main chain (economy 0014–0022 included) + 0026 + 0027: 0027 applies there too and covers the economy's tables
+  const full = await fresh();
+  for (const f of ["0001_init", "0002_profile_defaults", "0003_nickname_cooldown", "0004_journal_sync", "0005_journal_attachments",
+    "0008_market_sync", "0011_notifications", "0014_game_economy", "0015_game_days", "0016_game_day_api", "0018_game_economy_sessions",
+    "0019_game_migration_import", "0020_game_achievements", "0021_game_achievement_proof", "0022_game_achievement_bulk_review",
+    "0023_account_deletion", "0024_account_deletion_reauth", "0026_age_group_rpc_only", "0027_account_deletion_coverage"]) {
+    await full.exec(read(`supabase/migrations/${f}.sql`));
+  }
+  const fullGaps = await coverage(full);
+  fullGaps.length === 0 ? ok("Z: on the full main chain (with the economy) 0027 applies and every person table is covered")
+    : fail(`Z: main chain gaps: ${fullGaps.map((g) => `${g.table_name} (${g.problem})`).join("; ")}`);
+  try { await full.exec(read("supabase/tests/account_deletion.sql")); ok("Z: tests/account_deletion.sql pass on the full main chain + 0027 (economy paths)"); }
+  catch (e) { await full.exec("ROLLBACK").catch(() => {}); fail(`Z: account_deletion on main + 0027: ${e.message}`); }
+  await full.close();
+}
+
 
 // S. Supabase compatibility (found on the official supabase/postgres image, Q4.5-2): «GRANT <role> TO CURRENT_USER»
 //    crashes the server process there (supautils, signal 11) — role grants must name the role (format(... %I, current_user))

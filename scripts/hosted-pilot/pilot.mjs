@@ -1060,6 +1060,9 @@ const steps = {
     const t0 = Date.now();
     const up = await uploadMany(s.client, A, n);
     note("uploaded", { files: up, ms: Date.now() - t0 });
+    // the volume is the one asked for: fewer uploads (Storage refused some) would make the timing below meaningless
+    // (the account is still deleted below, so nothing is left behind)
+    check(`uploaded exactly --files ${n} (the volume measured is the one asked for)`, up === n, { uploaded: up, requested: n });
     const calls = await deleteThroughRoute(A, { maxCalls: 20 });
     const total = calls.reduce((x, c) => x + c.ms, 0);
     note("route calls", { calls, total_ms: total });
