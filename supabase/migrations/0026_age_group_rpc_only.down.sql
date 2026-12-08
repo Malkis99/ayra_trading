@@ -1,13 +1,17 @@
 -- AYRA Trading — Rollback of 0026: back to the Production Baseline of 2026-12-07 (0001 behaviour).
--- Data loss: none. Audit rows written by 0026 stay (the 0001 function reads the same 'age_group_changed' rows).
+-- Data loss: none of a person's own. Audit rows of real changes (source set_age_group / direct) stay — the 0001 function
+-- reads the same 'age_group_changed' rows; only the migration's own anchors (source 0026_baseline) are removed.
 -- After this, signed-in people can again change age_group directly (the F1 hole is open again).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
+DROP TRIGGER IF EXISTS tr_profiles_age_group_audit ON public.profiles;
+DROP FUNCTION IF EXISTS public.profiles_age_group_audit();
 DROP TRIGGER IF EXISTS tr_profiles_age_group_guard ON public.profiles;
 DROP FUNCTION IF EXISTS public.profiles_age_group_guard();
 DROP INDEX IF EXISTS public.audit_log_user_event_created_idx;
+DELETE FROM public.audit_log WHERE event = 'age_group_changed' AND meta ->> 'source' = '0026_baseline';
 
 -- the 0001 function, unchanged
 CREATE OR REPLACE FUNCTION public.set_age_group(new_group TEXT)

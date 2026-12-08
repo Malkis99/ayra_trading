@@ -10,10 +10,21 @@ export type AgeGroup = (typeof AGE_GROUPS)[number];
 
 export const isAgeGroup = (v: unknown): v is AgeGroup => typeof v === "string" && (AGE_GROUPS as readonly string[]).includes(v);
 
-/** Server error of set_age_group -> dictionary key (the 24-hour rule has its own text). */
+/**
+ * Server error of set_age_group -> dictionary key (the 24-hour rule has its own text). Also the 0001 function's words,
+ * which answer again if 0026 is rolled back while this app version runs.
+ */
 export function ageGroupErrorKey(message: string | null | undefined): "ageGroupCooldown" | "genericError" {
-  return /age_group_cooldown/.test(message ?? "") ? "ageGroupCooldown" : "genericError";
+  return /age_group_cooldown|cooldown in effect/i.test(message ?? "") ? "ageGroupCooldown" : "genericError";
 }
+
+/**
+ * Onboarding offers only the 16–17 answers when the chosen answer, the device or the server says 16–17. A signed-in
+ * person whose server group is 16–17 keeps that set while picking another group: the change is not made until the
+ * server accepts it (24 hours), so it must not unlock anything before.
+ */
+export const minorOptionsOnly = (answer: unknown, deviceMinor: boolean, serverMinor: boolean): boolean =>
+  answer === "16-17" || deviceMinor || serverMinor;
 
 export type AgeSyncAction =
   | { kind: "none" }

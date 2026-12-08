@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { useAuth } from "@/lib/auth/auth-context";
-import { isAgeGroup } from "@/lib/auth/age-group";
+import { isAgeGroup, minorOptionsOnly } from "@/lib/auth/age-group";
 import { Starfield } from "@/components/Starfield";
 import { Character } from "@/components/Character";
 import { isValidLatinNickname, transliterateNickname } from "@/lib/stats";
@@ -185,7 +185,9 @@ export default function AwakeningPage() {
 
   const currentQuestion: QuestionDefinition | undefined = questionsForStep[subStep];
 
-  const minorMode = answers.ageRange === "16-17" || gameState.profile.minorMode;
+  // Identity F1: a signed-in person in 16–17 on the server keeps the 16–17 answers until the server accepts a change
+  const serverMinor = Boolean(user && profile?.minor_mode);
+  const minorMode = minorOptionsOnly(answers.ageRange, gameState.profile.minorMode, serverMinor);
 
   const currentOptions = useMemo(() => {
     if (!currentQuestion?.options) return [];
@@ -199,7 +201,7 @@ export default function AwakeningPage() {
     saveOnboardingAnswer(key, value);
 
     if (key === "ageRange") {
-      updateMinorMode(value === "16-17");
+      updateMinorMode(value === "16-17" || serverMinor);
       setAgeError(null);
     }
   };

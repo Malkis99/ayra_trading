@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageGroupErrorKey, decideAgeSync, isAgeGroup } from "./age-group";
+import { ageGroupErrorKey, decideAgeSync, isAgeGroup, minorOptionsOnly } from "./age-group";
 
 const server = (age_group: string | null, minor_mode = age_group === "16-17") => ({ age_group, minor_mode });
 const device = (answer: unknown, minorMode = answer === "16-17", onboardingDone = true) => ({ answer, minorMode, onboardingDone });
@@ -12,8 +12,17 @@ describe("age group (Identity F1)", () => {
 
   it("maps the 24-hour refusal to its own text and everything else to the generic one", () => {
     expect(ageGroupErrorKey("age_group_cooldown")).toBe("ageGroupCooldown");
+    // after a rollback of 0026 the 0001 function answers with its own words: still the 24-hour text, not «connection»
+    expect(ageGroupErrorKey("Age group change cooldown in effect. Please wait before changing again.")).toBe("ageGroupCooldown");
     expect(ageGroupErrorKey("age_group_invalid")).toBe("genericError");
     expect(ageGroupErrorKey(undefined)).toBe("genericError");
+  });
+
+  it("keeps the 16-17 answers while a server 16-17 person picks another group (nothing unlocks before the server agrees)", () => {
+    expect(minorOptionsOnly("18-24", false, true)).toBe(true);
+    expect(minorOptionsOnly("16-17", false, false)).toBe(true);
+    expect(minorOptionsOnly("18-24", true, false)).toBe(true);
+    expect(minorOptionsOnly("18-24", false, false)).toBe(false);
   });
 
   it("does nothing when the device already matches the server", () => {

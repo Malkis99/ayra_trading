@@ -2,7 +2,8 @@
 -- (scripts/test-migrations.mjs); everything is rolled back. Synthetic users only. Every failed check raises.
 --   A — an adult: first choice, the 24 hours, into 16-17 and the way back.
 --   M — starts in 16-17 and tries to leave at once.
---   L — a group set before 0026 (no audit row): the last profile change stands in for the time of the change.
+--   L — the 24 hours count only from audit rows: ordinary profile edits never block; a privileged direct write is audited.
+--   (Groups set before 0026 get their frozen anchor from the migration itself: scripts/test-migrations.mjs, section Y.)
 --   O — another person: never touched by A's calls.
 -- The concurrent case (two calls at the same moment) is in scripts/test-age-group-concurrency.sh (real PostgreSQL).
 BEGIN;
@@ -204,28 +205,41 @@ BEGIN
 END $$;
 
 --------------------------------------------------------------------------------
--- L. A group set before 0026 (no audit row): the last profile change stands in for the change time
+-- L. Only audit rows count: ordinary edits (nickname, language, time zone) right before a change never block it;
+--    a direct write by a privileged role is audited, so the 24 hours count from it too
 --------------------------------------------------------------------------------
 DO $$
 DECLARE
   c_l CONSTANT UUID := '00000000-0000-0000-0000-0000000f1a0c';
 BEGIN
-  UPDATE public.profiles SET age_group = '16-17' WHERE id = c_l;  -- as a direct write before 0026 (owner, not the app)
   PERFORM set_config('request.jwt.claim.sub', c_l::text, true);
   SET LOCAL ROLE authenticated;
-  IF pg_temp.err($q$SELECT public.set_age_group('18-24')$q$) <> 'age_group_cooldown' THEN
-    RAISE EXCEPTION 'L1: a group changed in the last 24 hours without an audit row still waits';
-  END IF;
+  PERFORM public.set_age_group('25-34');
   RESET ROLE;
-  ALTER TABLE public.profiles DISABLE TRIGGER tr_profiles_updated_at;
-  UPDATE public.profiles SET updated_at = now() - INTERVAL '25 hours' WHERE id = c_l;
-  ALTER TABLE public.profiles ENABLE TRIGGER tr_profiles_updated_at;
+  PERFORM pg_temp.age_back(c_l);
+  -- what the app does on every sign-in (time zone, language) and in the profile (nickname), a moment before the change
   SET LOCAL ROLE authenticated;
-  PERFORM public.set_age_group('18-24');
+  UPDATE public.profiles SET locale = 'en', timezone = 'Asia/Tbilisi' WHERE id = c_l;
+  UPDATE public.profiles SET nickname = 'F1_Legacy' WHERE id = c_l;
+  PERFORM public.set_age_group('35+');
   RESET ROLE;
-  IF pg_temp.group_of(c_l) <> '18-24/false' OR pg_temp.audits(c_l) <> 1 THEN
-    RAISE EXCEPTION 'L2: later the change goes through and is audited (got %)', pg_temp.group_of(c_l);
+  IF pg_temp.group_of(c_l) <> '35+/false' OR pg_temp.audits(c_l) <> 2 THEN
+    RAISE EXCEPTION 'L1: an ordinary profile edit must not start the 24 hours (got %)', pg_temp.group_of(c_l);
   END IF;
+
+  -- the owner (SQL Editor) or the service role writes the column directly: allowed to them, and audited
+  PERFORM pg_temp.age_back(c_l);
+  UPDATE public.profiles SET age_group = '16-17' WHERE id = c_l;
+  IF pg_temp.audits(c_l) <> 3 OR NOT EXISTS (SELECT 1 FROM public.audit_log WHERE user_id = c_l AND event = 'age_group_changed'
+       AND meta = '{"old_age_group": "35+", "new_age_group": "16-17", "source": "direct"}'::jsonb) THEN
+    RAISE EXCEPTION 'L2: a privileged direct change is audited (source direct)';
+  END IF;
+  SET LOCAL ROLE authenticated;
+  IF pg_temp.err($q$SELECT public.set_age_group('18-24')$q$) <> 'age_group_cooldown' THEN
+    RAISE EXCEPTION 'L3: the 24 hours count from a privileged direct change too';
+  END IF;
+  RESET ROLE;
+  IF pg_temp.group_of(c_l) <> '16-17/true' THEN RAISE EXCEPTION 'L3b: still 16-17'; END IF;
 END $$;
 
 ROLLBACK;

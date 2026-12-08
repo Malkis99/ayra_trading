@@ -84,6 +84,16 @@ for k in $(seq 1 10); do echo "UPDATE public.profiles SET age_group = '35+' WHER
   && ok "C4: 10 concurrent direct UPDATEs of age_group → all refused, value unchanged" \
   || bad "C4: refused=$(count_err 'permission denied') errs=$(cat "$TMP"/out/*.err)"
 
+# C5. Real roles: the owner writes the column directly (allowed to it) — audited as 'direct', so the person's next
+#     change counts its 24 hours from it; the person's own set_age_group writes exactly one audit row (no double row)
+q "UPDATE public.audit_log SET created_at = created_at - INTERVAL '25 hours' WHERE user_id = '$(u 1)';" >/dev/null
+q "UPDATE public.profiles SET age_group = '16-17' WHERE id = '$(u 1)';" >/dev/null
+direct=$(q "SELECT count(*) FROM public.audit_log WHERE user_id = '$(u 1)' AND meta ->> 'source' = 'direct' AND meta ->> 'new_age_group' = '16-17'")
+leave=$(q "SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$(u 1)', false); SELECT public.set_age_group('18-24');" 2>&1 | tail -1)
+[ "$direct" = 1 ] && [[ "$leave" == *age_group_cooldown* ]] && [ "$(q "SELECT minor_mode FROM public.profiles WHERE id = '$(u 1)'")" = t ] \
+  && ok "C5: a direct write by the owner is audited (source direct) and the 24 hours count from it" \
+  || bad "C5: direct=$direct leave=$leave"
+
 psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $DB" >/dev/null
 rm -rf "$TMP"
 [ "$FAILED" = 0 ] && echo "ALL AGE GROUP CONCURRENCY TESTS PASSED" || echo "SOME AGE GROUP CONCURRENCY TESTS FAILED"

@@ -831,23 +831,54 @@ const fail = (m) => { console.log("FAIL", m); failures++; };
   atBaseline.length === 0 ? ok("Y: the Production chain reproduces the Production Baseline (2026-12-07) in every section")
     : fail(`Y: Production chain differs from the Baseline: ${atBaseline.slice(0, 12).join(", ")}`);
 
-  // existing accounts (an adult, a 16-17 person, one without a group, a journal note) are kept byte for byte
-  await db.exec(`INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000f1e01','e1@example.com'),
-      ('00000000-0000-0000-0000-0000000f1e02','e2@example.com'), ('00000000-0000-0000-0000-0000000f1e03','e3@example.com');
-    UPDATE public.profiles SET nickname = 'Kept_One', locale = 'en', age_group = '25-34' WHERE id = '00000000-0000-0000-0000-0000000f1e01';
-    UPDATE public.profiles SET nickname = 'Kept_Two', age_group = '16-17' WHERE id = '00000000-0000-0000-0000-0000000f1e02';
-    INSERT INTO public.audit_log (user_id, event, meta) VALUES ('00000000-0000-0000-0000-0000000f1e02', 'age_group_changed', '{"new_age_group":"16-17"}');
-    INSERT INTO public.journal_notes (user_id, id, data) VALUES ('00000000-0000-0000-0000-0000000f1e01', 'n1', '{"id":"n1","body":"kept","createdAt":"2026-12-01T08:00:00Z"}');`);
-  const rows = async () => stable((await db.query(`SELECT (SELECT json_agg(p ORDER BY id) FROM public.profiles p) AS p,
-    (SELECT json_agg(a ORDER BY id) FROM public.audit_log a) AS a, (SELECT json_agg(n ORDER BY id) FROM public.journal_notes n) AS n`)).rows[0]);
+  // existing accounts as before 0026 (groups written directly; only e2 has an old audit row): e1 adult, last profile
+  // change 3 days ago; e2 16-17 with a 30-day-old audit row; e3 16-17 set 2 hours ago; e4 without a group; a journal note
+  const E = (n) => `00000000-0000-0000-0000-0000000f1e0${n}`;
+  await db.exec(`INSERT INTO auth.users (id, email) VALUES ('${E(1)}','e1@example.com'), ('${E(2)}','e2@example.com'),
+      ('${E(3)}','e3@example.com'), ('${E(4)}','e4@example.com');
+    UPDATE public.profiles SET nickname = 'Kept_One', locale = 'en', age_group = '25-34' WHERE id = '${E(1)}';
+    UPDATE public.profiles SET nickname = 'Kept_Two', age_group = '16-17' WHERE id = '${E(2)}';
+    UPDATE public.profiles SET nickname = 'Kept_Three', age_group = '16-17' WHERE id = '${E(3)}';
+    INSERT INTO public.audit_log (user_id, event, meta, created_at)
+      VALUES ('${E(2)}', 'age_group_changed', '{"new_age_group":"16-17"}', now() - INTERVAL '30 days');
+    INSERT INTO public.journal_notes (user_id, id, data) VALUES ('${E(1)}', 'n1', '{"id":"n1","body":"kept","createdAt":"2026-12-01T08:00:00Z"}');
+    ALTER TABLE public.profiles DISABLE TRIGGER tr_profiles_updated_at;
+    UPDATE public.profiles SET updated_at = now() - INTERVAL '3 days' WHERE id IN ('${E(1)}', '${E(2)}', '${E(4)}');
+    UPDATE public.profiles SET updated_at = now() - INTERVAL '2 hours' WHERE id = '${E(3)}';
+    ALTER TABLE public.profiles ENABLE TRIGGER tr_profiles_updated_at;`);
+  // withAnchors=false leaves out the migration's own audit rows (source 0026_baseline)
+  const rows = async (withAnchors = true) => stable((await db.query(`SELECT (SELECT json_agg(p ORDER BY id) FROM public.profiles p) AS p,
+    (SELECT json_agg(a ORDER BY id) FROM public.audit_log a WHERE ${withAnchors} OR meta ->> 'source' IS DISTINCT FROM '0026_baseline') AS a,
+    (SELECT json_agg(n ORDER BY id) FROM public.journal_notes n) AS n`)).rows[0]);
   const before = await rows();
   await db.exec(read("supabase/migrations/0026_age_group_rpc_only.sql"));
   await db.exec(read("supabase/migrations/0026_age_group_rpc_only.sql")); ok("Y: 0026 applied twice on the Production chain");
-  (await rows()) === before ? ok("Y: existing profiles, audit rows and journal rows are unchanged by 0026")
+  (await rows(false)) === before ? ok("Y: existing profiles, audit rows and journal rows are unchanged by 0026")
     : fail("Y: 0026 changed existing rows");
-
-  const planned = ["column_privileges:public.profiles.age_group:authenticated", "functions:public.profiles_age_group_guard()",
-    "functions:public.set_age_group(new_group text)", "indexes:public.audit_log_user_event_created_idx",
+  // the frozen anchors: one per group set before 0026 without an audit row (e1, e3), dated with that profile's last change
+  const anchors = (await db.query(`SELECT a.user_id::text AS u, a.meta ->> 'new_age_group' AS g, a.created_at = p.updated_at AS at_last_change
+    FROM public.audit_log a JOIN public.profiles p ON p.id = a.user_id WHERE a.meta ->> 'source' = '0026_baseline' ORDER BY 1`)).rows;
+  stable(anchors) === stable([{ u: E(1), g: "25-34", at_last_change: true }, { u: E(3), g: "16-17", at_last_change: true }])
+    ? ok("Y: groups set before 0026 get one frozen anchor each (applied twice: still one), the others none")
+    : fail(`Y: anchors ${JSON.stringify(anchors)}`);
+  // regression (security review, point 1): after 0026 an ordinary profile edit never blocks a change (e1); a 16-17 set
+  // 2 hours before the migration still waits (e3); a 16-17 audited 30 days ago leaves (e2). All rolled back.
+  await db.exec("BEGIN");
+  const legacy = [];
+  for (const [u, sql] of [[E(1), "UPDATE public.profiles SET locale = 'ru', timezone = 'Asia/Tbilisi' WHERE id = auth.uid()"],
+    [E(1), "SELECT public.set_age_group('35+')"], [E(3), "SELECT public.set_age_group('18-24')"], [E(2), "SELECT public.set_age_group('18-24')"]]) {
+    try {
+      await db.exec(`SAVEPOINT s; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '${u}', true); ${sql}; RELEASE SAVEPOINT s; RESET ROLE;`);
+      legacy.push("ok");
+    } catch (e) { await db.exec("ROLLBACK TO SAVEPOINT s; RESET ROLE;"); legacy.push(e.message); }
+  }
+  await db.exec("ROLLBACK");
+  stable(legacy) === stable(["ok", "ok", "age_group_cooldown", "ok"])
+    ? ok("Y: after 0026 an ordinary edit does not block (e1 → 35+); 16-17 set 2 h before waits (e3); 30-day-old 16-17 leaves (e2)")
+    : fail(`Y: legacy behaviour ${JSON.stringify(legacy)}`);
+  const planned = ["column_privileges:public.profiles.age_group:authenticated", "functions:public.profiles_age_group_audit()",
+    "functions:public.profiles_age_group_guard()", "functions:public.set_age_group(new_group text)",
+    "indexes:public.audit_log_user_event_created_idx", "triggers:public.profiles.tr_profiles_age_group_audit",
     "triggers:public.profiles.tr_profiles_age_group_guard"];
   const after = await take(db);
   const changed = diff(shape(baseline), after);
@@ -870,6 +901,20 @@ const fail = (m) => { console.log("FAIL", m); failures++; };
     : fail(`Y: after rollback: ${back.join(", ")}`);
   (await rows()) === before ? ok("Y: rollback keeps every existing row") : fail("Y: rollback changed rows");
   await db.close();
+
+  // a Production with wider rights than the Baseline (a table-wide UPDATE that a column REVOKE does not remove): 0026
+  // stops on its postcondition and leaves nothing behind
+  const wide = await fresh();
+  await wide.exec(SUPABASE_DEFAULTS);
+  for (const f of PRODUCTION_CHAIN) await wide.exec(read(`supabase/${f}.sql`));
+  await wide.exec("GRANT UPDATE ON public.profiles TO authenticated");
+  let stopped = "";
+  try { await wide.exec(read("supabase/migrations/0026_age_group_rpc_only.sql")); } catch (e) { stopped = e.message; await wide.exec("ROLLBACK").catch(() => {}); }
+  const leftover = (await wide.query(`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname IN ('tr_profiles_age_group_guard', 'tr_profiles_age_group_audit')`)).rows[0].n;
+  /f1_postcondition/.test(stopped) && leftover === 0
+    ? ok("Y: with a table-wide UPDATE right 0026 stops on its postcondition and changes nothing")
+    : fail(`Y: wide rights: stopped=${stopped} leftover triggers=${leftover}`);
+  await wide.close();
 
   // the full main chain (0014–0024 included): 0026 applies on top; its tests and 0023's tests still pass
   const main = ["0001_init", "0002_profile_defaults", "0003_nickname_cooldown", "0004_journal_sync", "0005_journal_attachments",

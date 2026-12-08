@@ -45,6 +45,26 @@ test.describe("Identity F1: the age group lives on the server", () => {
     await expect(alert).toHaveCount(0);
   });
 
+  test("a server 16–17 person picking another group keeps the 16–17 answers until the server agrees (no unlock by the answer)", async ({ page, request }) => {
+    const email = `f1unlock_${Date.now()}@example.com`;
+    await signIn(page, email);
+    await page.waitForURL("**/awakening**", { timeout: 15000 });
+    await setServerAge(request, email, "16-17", 0);
+    await page.reload();
+    await page.waitForURL("**/awakening**", { timeout: 15000 });
+    await completeOnboarding(page, nick("Unlock"), {
+      after: "none",
+      atStep4: async () => {
+        // the trading goal: the 16–17 set only, although «18–24» is picked on this screen
+        await expect(page.getByRole("checkbox", { name: /Освоить дисциплину/ }).or(page.getByRole("radio", { name: /Освоить дисциплину/ }))).toBeVisible();
+        await expect(page.getByText("Стабильный доход")).toHaveCount(0);
+        await expect(page.getByText("Финансовая независимость")).toHaveCount(0);
+      },
+    });
+    await expect(page.getByTestId("age-group-error")).toContainText("не чаще раза в 24 часа");
+    expect((await serverProfile(request, email))?.age_group).toBe("16-17");
+  });
+
   test("another device takes the server's group at sign-in (the server wins over the device's copy)", async ({ page, request, browser }) => {
     const email = `f1device_${Date.now()}@example.com`;
     await signIn(page, email);
