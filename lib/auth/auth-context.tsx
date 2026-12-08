@@ -10,6 +10,7 @@ import { AuthGeneration } from "./auth-generation";
 import { SharedProfileRead, type ProfileAnswer } from "./profile-read";
 import { spaceTabChannel } from "./space-channel";
 import { AppStorage, GUEST_SPACE_ID } from "@/lib/storage";
+import { ageGroupErrorKey, isAgeGroup } from "./age-group";
 import { confirmServerDeletion } from "@/lib/storage/account-deletion";
 import { SESSION_MARK_MAX_AGE_S, joinVerifiedReading, mergeSessionEconomy, sessionEconomyOf, tokenClaims, type SessionEconomy } from "@/lib/economy-mode";
 import {
@@ -21,6 +22,7 @@ import {
   mockProfileFor,
   mockIsNicknameAvailable,
   mockSetNickname,
+  mockSetAgeGroup,
   type MockUser,
   type MockProfile,
 } from "./mock-auth";
@@ -82,6 +84,9 @@ function toAuthUser(u: {
   };
 }
 
+/** set_age_group's answer and the profile read back after it (null: not read; the server's group wins). */
+export type AgeGroupSaveResult = { success: boolean; errorKey?: string; server?: Pick<UserProfile, "age_group" | "minor_mode"> | null };
+
 export type SetPasswordResult = { success: boolean; errorKey?: string; errorDetails?: SanitizedErrorInfo };
 export type AuthResult = SetPasswordResult;
 
@@ -138,6 +143,8 @@ interface AuthContextType {
   setPassword: (newPassword: string, currentPassword?: string) => Promise<SetPasswordResult>;
   checkNicknameAvailable: (nickname: string) => Promise<boolean>;
   saveNickname: (nickname: string) => Promise<{ success: boolean; errorKey?: string }>;
+  /** The account's age group through set_age_group (0026: the only way; 24 hours between changes, into 16–17 at once). */
+  saveAgeGroup: (group: string) => Promise<AgeGroupSaveResult>;
   refreshProfile: () => Promise<void>;
   suggestAvailableNickname: (baseNick: string) => Promise<string>;
 }
@@ -925,6 +932,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
+  const saveAgeGroup = async (group: string): Promise<AgeGroupSaveResult> => {
+    if (!isAgeGroup(group)) return { success: false, errorKey: "genericError" };
+    if (mockMode) {
+      if (!mockSetAgeGroup(group)) return { success: false, errorKey: "genericError" };
+      const { profile: mProfile } = getMockState();
+      setProfile(mProfile);
+      return { success: true, server: mProfile };
+    }
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase || !user) return { success: false, errorKey: "genericError" };
+    const { error } = await supabase.rpc("set_age_group", { new_group: group });
+    // read back either way: after a refusal the server's group (perhaps chosen on another device) is the one to show
+    const server = await loadProfile(user.id);
+    return error ? { success: false, errorKey: ageGroupErrorKey(error.message), server } : { success: true, server };
+  };
+
   const refreshProfile = async () => {
     if (user) {
       await loadProfile(user.id);
@@ -966,6 +989,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setPassword,
         checkNicknameAvailable,
         saveNickname,
+        saveAgeGroup,
         refreshProfile,
         suggestAvailableNickname,
       }}

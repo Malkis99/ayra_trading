@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { useAuth } from "@/lib/auth/auth-context";
+import { isAgeGroup, minorOptionsOnly } from "@/lib/auth/age-group";
 import { Starfield } from "@/components/Starfield";
 import { Character } from "@/components/Character";
 import { isValidLatinNickname, transliterateNickname } from "@/lib/stats";
@@ -61,9 +62,10 @@ export default function AwakeningPage() {
     completeOnboarding,
     updateAvatarAppearance,
     updateMinorMode,
+    applyServerAgeGroup,
   } = useGame();
 
-  const { user, profile, checkNicknameAvailable, saveNickname, signOut } = useAuth();
+  const { user, profile, checkNicknameAvailable, saveNickname, saveAgeGroup, signOut } = useAuth();
 
   const [step, setStep] = useState<number>(gameState.onboarding.step || 1);
   const [subStep, setSubStep] = useState<number>(gameState.onboarding.subStep || 0);
@@ -82,10 +84,13 @@ export default function AwakeningPage() {
     appearance: validateAvatarAppearance(gameState.profile.appearance),
     ageRange: gameState.profile.minorMode ? "16-17" : gameState.onboarding.answers.ageRange || "",
     ...gameState.onboarding.answers,
+    // Identity F1: a signed-in account starts from its server group (the server decides the 16–17 restrictions)
+    ...(user && isAgeGroup(profile?.age_group) ? { ageRange: profile.age_group } : {}),
   });
 
   const [customInputText, setCustomInputText] = useState<string>("");
   const [nicknameError, setNicknameError] = useState<string | null>(null);
+  const [ageError, setAgeError] = useState<string | null>(null);
   const [checkingNickname, setCheckingNickname] = useState<boolean>(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -180,7 +185,9 @@ export default function AwakeningPage() {
 
   const currentQuestion: QuestionDefinition | undefined = questionsForStep[subStep];
 
-  const minorMode = answers.ageRange === "16-17" || gameState.profile.minorMode;
+  // Identity F1: a signed-in person in 16–17 on the server keeps the 16–17 answers until the server accepts a change
+  const serverMinor = Boolean(user && profile?.minor_mode);
+  const minorMode = minorOptionsOnly(answers.ageRange, gameState.profile.minorMode, serverMinor);
 
   const currentOptions = useMemo(() => {
     if (!currentQuestion?.options) return [];
@@ -194,7 +201,8 @@ export default function AwakeningPage() {
     saveOnboardingAnswer(key, value);
 
     if (key === "ageRange") {
-      updateMinorMode(value === "16-17");
+      updateMinorMode(value === "16-17" || serverMinor);
+      setAgeError(null);
     }
   };
 
@@ -370,6 +378,27 @@ export default function AwakeningPage() {
         setNicknameError(res.errorKey === "nicknameCooldown" ? dict.profile.edit.nicknameErrors.nicknameCooldown : dict.awakening.q.nickname.errorNicknameTaken);
         setStep(1);
         setSubStep(0);
+        setIsNavigating(false);
+        return;
+      }
+    }
+
+    // Identity F1: a signed-in account's group goes to the server (set_age_group, the only way since 0026). A change of
+    // the server's group refused (24 hours) or not saved: the device keeps the server's group and the person is back at
+    // the question with the reason. A first choice not saved (connection) does not stop the onboarding: the device keeps
+    // it and ProfileAgeSync sends it later. No profile row: the app explains that elsewhere.
+    const age = answers.ageRange;
+    if (user && profile && isAgeGroup(age) && age !== profile.age_group) {
+      const res = await saveAgeGroup(age);
+      // the group the server holds now (read back after the call), else the one this page started with
+      const server = res.server ?? profile;
+      const serverAge = server.age_group;
+      if (!res.success && isAgeGroup(serverAge)) {
+        applyServerAgeGroup(serverAge, server.minor_mode);
+        setAnswers((prev) => ({ ...prev, ageRange: serverAge }));
+        setAgeError(res.errorKey === "ageGroupCooldown" ? dict.awakening.q.ageRange.errorCooldown : dict.awakening.q.ageRange.errorSave);
+        setStep(1);
+        setSubStep(Math.max(0, getQuestionsForStep(1).findIndex((q) => q.id === "ageRange")));
         setIsNavigating(false);
         return;
       }
@@ -1006,6 +1035,12 @@ export default function AwakeningPage() {
                 </div>
               )}
               {renderQuestionInput()}
+              {currentQuestion?.id === "ageRange" && ageError && (
+                <div role="alert" data-testid="age-group-error" className="mt-4 flex items-center gap-2 rounded-xl border border-short/40 bg-short/10 p-3 text-sm text-short">
+                  <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
+                  <span>{ageError}</span>
+                </div>
+              )}
             </div>
           </main>
 

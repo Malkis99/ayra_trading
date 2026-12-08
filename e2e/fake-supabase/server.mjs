@@ -25,6 +25,8 @@ export function createFakeSupabase() {
   const riskCloud=new FakeRiskCloud();
   const usersByEmail = new Map();
   const profiles = new Map();
+  // Identity F1 (0026): when each user's age group last changed through set_age_group (ms; the 24-hour rule)
+  const ageChanges = new Map();
   const pendingCodes = new Map(); // code -> { email, challenge, method }
   const lastLinkByEmail = new Map();
   const tokens = new Map(); // access/refresh token -> user id
@@ -400,6 +402,17 @@ export function createFakeSupabase() {
       return send(200, { exists: !!user, deletion: d ? { state: d.state, listed: d.listed.size, attempts: d.attempts, lastError: d.lastError } : null,
         deletedUsers: [...deletedUsers], stats: { ...deletionStats } });
     }
+    // 0026: a group set earlier (agoHours back), e.g. on another device; without group: the row as new
+    if (path === "/__test/age-group") {
+      const user = usersByEmail.get(url.searchParams.get("email"));
+      const row = user && profiles.get(user.id);
+      if (!row) return send(404, {});
+      const group = url.searchParams.get("group");
+      Object.assign(row, { age_group: group, minor_mode: group === "16-17" });
+      if (group) ageChanges.set(user.id, Date.now() - Number(url.searchParams.get("agoHours") || 0) * 3600_000);
+      else ageChanges.delete(user.id);
+      return send(200, row);
+    }
     if (path === "/__test/profile") {
       const user = usersByEmail.get(url.searchParams.get("email"));
       return send(200, user ? profiles.get(user.id) : null);
@@ -648,6 +661,8 @@ export function createFakeSupabase() {
         const wantsRows = (req.headers.prefer || "").includes("return=representation");
         if (!row) return wantsRows ? send(200, []) : send(204);
         const body = await readBody(req);
+        // 0026: no direct write of age_group (column right revoked): PostgREST refuses the whole update
+        if ("age_group" in body) return send(403, { code: "42501", message: "permission denied for table profiles" });
         if (body.nickname) {
           const lower = String(body.nickname).toLowerCase();
           const clash = [...profiles.values()].some((p) => p.id !== row.id && p.nickname && p.nickname.toLowerCase() === lower);
@@ -887,6 +902,24 @@ export function createFakeSupabase() {
       return send(400, { statusCode: "403", error: "Unauthorized", message: "new row violates row-level security policy" });
     }
 
+    // 0026 set_age_group: own row only; same value = nothing; first choice and the move into 16-17 at once; any other
+    // change 24 hours after the previous one (P0001 age_group_cooldown); minor_mode follows the group
+    if (path === "/rest/v1/rpc/set_age_group") {
+      const user = userFromAuthHeader(req);
+      if (!user) return send(401, { code: "42501", message: "permission denied for function set_age_group" });
+      const row = profiles.get(user.id);
+      const group = (await readBody(req)).new_group;
+      if (!["16-17", "18-24", "25-34", "35+"].includes(group)) return send(400, { code: "22023", message: "age_group_invalid" });
+      if (!row) return send(404, { code: "P0002", message: "age_group_profile_missing" });
+      if (row.age_group === group) return send(200, true);
+      const last = ageChanges.get(user.id);
+      if (row.age_group && group !== "16-17" && last && Date.now() - last < 24 * 3600_000) {
+        return send(400, { code: "P0001", message: "age_group_cooldown" });
+      }
+      Object.assign(row, { age_group: group, minor_mode: group === "16-17", updated_at: new Date().toISOString() });
+      ageChanges.set(user.id, Date.now());
+      return send(200, true);
+    }
     if (path === "/rest/v1/rpc/is_nickname_available") {
       const body = await readBody(req);
       const lower = String(body.nick || "").toLowerCase();

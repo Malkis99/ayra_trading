@@ -202,6 +202,8 @@ interface GameContextType {
   setAiConsent: (consent: boolean) => void;
   updateAvatarAppearance: (appearance: AvatarAppearance) => void;
   updateMinorMode: (minorMode: boolean) => void;
+  /** Identity F1: the server's age group of the signed-in account (the server wins); never for guests. */
+  applyServerAgeGroup: (ageGroup: string, minorMode: boolean) => void;
   updateTimezone: (timezone: string) => void;
   /** The journal reports the game day of its earliest live trade (null: none) once it is read (catalog 3 study choice). */
   recordJournalTrades: (firstTradeDay: string | null) => void;
@@ -669,6 +671,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         ...prev.profile,
         minorMode,
       },
+    }));
+  }, [update]);
+
+  // Identity F1: the signed-in account's group from the server; the onboarding status is left as it is
+  const applyServerAgeGroup = useCallback((ageGroup: string, minorMode: boolean) => {
+    update((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, minorMode },
+      onboarding: { ...prev.onboarding, answers: { ...prev.onboarding.answers, ageRange: ageGroup } },
     }));
   }, [update]);
 
@@ -1387,6 +1398,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         setAiConsent,
         updateAvatarAppearance,
         updateMinorMode,
+        applyServerAgeGroup,
         updateTimezone,
         recordJournalTrades: recordJournalTradesCb,
         acceptMission: acceptMissionCb,

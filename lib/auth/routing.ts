@@ -134,7 +134,9 @@ export async function resolvePostLoginRoute(options: ResolveRouteOptions): Promi
     }
   }
 
-  // Transfer allowable profile fields (locale, timezone, age_group)
+  // Transfer allowable profile fields (locale, timezone). The age group is never written here: since migration 0026 it
+  // changes only through set_age_group (lib/auth/age-group.ts, components/ProfileAgeSync.tsx), and a direct write of it
+  // would make the server refuse this whole update.
   if (updateProfile && guestState) {
     const answers = guestState.onboarding?.answers || {};
     const updates: Partial<UserProfile> = {};
@@ -145,10 +147,6 @@ export async function resolvePostLoginRoute(options: ResolveRouteOptions): Promi
     if (answers.timezone) {
       updates.timezone = answers.timezone;
     }
-    if (answers.ageRange) {
-      updates.age_group = answers.ageRange;
-    }
-
     if (Object.keys(updates).length > 0) {
       await updateProfile(updates);
     }

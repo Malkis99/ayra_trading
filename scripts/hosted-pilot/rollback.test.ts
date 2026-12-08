@@ -11,6 +11,8 @@ import { migrationFiles, parseRollbackTo, planRollback, runRollback } from "./li
 const REPO_MIGRATIONS = path.resolve(__dirname, "../../supabase/migrations");
 const FILES: string[] = migrationFiles(REPO_MIGRATIONS);
 const hasRepoDown = (f: string) => existsSync(path.join(REPO_MIGRATIONS, f));
+// what the pilot has applied: 0001…0024 (later migrations, such as 0026, exist in the repository but not there)
+const PILOT_APPLIED = FILES.filter((f) => f.slice(0, 4) <= "0024");
 const PILOT = "pilotpilotpilotpilot";
 
 /** A database that only records what it is asked: the applied list, then every statement. */
@@ -71,7 +73,7 @@ describe("parseRollbackTo — --to is required and must name a migration of this
 });
 
 describe("planRollback — the whole plan, or nothing", () => {
-  const applied = FILES; // the pilot today: 0001…0024
+  const applied = PILOT_APPLIED;
 
   it("--to 0024 rolls back 0024 only", () => {
     const p = planRollback({ to: "0024", applied, files: FILES, hasDown: hasRepoDown });
@@ -106,7 +108,7 @@ describe("planRollback — the whole plan, or nothing", () => {
 
 describe("runRollback — nothing runs when the plan is refused", () => {
   it("a refused plan: only the applied list is read; no .down file, no change to the list", async () => {
-    const db = recorder(FILES);
+    const db = recorder(PILOT_APPLIED);
     const r = await runRollback({ query: db.query, to: "0001", files: FILES, hasDown: hasRepoDown, readDown: db.readDown });
     expect(r.ok).toBe(false);
     expect(r.done).toEqual([]);
@@ -115,7 +117,7 @@ describe("runRollback — nothing runs when the plan is refused", () => {
   });
 
   it("a .down file missing in the middle: nothing runs (before: the newer ones ran, then it stopped half-way)", async () => {
-    const db = recorder(FILES);
+    const db = recorder(PILOT_APPLIED);
     const r = await runRollback({ query: db.query, to: "0022", files: FILES, hasDown: (f: string) => f !== "0023_account_deletion.down.sql", readDown: db.readDown });
     expect(r.ok).toBe(false);
     expect(db.queries.filter(isDown)).toEqual([]);
@@ -123,7 +125,7 @@ describe("runRollback — nothing runs when the plan is refused", () => {
   });
 
   it("a valid plan: each .down newest first, each unmarked after it ran", async () => {
-    const db = recorder(FILES);
+    const db = recorder(PILOT_APPLIED);
     const r = await runRollback({ query: db.query, to: "0023", files: FILES, hasDown: hasRepoDown, readDown: db.readDown });
     expect(r.ok).toBe(true);
     expect(r.done).toEqual(["0024_account_deletion_reauth.sql", "0023_account_deletion.sql"]);
@@ -136,7 +138,7 @@ describe("runRollback — nothing runs when the plan is refused", () => {
   });
 
   it("a .down file that fails: stops there, it stays marked applied, older ones do not run", async () => {
-    const db = recorder(FILES, "0023_account_deletion.down.sql");
+    const db = recorder(PILOT_APPLIED, "0023_account_deletion.down.sql");
     const r = await runRollback({ query: db.query, to: "0022", files: FILES, hasDown: hasRepoDown, readDown: db.readDown });
     expect(r.ok).toBe(false);
     expect(r.done).toEqual(["0024_account_deletion_reauth.sql"]);

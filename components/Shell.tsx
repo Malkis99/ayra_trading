@@ -17,6 +17,7 @@ import { JournalProvider } from "@/lib/journal/context";
 import { JournalTradesSync } from "@/components/JournalTradesSync";
 import { QuestReadyBar } from "@/components/QuestReadyBar";
 import { ProfileTimezoneSync } from "@/components/ProfileTimezoneSync";
+import { ProfileAgeSync } from "@/components/ProfileAgeSync";
 import { CloudDownloadNotice, GlobalInitialSyncDialog } from "@/components/journal/InitialSyncDialog";
 import { SyncConflictDialog } from "@/components/journal/SyncConflictDialog";
 import { AuthProvider, useAuth } from "@/lib/auth/auth-context";
@@ -320,6 +321,8 @@ export function Shell({
             <GlobalInitialSyncDialog />
             {/* Time zone of the account in the cloud profile (after each cloud exchange; guests never) */}
             <ProfileTimezoneSync />
+            {/* Identity F1: the age group of a signed-in account follows its server profile (guests never) */}
+            <ProfileAgeSync />
             {/* The journal's trades for the day's study mission (catalog 3); renders nothing */}
             <JournalTradesSync />
             {/* QH-6.6: an accepted quest whose record is saved is ready to verify (the bar pays nothing by itself) */}
