@@ -89,7 +89,7 @@ for k in $(seq 1 10); do echo "UPDATE public.profiles SET age_group = '35+' WHER
 q "UPDATE public.audit_log SET created_at = created_at - INTERVAL '25 hours' WHERE user_id = '$(u 1)';" >/dev/null
 q "UPDATE public.profiles SET age_group = '16-17' WHERE id = '$(u 1)';" >/dev/null
 direct=$(q "SELECT count(*) FROM public.audit_log WHERE user_id = '$(u 1)' AND meta ->> 'source' = 'direct' AND meta ->> 'new_age_group' = '16-17'")
-leave=$(q "SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$(u 1)', false); SELECT public.set_age_group('18-24');" 2>&1 | tail -1)
+leave=$(q "SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$(u 1)', false); SELECT public.set_age_group('18-24');" 2>&1)
 [ "$direct" = 1 ] && [[ "$leave" == *age_group_cooldown* ]] && [ "$(q "SELECT minor_mode FROM public.profiles WHERE id = '$(u 1)'")" = t ] \
   && ok "C5: a direct write by the owner is audited (source direct) and the 24 hours count from it" \
   || bad "C5: direct=$direct leave=$leave"
