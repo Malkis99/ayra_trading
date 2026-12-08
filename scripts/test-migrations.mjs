@@ -964,46 +964,77 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
     && guarded.includes("risk_internal.heads") && guarded.includes("risk_internal.objects") && guarded.includes("risk_internal.operations")
     ? ok(`Z: ${guarded.length} tables guarded (risk_internal included); unguarded only the procedure's own 3`)
     : fail(`Z: guarded ${guarded.length}, unguarded ${unguarded.join(", ")}`);
-  // 0027 adds exactly its three functions and the guard on the three risk_internal tables (in the chain as it stands today)
+  // 0027 adds exactly its four functions and the guard on the three risk_internal tables (in the chain as it stands today)
   const added = diff(before0027, snap);
-  const planned0027 = ["functions:public.account_deletion_coverage()", "functions:public.account_deletion_person_tables()",
-    "functions:public.account_deletion_protect_all()", "triggers:risk_internal.heads.tr_account_deletion_guard",
-    "triggers:risk_internal.objects.tr_account_deletion_guard", "triggers:risk_internal.operations.tr_account_deletion_guard",
+  const planned0027 = ["functions:public.account_deletion_coverage()", "functions:public.account_deletion_guarded(p_table oid, p_column text)",
+    "functions:public.account_deletion_person_tables()", "functions:public.account_deletion_protect_all()",
+    "triggers:risk_internal.heads.tr_account_deletion_guard_user_id", "triggers:risk_internal.objects.tr_account_deletion_guard_user_id",
+    "triggers:risk_internal.operations.tr_account_deletion_guard_user_id",
     "deletion_cover:risk_internal.heads", "deletion_cover:risk_internal.objects", "deletion_cover:risk_internal.operations"].sort();
   LATER.length > 1 || stable(added) === stable(planned0027)
-    ? ok("Z: 0027 changes exactly its 3 functions + the guard on the 3 risk_internal tables")
+    ? ok("Z: 0027 changes exactly its 4 functions + the guard on the 3 risk_internal tables")
     : fail(`Z: 0027 changed: ${added.join(", ")}`);
   const fx = (await db.query(`SELECT bool_and(NOT has_function_privilege(r, f, 'EXECUTE')) AS closed FROM unnest(ARRAY['anon','authenticated','service_role']) r,
-    unnest(ARRAY['public.account_deletion_coverage()','public.account_deletion_protect_all()','public.account_deletion_person_tables()']) f`)).rows[0];
-  fx.closed ? ok("Z: the three functions of 0027 are nobody's from the API (owner only)") : fail("Z: 0027 functions reachable from the API");
+    unnest(ARRAY['public.account_deletion_coverage()','public.account_deletion_protect_all()','public.account_deletion_person_tables()',
+      'public.account_deletion_guarded(oid,text)']) f`)).rows[0];
+  fx.closed ? ok("Z: the four functions of 0027 are nobody's from the API (owner only)") : fail("Z: 0027 functions reachable from the API");
 
   for (const t of ["account_deletion", "account_deletion_reauth", "age_group_rpc", "journal_sync_rls", "journal_attachments_rls", "notifications_rls"]) {
     try { await db.exec(read(`supabase/tests/${t}.sql`)); ok(`Z: tests/${t}.sql pass on the future Production chain`); }
     catch (e) { await db.exec("ROLLBACK").catch(() => {}); fail(`Z: ${t} on the future Production chain: ${e.message}`); }
   }
 
-  // a later table of a person's data (AYRA Core, a new schema): the control finds it; protect_all covers it; a deletion
-  // then refuses its writes. Without RLS or without the cascade it stays reported.
+  // later tables of a person's data (AYRA Core, a new schema), found by STRUCTURE, not by a column name (security review
+  // F2-A): user_id; an owner column under another name (owner_id → auth.users, author_id → profiles); two owner columns
+  // in one table (sender_id, recipient_id); a child emptied with the person but without an owner column; a table without
+  // RLS or cascade; a guard that exists but is disabled; a Storage bucket outside account_deletion_buckets(). protect_all
+  // guards every owner column; what it cannot fix stays reported; a deletion then refuses writes through any owner column.
   await db.exec("BEGIN");
   try {
     await db.exec(`CREATE SCHEMA core_test;
       CREATE TABLE core_test.notes (user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, body text);
-      ALTER TABLE core_test.notes ENABLE ROW LEVEL SECURITY;
-      CREATE TABLE core_test.loose (user_id uuid, body text);`);
+      CREATE TABLE core_test.loose (user_id uuid, body text);
+      CREATE TABLE core_test.items (id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE);
+      CREATE TABLE core_test.posts (id uuid PRIMARY KEY, author_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE);
+      CREATE TABLE core_test.messages (sender_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+        recipient_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, body text);
+      CREATE TABLE core_test.item_parts (item_id uuid NOT NULL REFERENCES core_test.items(id) ON DELETE CASCADE, body text);
+      ALTER TABLE core_test.notes ENABLE ROW LEVEL SECURITY; ALTER TABLE core_test.items ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE core_test.posts ENABLE ROW LEVEL SECURITY; ALTER TABLE core_test.messages ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE core_test.item_parts ENABLE ROW LEVEL SECURITY;
+      INSERT INTO storage.buckets (id, name) VALUES ('core-test-avatars', 'core-test-avatars');`);
     const found = (await coverage(db)).map((g) => `${g.table_name}: ${g.problem}`).sort();
     const n = (await db.query("SELECT public.account_deletion_protect_all() AS n")).rows[0].n;
     const after = (await coverage(db)).map((g) => `${g.table_name}: ${g.problem}`).sort();
-    await db.exec(`INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000f2c01', 'core@example.com');
-      SET LOCAL ROLE service_role; SELECT public.account_deletion_begin('00000000-0000-0000-0000-0000000f2c01'); RESET ROLE;`);
-    let refused = "";
-    try { await db.exec("SAVEPOINT w; INSERT INTO core_test.notes VALUES ('00000000-0000-0000-0000-0000000f2c01', 'late'); RELEASE SAVEPOINT w;"); }
-    catch (e) { refused = e.message; await db.exec("ROLLBACK TO SAVEPOINT w"); }
-    const want = ["core_test.loose: no deletion guard", "core_test.loose: no row level security",
-      "core_test.loose: not emptied with the auth user (no ON DELETE CASCADE path)", "core_test.notes: no deletion guard"];
-    stable(found) === stable(want) && n === 2 && stable(after) === stable(want.filter((w) => !w.includes("no deletion guard")))
-      && /account_deletion_in_progress/.test(refused)
-      ? ok("Z: a new schema's table is caught by the control; protect_all guards it; a deletion then refuses its writes; RLS / cascade gaps stay reported")
-      : fail(`Z: new schema: found=${JSON.stringify(found)} protected=${n} after=${JSON.stringify(after)} refused=${refused}`);
+    // a guard that is there but switched off counts as missing
+    await db.exec("ALTER TABLE core_test.notes DISABLE TRIGGER tr_account_deletion_guard_user_id");
+    const disabled = (await coverage(db)).map((g) => `${g.table_name}: ${g.problem}`);
+    await db.exec("ALTER TABLE core_test.notes ENABLE TRIGGER tr_account_deletion_guard_user_id");
+    const U = "00000000-0000-0000-0000-0000000f2c01", V = "00000000-0000-0000-0000-0000000f2c02";
+    await db.exec(`INSERT INTO auth.users (id, email) VALUES ('${U}', 'core@example.com'), ('${V}', 'core-v@example.com');
+      INSERT INTO core_test.items VALUES ('00000000-0000-0000-0000-0000000f2c11', '${V}');
+      SET LOCAL ROLE service_role; SELECT public.account_deletion_begin('${U}'); RESET ROLE;`);
+    const write = async (sql) => { try { await db.exec(`SAVEPOINT w; ${sql}; RELEASE SAVEPOINT w;`); return "ok"; }
+      catch (e) { await db.exec("ROLLBACK TO SAVEPOINT w"); return /account_deletion_in_progress/.test(e.message) ? "refused" : e.message; } };
+    const writes = [await write(`INSERT INTO core_test.notes VALUES ('${U}', 'late')`),
+      await write(`INSERT INTO core_test.items VALUES ('00000000-0000-0000-0000-0000000f2c12', '${U}')`),
+      await write(`INSERT INTO core_test.posts VALUES ('00000000-0000-0000-0000-0000000f2c13', '${U}')`),
+      await write(`INSERT INTO core_test.messages VALUES ('${V}', '${U}', 'to the one being deleted')`),
+      await write(`INSERT INTO core_test.messages VALUES ('${V}', '${V}', 'between others')`)];
+    const want = ["core_test.item_parts: deleted with a person but no owner column to guard (add user_id)",
+      "core_test.items: no deletion guard on owner_id", "core_test.loose: no deletion guard on user_id",
+      "core_test.loose: no row level security", "core_test.loose: not emptied with the auth user (no ON DELETE CASCADE path)",
+      "core_test.messages: no deletion guard on recipient_id", "core_test.messages: no deletion guard on sender_id",
+      "core_test.notes: no deletion guard on user_id", "core_test.posts: no deletion guard on author_id",
+      "storage.buckets.core-test-avatars: bucket not in account_deletion_buckets()"];
+    const stays = ["core_test.item_parts: deleted with a person but no owner column to guard (add user_id)",
+      "core_test.loose: no row level security", "core_test.loose: not emptied with the auth user (no ON DELETE CASCADE path)",
+      "storage.buckets.core-test-avatars: bucket not in account_deletion_buckets()"];
+    stable(found) === stable(want) && n === 6 && stable(after) === stable(stays)
+      && disabled.includes("core_test.notes: no deletion guard on user_id")
+      && stable(writes) === stable(["refused", "refused", "refused", "refused", "ok"])
+      ? ok("Z: new tables are found by structure (user_id; owner_id/author_id under any name; two owner columns; a child; a disabled guard; a bucket); protect_all guards 6 owner columns; a deletion refuses writes through each; the rest stays reported")
+      : fail(`Z: new schema: found=${JSON.stringify(found)} protected=${n} after=${JSON.stringify(after)} disabled=${JSON.stringify(disabled)} writes=${JSON.stringify(writes)}`);
   } finally { await db.exec("ROLLBACK"); }
 
   // rollback of 0027: only its own triggers and functions go; then it applies again

@@ -16,10 +16,13 @@
    таблице «Журнал применений» ниже.
 5. Запрещено: `supabase db push` / `db reset` против Production, `supabase migration repair`, ручные `INSERT` в
    `supabase_migrations.schema_migrations`, массовое применение 0014–0024. Записи истории задним числом не создаются.
-6. **Таблицы с данными человека** (столбец `user_id` или `profiles.id`) в любой прикладной схеме: каждая миграция,
-   создающая такую таблицу, заканчивается `SELECT public.account_deletion_protect_all();` (0027), у таблицы включён RLS и
-   есть путь `ON DELETE CASCADE` от `auth.users`. CI (`scripts/test-migrations.mjs`, раздел Z) проверяет это на цепочке,
-   которая будет в Production, и падает на любой незащищённой таблице.
+6. **Таблицы с данными человека** в любой прикладной схеме определяются по структуре: колонка `user_id`, внешний ключ на
+   `auth.users` или `profiles` под любым именем (`owner_id`, `author_id`, `sender_id`…), или таблица удаляется каскадом вместе
+   с человеком (дочерняя). Каждая миграция, создающая такую таблицу, заканчивается `SELECT public.account_deletion_protect_all();`
+   (0027); у таблицы включён RLS, есть путь `ON DELETE CASCADE` от `auth.users`, а у дочерней таблицы есть колонка владельца
+   (`user_id`). Каждый bucket Storage входит в `account_deletion_buckets()`. Данные человека **без связи** с `auth.users`
+   (например, по e-mail) запрещены — их не найдёт никакая проверка. CI (`scripts/test-migrations.mjs`, раздел Z) проверяет
+   это на цепочке, которая будет в Production, и падает на любом нарушении.
 
 ## Production Baseline 2026-12-07
 
@@ -81,6 +84,6 @@
 |---|---|---|---|
 | `migrations/0023_account_deletion.sql` | 0001–0005 | процедура удаления аккаунта вместе с файлами Storage; защита от записи на таблицах `public` и `storage.objects` (Q4.7-Б1, пилот P6/P9 PASS). Без экономики 0014–0022 работает (проверено на цепочке Production) | `0023_account_deletion.down.sql` |
 | `migrations/0024_account_deletion_reauth.sql` | 0023 | подтверждение «сейчас» перед удалением: пароль или одноразовый код (challenge) | `0024_account_deletion_reauth.down.sql` |
-| `migrations/0027_account_deletion_coverage.sql` | 0023, 0024 | защита удаления на **всех** таблицах людей во всех прикладных схемах (сейчас добавляет `risk_internal.heads/objects/operations`); `account_deletion_protect_all()` для будущих таблиц; `account_deletion_coverage()` — список незащищённых (пустой = порядок). Данных не меняет. Постусловие откатывает всё, если что-то не покрыто | `0027_account_deletion_coverage.down.sql` — снимает только свои триггеры и функции |
+| `migrations/0027_account_deletion_coverage.sql` | 0023, 0024 | защита удаления на **всех** таблицах людей во всех прикладных схемах, найденных по структуре (сейчас добавляет `risk_internal.heads/objects/operations`); `account_deletion_protect_all()` для будущих таблиц; `account_deletion_coverage()` — список нарушений: колонка владельца без защиты (или с выключенной), таблица без колонки владельца, без RLS, без каскада, bucket вне списка удаления (пустой = порядок). Данных не меняет. Постусловие откатывает всё, если что-то не покрыто | `0027_account_deletion_coverage.down.sql` — снимает только свои триггеры и функции |
 
-Порядок применения: `0023` → проверка → `0024` → проверка → `0027` → проверка (`SELECT * FROM public.account_deletion_coverage()` пусто). Флаг `NEXT_PUBLIC_AYRA_ACCOUNT_DELETION` включается только после этого и после интерфейса F2-B — отдельным решением владельца.
+Перед `0023` (в ней и в `0024` нет `lock_timeout`): применять в тихое время; только чтение — `SELECT pid, state, xact_start FROM pg_stat_activity WHERE xact_start < now() - interval '1 minute'` должно вернуть пусто. Порядок применения: `0023` → проверка → `0024` → проверка → `0027` → проверка (`SELECT * FROM public.account_deletion_coverage()` пусто). Флаг `NEXT_PUBLIC_AYRA_ACCOUNT_DELETION` включается только после этого и после интерфейса F2-B — отдельным решением владельца.
