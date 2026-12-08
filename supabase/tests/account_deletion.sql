@@ -1,4 +1,6 @@
 -- AYRA Trading — tests for 0023 (Q4.7-Б1: deleting one's own account, files included) on top of 0001–0005 and 0014–0022.
+-- F2-A: also on the Production chain (no economy 0014–0022; review/0025 risk_internal; 0026; 0024; 0027): the economy's
+-- setup and write paths run only where the economy exists; the risk records (journal_risk_cas) only where 0025 exists.
 -- Run on a TEST database with the storage stand-in (supabase/tests/stub/storage_stub.sql); everything is rolled back.
 -- Synthetic users and files only. «The Storage API removes a file» is simulated by deleting its storage.objects row (what
 -- the Storage server does after removing the file itself).
@@ -52,18 +54,19 @@ BEGIN
   END LOOP;
   RETURN n;
 END $$ LANGUAGE plpgsql;
--- every row of an account left anywhere in public (any table with a user_id column, or profiles.id)
+-- every row of an account left in any application schema (any table with a user_id column, or profiles.id)
 CREATE OR REPLACE FUNCTION pg_temp.rows_left(p_user UUID) RETURNS JSONB AS $$
 DECLARE
   t RECORD;
   n BIGINT;
   out JSONB := '{}';
 BEGIN
-  FOR t IN SELECT c.table_name, c.column_name FROM information_schema.columns c JOIN information_schema.tables tb
+  FOR t IN SELECT c.table_schema, c.table_name, c.column_name FROM information_schema.columns c JOIN information_schema.tables tb
              ON tb.table_schema = c.table_schema AND tb.table_name = c.table_name AND tb.table_type = 'BASE TABLE'
-           WHERE c.table_schema = 'public' AND (c.column_name = 'user_id' OR (c.table_name = 'profiles' AND c.column_name = 'id')) LOOP
-    EXECUTE format('SELECT count(*) FROM public.%I WHERE %I::text = $1', t.table_name, t.column_name) INTO n USING p_user::text;
-    IF n > 0 THEN out := out || jsonb_build_object(t.table_name, n); END IF;
+           WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema', 'auth', 'storage')
+             AND (c.column_name = 'user_id' OR (c.table_schema = 'public' AND c.table_name = 'profiles' AND c.column_name = 'id')) LOOP
+    EXECUTE format('SELECT count(*) FROM %I.%I WHERE %I::text = $1', t.table_schema, t.table_name, t.column_name) INTO n USING p_user::text;
+    IF n > 0 THEN out := out || jsonb_build_object(CASE WHEN t.table_schema = 'public' THEN t.table_name ELSE t.table_schema || '.' || t.table_name END, n); END IF;
   END LOOP;
   RETURN out;
 END $$ LANGUAGE plpgsql;
@@ -95,6 +98,19 @@ BEGIN
   INSERT INTO public.journal_notes (user_id, id, data, client_updated_at) VALUES
     (c_a, 'n1', '{"id":"n1","body":"a private note","createdAt":"2026-11-01T08:00:00Z"}', now()),
     (c_c, 'n1', '{"id":"n1","body":"C keeps this","createdAt":"2026-11-01T08:00:00Z"}', now());
+  -- personal risk records (review/0025, Production): A and C each have a head and an operation
+  IF to_regprocedure('public.journal_risk_cas(bigint,uuid,jsonb)') IS NOT NULL THEN
+    PERFORM set_config('request.jwt.claim.sub', c_a::text, true);
+    SET LOCAL ROLE authenticated;
+    PERFORM public.journal_risk_cas(0, '00000000-0000-0000-0000-0000000f2a01', '[]'::jsonb);
+    RESET ROLE;
+    PERFORM set_config('request.jwt.claim.sub', c_c::text, true);
+    SET LOCAL ROLE authenticated;
+    PERFORM public.journal_risk_cas(0, '00000000-0000-0000-0000-0000000f2a02', '[]'::jsonb);
+    RESET ROLE;
+    IF (SELECT count(*) FROM risk_internal.heads WHERE user_id IN (c_a, c_c)) <> 2 THEN RAISE EXCEPTION 'S0r: setup — risk heads of A and C'; END IF;
+  END IF;
+  IF to_regproc('public.game_economy_transition') IS NOT NULL THEN
   -- A in the transfer window with a snapshot whose remainder waits for a person
   PERFORM public.game_economy_transition(c_a, 'local', 'migration_pending');
   PERFORM public.game_import_snapshot(c_a, '00000000-0000-0000-0000-0000000005e5', floor(extract(epoch FROM now()))::bigint, 'migration_pending',
@@ -124,6 +140,7 @@ BEGIN
   RESET ROLE;
   IF (SELECT state FROM public.game_accounts WHERE user_id = c_b) <> 'cloud_active' OR NOT EXISTS (SELECT 1 FROM public.game_achievements WHERE user_id = c_b) THEN
     RAISE EXCEPTION 'S0b: setup — B activated with achievements';
+  END IF;
   END IF;
 END $$;
 
@@ -197,7 +214,7 @@ DECLARE
   w TEXT;
   e TEXT;
   -- resource → its write path (as the person under RLS, a SECURITY DEFINER function, the economy's / owner's functions)
-  c_paths CONSTANT TEXT[] := ARRAY[
+  c_paths TEXT[] := ARRAY[
     'profile (RLS update)|UPDATE public.profiles SET timezone = ''Europe/Berlin'' WHERE id = ''%s''',
     'age group (SECURITY DEFINER)|SELECT public.set_age_group(''18-24'')',
     'market data (RLS insert)|INSERT INTO public.market_user_data (user_id, id, data) VALUES (''%s'', ''watchlist'', ''{"id":"watchlist","updatedAt":"2026-11-02T08:00:00Z"}'')',
@@ -206,11 +223,15 @@ DECLARE
     'journal (RLS insert)|INSERT INTO public.journal_notes (user_id, id, data) VALUES (''%s'', ''n9'', ''{"id":"n9","body":"x","createdAt":"2026-11-02T08:00:00Z"}'')',
     'journal (RLS update)|UPDATE public.journal_notes SET data = data || ''{"updatedAt":"2026-11-03T08:00:00Z"}'' WHERE user_id = ''%s''',
     'screenshot row (RLS)|INSERT INTO public.journal_attachments (user_id, id, data) VALUES (''%s'', ''s9'', ''{"id":"s9"}'')'];
-  c_owner CONSTANT TEXT[] := ARRAY[
+  c_economy CONSTANT TEXT[] := ARRAY[
     'economy state (the economy''s function)|SELECT public.game_economy_transition(''%s'', ''migration_pending'', ''cloud_active'')',
-    'economy snapshot (the route''s function)|SELECT public.game_import_snapshot(''%s'', ''00000000-0000-0000-0000-0000000005e5'', floor(extract(epoch FROM now()))::bigint, ''migration_pending'', ''10000000-0000-0000-0000-00000023d0a9'', ''20000000-0000-0000-0000-00000023d0a9'', 1, ''{"level":1}'')',
-    'feature flag (the owner)|UPDATE public.user_features SET cloud_sync = FALSE WHERE user_id = ''%s'''];
+    'economy snapshot (the route''s function)|SELECT public.game_import_snapshot(''%s'', ''00000000-0000-0000-0000-0000000005e5'', floor(extract(epoch FROM now()))::bigint, ''migration_pending'', ''10000000-0000-0000-0000-00000023d0a9'', ''20000000-0000-0000-0000-00000023d0a9'', 1, ''{"level":1}'')'];
+  c_owner TEXT[] := ARRAY['feature flag (the owner)|UPDATE public.user_features SET cloud_sync = FALSE WHERE user_id = ''%s'''];
+  -- the personal risk records (review/0025) through their SECURITY DEFINER function, as the person
+  c_risk CONSTANT TEXT := 'risk records (SECURITY DEFINER, risk_internal)|SELECT public.journal_risk_cas(1, ''00000000-0000-0000-0000-0000000f2a03'', ''[]''::jsonb) /* %s */';
 BEGIN
+  IF to_regproc('public.game_economy_transition') IS NOT NULL THEN c_owner := c_economy || c_owner; END IF;
+  IF to_regprocedure('public.journal_risk_cas(bigint,uuid,jsonb)') IS NOT NULL THEN c_paths := c_paths || c_risk; END IF;
   -- as the person (A's own session token), through the API's rules
   PERFORM set_config('request.jwt.claim.sub', c_a::text, true);
   FOREACH w IN ARRAY c_paths LOOP
@@ -231,6 +252,12 @@ BEGIN
   SET LOCAL ROLE authenticated;
   UPDATE public.profiles SET timezone = 'Europe/Berlin' WHERE id = c_c;
   INSERT INTO public.market_user_data (user_id, id, data) VALUES (c_c, 'watchlist', '{"id":"watchlist","updatedAt":"2026-11-02T08:00:00Z"}');
+  -- (nested: the call is planned only where 0025 exists)
+  IF to_regprocedure('public.journal_risk_cas(bigint,uuid,jsonb)') IS NOT NULL THEN
+    IF public.journal_risk_cas(1, '00000000-0000-0000-0000-0000000f2a04', '[]'::jsonb) ->> 'status' IS NULL THEN
+      RAISE EXCEPTION 'D7c: C (not being deleted) still writes its risk records';
+    END IF;
+  END IF;
   RESET ROLE;
 END $$;
 

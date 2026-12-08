@@ -79,6 +79,8 @@ jobs:
       - run: bash scripts/test-concurrency.sh
       # Identity F1 (0026): set_age_group under real concurrency, on the actual Production chain
       - run: bash scripts/test-age-group-concurrency.sh
+      # Foundation F2-A: the account deletion on the chain Production will have (0023 → 0024 → 0027 and later)
+      - run: bash scripts/test-deletion-production-chain.sh
       # Q4.5-4: the owner's transfer tool end to end (Node 24 runs its TypeScript import directly)
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
