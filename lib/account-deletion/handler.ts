@@ -44,9 +44,9 @@ export interface DeletionDeps {
   enabled: boolean;
   getUser(): Promise<DeletionUser | null>;
   /** the auth server checks the password (no session is kept from it) */
-  verifyPassword(email: string, password: string): Promise<boolean>;
+  verifyPassword(email: string, password: string, captchaToken?: string | null): Promise<boolean>;
   /** the auth server sends a one-time code to this e-mail (never creates an account) */
-  sendCode(email: string): Promise<{ error: null | "rate_limited" | "failed" }>;
+  sendCode(email: string, captchaToken?: string | null): Promise<{ error: null | "rate_limited" | "failed" }>;
   /** the auth server checks the code for this e-mail: the account it belongs to (no session is kept), or null */
   verifyCode(email: string, code: string): Promise<{ userId: string } | null>;
   rpc(fn: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
@@ -66,6 +66,12 @@ export interface DeletionResult {
 
 export { accountDeletionEnabled } from "./flag";
 
+/**
+ * AUTH-PR1: the Auth server's bot check (Turnstile), when it is on, also guards the password check and the code letter
+ * this route asks for; the browser's one-time token is passed along as is (checked by the Auth server, never here).
+ */
+const captchaOf = (body: { captchaToken?: unknown }): string | null =>
+  typeof body.captchaToken === "string" && body.captchaToken.length > 0 && body.captchaToken.length <= 4096 ? body.captchaToken : null;
 const errorCode = (message: string | undefined) => (message?.match(/account_deletion_[a-z_]+/)?.[0] ?? null);
 
 async function status(deps: DeletionDeps, userId: string): Promise<DeletionStatus | null> {
@@ -81,9 +87,9 @@ const CHALLENGE_REFUSAL: Record<string, string> = { none: "code_required", expir
  * A proof made now that it is the person, or the refusal. Fails closed: anything unexpected (a database or auth server
  * error, an answer of another shape, another account) is a refusal, never a pass.
  */
-async function proveItIsThem(deps: DeletionDeps, user: DeletionUser, body: { password?: unknown; code?: unknown }): Promise<DeletionResult | null> {
+async function proveItIsThem(deps: DeletionDeps, user: DeletionUser, body: { password?: unknown; code?: unknown; captchaToken?: unknown }): Promise<DeletionResult | null> {
   if (typeof body.password === "string" && body.password.length > 0) {
-    if (!user.email || !(await deps.verifyPassword(user.email, body.password))) return refuse("wrong_password");
+    if (!user.email || !(await deps.verifyPassword(user.email, body.password, captchaOf(body)))) return refuse("wrong_password");
     return null;
   }
   if (typeof body.code === "string" && body.code.trim().length > 0) {
@@ -121,7 +127,7 @@ export async function handleAccountDeletion(req: Request, deps: DeletionDeps): P
   }
   if (req.method !== "POST") return { status: 405, body: { error: "method_not_allowed" } };
 
-  let body: { confirm?: unknown; password?: unknown; code?: unknown; action?: unknown };
+  let body: { confirm?: unknown; password?: unknown; code?: unknown; action?: unknown; captchaToken?: unknown };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -139,7 +145,7 @@ export async function handleAccountDeletion(req: Request, deps: DeletionDeps): P
       const code = errorCode(issued.error.message);
       return code === "account_deletion_challenge_too_soon" ? { status: 429, body: { error: "code_too_soon" } } : { status: 503, body: { error: "unavailable" } };
     }
-    const sent = await deps.sendCode(user.email);
+    const sent = await deps.sendCode(user.email, captchaOf(body));
     if (sent.error === "rate_limited") return { status: 429, body: { error: "code_too_soon" } };
     if (sent.error) return { status: 503, body: { error: "code_not_sent" } };
     const info = (issued.data && typeof issued.data === "object" ? issued.data : {}) as { expiresInSec?: number; maxTries?: number };

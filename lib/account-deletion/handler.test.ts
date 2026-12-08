@@ -330,6 +330,22 @@ describe("Q4.7-Б1 account deletion route", () => {
     expect(w.calls).not.toContain("account_deletion_begin");
   });
 
+  it("AUTH-PR1: the browser's bot-check token reaches the auth server's checks as is; none, empty or oversized → none", async () => {
+    const w = world([]);
+    const seen: Array<[string, string | null | undefined]> = [];
+    const deps = w.deps({
+      verifyPassword: async (_e, p, t) => { seen.push(["password", t]); return p === "right-password"; },
+      sendCode: async (_e, t) => { seen.push(["code", t]); return { error: null }; },
+    });
+    await handleAccountDeletion(post({ ...word, action: "send_code", captchaToken: "tok-1" }), deps);
+    await handleAccountDeletion(post({ ...word, password: "wrong", captchaToken: "tok-2" }), deps);
+    await handleAccountDeletion(post({ ...word, password: "wrong" }), deps);
+    await handleAccountDeletion(post({ ...word, password: "wrong", captchaToken: "" }), deps);
+    await handleAccountDeletion(post({ ...word, password: "wrong", captchaToken: "x".repeat(5000) }), deps);
+    await handleAccountDeletion(post({ ...word, password: "wrong", captchaToken: 42 }), deps);
+    expect(seen).toEqual([["code", "tok-1"], ["password", "tok-2"], ["password", null], ["password", null], ["password", null], ["password", null]]);
+  });
+
   it("sending a code: at most once a minute (the database), the auth server's limit too; no e-mail, no code", async () => {
     const w = world([]);
     expect((await handleAccountDeletion(post({ ...word, action: "send_code" }), w.deps())).status).toBe(200);

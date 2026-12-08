@@ -97,7 +97,7 @@
 **Сейчас (без SMTP):**
 - регистрация и «Забыли пароль» **закрыты**: на вкладке «Регистрация» написано «Регистрация скоро откроется», ссылки «Забыли пароль» нет;
 - вход по паролю работает: он писем не тратит;
-- переключатель — одна строка `EMAIL_SENDING_READY = false` в `lib/auth/email-sending.ts`.
+- переключатель — **серверная** переменная `AYRA_AUTH_EMAIL` в Vercel (AUTH-PR1, `lib/auth/capabilities.ts`, ответ `/api/auth/capabilities`). Пока она не равна `on`, регистрация и «Забыли пароль» закрыты. Правка кода не нужна, но новое значение действует только после **Redeploy** (Vercel передаёт переменные в новый деплой).
 
 **Что нужно от тебя:**
 1. Свой домен с доступом к его DNS у регистратора.
@@ -121,11 +121,29 @@
 7. Supabase → Authentication → **Rate Limits** → «Rate limit for sending emails»: подними под лимит своего тарифа.
 8. **Шаблоны** — выше в этом разделе (Confirm signup и Reset Password, файлы в `supabase/email-templates/`).
 9. **Проверка до открытия:** Authentication → Users → Add user → Send invitation на свою вторую почту → письмо пришло от `AYRA Trading <no-reply@…>` и не в «Спам».
-10. **Открыть регистрацию и «Забыли пароль»:** напиши мне — одна правка `EMAIL_SENDING_READY = true`, отдельный PR. После слияния:
+10. **Открыть регистрацию и «Забыли пароль»:** Vercel → Settings → Environment Variables → `AYRA_AUTH_EMAIL` = `on` (Production) → **Redeploy**. После этого:
     - зарегистрируй тестовую почту — пришло письмо с кодом;
     - проверь «Забыли пароль» — пришёл код.
 
-**Откат:** выключи **Enable Custom SMTP** в Supabase. Если регистрация уже открыта — верни `false` (одна правка). Данные не меняются.
+**Откат:** удали `AYRA_AUTH_EMAIL` в Vercel и сделай **Redeploy** (регистрация и «Забыли пароль» закрываются), затем при необходимости выключи **Enable Custom SMTP** в Supabase. Данные не меняются.
+
+**Шаблон «Confirm signup» (AUTH 2.0):** только код `{{ .Token }}`, **без ссылки** `{{ .ConfirmationURL }}` — подтверждение идёт на том же устройстве.
+
+### Защита от ботов (Cloudflare Turnstile, AUTH-PR1)
+
+Проверку токена выполняет **Supabase Auth** (секрет хранится только там); приложение только показывает виджет и передаёт одноразовый токен. Когда защита включена в Supabase, токен нужен **всем** этим вызовам: вход паролем, регистрация, повторная отправка кода, «Забыли пароль», проверка текущего пароля при смене, подтверждение удаления аккаунта. Приложение (AUTH-PR1) уже передаёт его везде.
+
+**Порядок — строго такой, иначе вход перестанет работать у всех:**
+1. Cloudflare → Turnstile → Add widget: домены сайта (и Preview, если нужен), режим **Managed**. Получишь **Site key** (публичный) и **Secret key** (секрет).
+2. Vercel → `AYRA_TURNSTILE_SITE_KEY` = Site key (Production) → **Redeploy**. Проверь: на /login появился виджет, вход работает.
+3. Только после шага 2: Supabase → Authentication → Bot and Abuse Protection → **Enable Captcha protection** → Cloudflare Turnstile → Secret key → Save.
+4. Проверка: вход паролем, «Забыли пароль», смена пароля — работают; без прохождения виджета кнопки неактивны.
+
+**Никогда** не клади Secret key в Vercel, репозиторий или переписку. `AYRA_TURNSTILE_SITE_KEY` — только публичный ключ.
+
+**Откат:** сначала выключи Captcha protection в Supabase, потом удали `AYRA_TURNSTILE_SITE_KEY` в Vercel и сделай **Redeploy** (обратный порядок тоже ломает вход).
+
+**Лимиты (Authentication → Rate Limits):** письма — под тариф почтового сервиса; Token verifications, Sign-ups and sign-ins — по умолчанию (не повышать).
 
 
 ## Настройка шаблона писем (Email OTP Template Setup) — старый, для входа по коду

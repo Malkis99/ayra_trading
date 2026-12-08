@@ -12,7 +12,7 @@ const env = {
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "fake-anon-key",
   NEXT_PUBLIC_SITE_URL: `http://localhost:${APP_PORT}`,
   AYRA_NEXT_DIST_DIR: ".next-e2e-supabase",
-  // registration and «Forgot password» are tested here even while production waits for SMTP (lib/auth/email-sending.ts)
+  // registration and «Forgot password» are tested here even while production waits for SMTP (lib/auth/capabilities.ts)
   NEXT_PUBLIC_AYRA_E2E_EMAIL_OPEN: "1",
   NEXT_PUBLIC_MARKET_RELEASE_CHECKS: "1",
   // Q4.2: the shadow mission check is tested here (production keeps it off until the owner turns it on)

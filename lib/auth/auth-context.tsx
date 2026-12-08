@@ -87,6 +87,9 @@ function toAuthUser(u: {
 /** set_age_group's answer and the profile read back after it (null: not read; the server's group wins). */
 export type AgeGroupSaveResult = { success: boolean; errorKey?: string; server?: Pick<UserProfile, "age_group" | "minor_mode"> | null };
 
+/** AUTH-PR1: a Turnstile token for the Auth server's bot check, only when there is one (no token: the request as before). */
+export const captchaOption = (token?: string | null): { captchaToken?: string } => (token ? { captchaToken: token } : {});
+
 export type SetPasswordResult = { success: boolean; errorKey?: string; errorDetails?: SanitizedErrorInfo };
 export type AuthResult = SetPasswordResult;
 
@@ -127,11 +130,12 @@ interface AuthContextType {
   lastRouteReason: string | null;
   reportRouteReason: (reason: string) => void;
   /** E-mail + password; no e-mail is sent. */
-  signInWithPassword: (email: string, password: string) => Promise<AuthResult>;
+  /** AUTH-PR1: `captchaToken` — a one-time Turnstile token, checked by the Auth server when its bot check is on. */
+  signInWithPassword: (email: string, password: string, captchaToken?: string | null) => Promise<AuthResult>;
   /** E-mail + password + consent; the e-mail is then confirmed with the code (verifyOtp). */
-  signUpWithPassword: (email: string, password: string, consentAccepted: boolean) => Promise<AuthResult & { signedIn?: boolean }>;
-  resendSignupCode: (email: string) => Promise<AuthResult>;
-  requestPasswordReset: (email: string) => Promise<AuthResult>;
+  signUpWithPassword: (email: string, password: string, consentAccepted: boolean, captchaToken?: string | null) => Promise<AuthResult & { signedIn?: boolean }>;
+  resendSignupCode: (email: string, captchaToken?: string | null) => Promise<AuthResult>;
+  requestPasswordReset: (email: string, captchaToken?: string | null) => Promise<AuthResult>;
   completePasswordReset: (email: string, code: string, newPassword: string) => Promise<AuthResult>;
   verifyOtp: (
     email: string,
@@ -140,7 +144,7 @@ interface AuthContextType {
   ) => Promise<{ success: boolean; errorKey?: string; errorDetails?: SanitizedErrorInfo }>;
   signOut: () => Promise<void>;
   /** Creates (no currentPassword) or changes the password of the signed-in account. Sends no e-mail. */
-  setPassword: (newPassword: string, currentPassword?: string) => Promise<SetPasswordResult>;
+  setPassword: (newPassword: string, currentPassword?: string, captchaToken?: string | null) => Promise<SetPasswordResult>;
   checkNicknameAvailable: (nickname: string) => Promise<boolean>;
   saveNickname: (nickname: string) => Promise<{ success: boolean; errorKey?: string }>;
   /** The account's age group through set_age_group (0026: the only way; 24 hours between changes, into 16–17 at once). */
@@ -524,7 +528,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   /** Sign in with e-mail and password. Sends no e-mail. */
-  const signInWithPassword = async (email: string, password: string): Promise<AuthResult> => {
+  const signInWithPassword = async (email: string, password: string, captchaToken?: string | null): Promise<AuthResult> => {
     const bad = invalidEmail(email);
     if (bad) return bad;
     if (!password) return { success: false, errorKey: "passwordBlank" };
@@ -550,7 +554,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return notConfigured();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabase.auth.signInWithPassword({ email, password, options: captchaOption(captchaToken) });
     if (error) {
       return { success: false, errorKey: signInErrorKey(error), errorDetails: mapSupabaseError(error, envInfo.truncatedReason) };
     }
@@ -561,7 +565,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * Sign up with e-mail and password; the e-mail is confirmed by the code from the letter (verifyOtp).
    * An e-mail that already has an account gets the same answer (the code screen), so registration never reveals it.
    */
-  const signUpWithPassword = async (email: string, password: string, consentAccepted: boolean): Promise<AuthResult & { signedIn?: boolean }> => {
+  const signUpWithPassword = async (email: string, password: string, consentAccepted: boolean, captchaToken?: string | null): Promise<AuthResult & { signedIn?: boolean }> => {
     const bad = invalidEmail(email);
     if (bad) return bad;
     const rule = passwordRuleError(password);
@@ -582,7 +586,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: authRedirectUrl(), data: { has_password: true } },
+      options: { emailRedirectTo: authRedirectUrl(), data: { has_password: true }, ...captchaOption(captchaToken) },
     });
     if (error && !isAlreadyRegistered(error)) {
       const details = mapSupabaseError(error, envInfo.truncatedReason);
@@ -598,13 +602,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   /** Sends the sign-up confirmation code again (also for «Email not confirmed» on sign-in). */
-  const resendSignupCode = async (email: string): Promise<AuthResult> => {
+  const resendSignupCode = async (email: string, captchaToken?: string | null): Promise<AuthResult> => {
     const bad = invalidEmail(email);
     if (bad) return bad;
     if (mockMode) return { success: true };
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return notConfigured();
-    const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: authRedirectUrl() } });
+    const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: authRedirectUrl(), ...captchaOption(captchaToken) } });
     if (error) {
       const details = mapSupabaseError(error, envInfo.truncatedReason);
       return { success: false, errorKey: details.errorKey, errorDetails: details };
@@ -616,13 +620,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * «Forgot password»: sends a code when the e-mail has an account. The answer is the same either way;
    * only a sending limit or no network is shown (they say nothing about the e-mail).
    */
-  const requestPasswordReset = async (email: string): Promise<AuthResult> => {
+  const requestPasswordReset = async (email: string, captchaToken?: string | null): Promise<AuthResult> => {
     const bad = invalidEmail(email);
     if (bad) return bad;
     if (mockMode) return { success: true };
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return notConfigured();
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl() });
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl(), ...captchaOption(captchaToken) });
     if (error) {
       const details = mapSupabaseError(error, envInfo.truncatedReason);
       if (["rateLimitExceeded", "resendTooSoon", "tooManyAttempts", "networkError"].includes(details.errorKey)) {
@@ -802,7 +806,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     spaceTabChannel.broadcastSpaceChange(oldSpaceId, GUEST_SPACE_ID);
   };
 
-  const setPassword = async (newPassword: string, currentPassword?: string): Promise<SetPasswordResult> => {
+  const setPassword = async (newPassword: string, currentPassword?: string, captchaToken?: string | null): Promise<SetPasswordResult> => {
     const problem = passwordProblem(newPassword);
     if (problem) {
       return { success: false, errorKey: problem, errorDetails: mapSupabaseError({ status: 400, message: `Password rule: ${problem}` }) };
@@ -836,10 +840,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (changing) {
       const check = createSupabaseCheckClient();
       if (!check) return { success: false, errorKey: "generic" };
-      const { error } = await check.auth.signInWithPassword({ email: user.email, password: currentPassword });
+      const { error } = await check.auth.signInWithPassword({ email: user.email, password: currentPassword, options: captchaOption(captchaToken) });
       if (error) {
         const details = mapSupabaseError(error, envInfo.truncatedReason);
-        const key = details.errorKey === "rateLimitExceeded" ? "tooManyAttempts" : details.errorKey === "networkError" ? "network" : "wrongCurrent";
+        const key = details.errorKey === "rateLimitExceeded" ? "tooManyAttempts" : details.errorKey === "networkError" ? "network"
+          : details.errorKey === "captchaFailed" ? "captchaFailed" : "wrongCurrent";
         return { success: false, errorKey: key, errorDetails: details };
       }
       await check.auth.signOut({ scope: "local" }).catch(() => {});
