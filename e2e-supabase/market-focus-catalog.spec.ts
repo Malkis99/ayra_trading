@@ -72,6 +72,9 @@ test("custom overnight session stays local with reminders disabled; standard Lon
 });
 
 test("account library and V3 export stay isolated through A → B → Guest → A",async({browser,request})=>{
+  // three sign-ins (two of them new accounts with the full onboarding, AUTH-PR2) in one test: measured 27.8–28.0 s in CI
+  // on main 033f232 against the 30 s default — a time budget for the steps, not a behaviour under test
+  test.setTimeout(90_000);
   const ctx=await browser.newContext({viewport:{width:390,height:1000}});await stubTradingView(ctx,"ok");const page=await ctx.newPage(),stamp=Date.now();try{
     const account=async(email:string,first:boolean)=>{await signIn(page,email);if(first)await completeOnboarding(page,`Catalog${Date.now()%10000000}`);const profile=await(await request.get(`http://127.0.0.1:54329/__test/profile?email=${encodeURIComponent(email)}`)).json();await page.evaluate(id=>localStorage.setItem(`ayra:${id}:ayra_market_watchlist`,JSON.stringify({version:1,ids:["eurusd","gold"]})),profile.id);await page.goto("/market?tab=watchlist");await expect(page.getByTestId("focus-manage-poi")).toBeEnabled();return profile.id as string;};
     const out=async()=>{/* SETTINGS 2.0: on a phone «Sign out» ends the settings list */await page.goto("/settings");await page.getByRole("button",{name:"Выйти",exact:true}).click();await expect(page).toHaveURL(/\/login/);};
