@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { completeOnboarding } from "./helpers/onboarding";
-import { submitRegistration } from "./helpers/auth";
+import { confirmRegistration, submitRegistration } from "./helpers/auth";
 
 const GUEST_STATE = {
   name: "GuestZed",
@@ -22,8 +22,7 @@ async function seedGuest(page: Page, state: object | null) {
 async function signIn(page: Page, email: string) {
   await page.goto("/login");
   await submitRegistration(page, email);
-  await page.fill("#otp-input", "123456");
-  await page.click("button[type='submit']");
+  await confirmRegistration(page);
 }
 
 async function accountGameState(page: Page) {

@@ -44,6 +44,8 @@ import { AwakeningStage } from "@/components/awakening/AwakeningStage";
 import { AwakeningFinale } from "@/components/awakening/AwakeningFinale";
 import { AnswerCard, optionIcon } from "@/components/awakening/AnswerCard";
 import { TimezoneSelect } from "@/components/TimezoneSelect";
+import { useRegistrationOnboarding } from "@/lib/auth/use-registration-draft";
+import { readDraft } from "@/lib/auth/registration-draft";
 
 /** Set once the finale animation has played (per storage space), so a reload shows the final frame at once. */
 const FINALE_PLAYED_KEY = "ayra_awakening_finale_played";
@@ -55,17 +57,18 @@ export default function AwakeningPage() {
   const isEditMode = searchParams.get("mode") === "edit";
 
   const { dict, lang, setLanguage } = useApp();
-  const {
-    gameState,
-    saveOnboardingAnswer,
-    setOnboardingStep,
-    completeOnboarding,
-    updateAvatarAppearance,
-    updateMinorMode,
-    applyServerAgeGroup,
-  } = useGame();
+  const game = useGame();
+  const { applyServerAgeGroup } = game;
 
   const { user, profile, checkNicknameAvailable, saveNickname, saveAgeGroup, signOut } = useAuth();
+
+  // AUTH-PR2: registered, no session yet (the e-mail is confirmed after the onboarding): everything goes into the
+  // registration draft, never into the guest's game on this device (lib/auth/use-registration-draft.ts)
+  const [draftAtStart] = useState(() => !isEditMode && readDraft() !== null);
+  const reg = useRegistrationOnboarding(draftAtStart);
+  const registering = draftAtStart && !user && reg.gameState !== null;
+  const { gameState, saveOnboardingAnswer, setOnboardingStep, completeOnboarding, updateAvatarAppearance, updateMinorMode } =
+    registering && reg.gameState ? { ...reg, gameState: reg.gameState } : game;
 
   const [step, setStep] = useState<number>(gameState.onboarding.step || 1);
   const [subStep, setSubStep] = useState<number>(gameState.onboarding.subStep || 0);
@@ -156,6 +159,16 @@ export default function AwakeningPage() {
     setIsReadOnly(false);
 
     // Re-read latest onboarding state from AppStorage before continuing
+    if (registering) {
+      const d = reg.reload();
+      if (d) {
+        setStep(d.onboarding.step);
+        setSubStep(d.onboarding.subStep);
+        setAnswers((prev) => ({ ...prev, ...d.onboarding.answers }));
+      }
+      authTabChannel.broadcast("AUTH_CLAIMED");
+      return;
+    }
     try {
       const saved = AppStorage.getItem("ayra_demo_v1");
       if (saved) {
@@ -369,6 +382,13 @@ export default function AwakeningPage() {
   const handleFinishOnboarding = async () => {
     if (isReadOnly || isNavigating) return;
     setIsNavigating(true);
+
+    // the draft's onboarding is done: the e-mail code comes next; nothing is written to the server before it
+    if (registering) {
+      completeOnboarding();
+      router.replace("/verify-email");
+      return;
+    }
 
     const nick = answers.nickname?.trim() || gameState.name || "";
     if (user && nick && nick !== profile?.nickname) {
@@ -892,18 +912,19 @@ export default function AwakeningPage() {
   useEffect(() => {
     if (!showFinale) return;
     try {
-      setFinalePlayed(AppStorage.getItem(FINALE_PLAYED_KEY) === "1");
+      setFinalePlayed(!registering && AppStorage.getItem(FINALE_PLAYED_KEY) === "1");
     } catch {
       setFinalePlayed(false);
     }
-  }, [showFinale]);
+  }, [showFinale, registering]);
   const markFinalePlayed = useCallback(() => {
+    if (registering) return; // the guest's mark is not touched
     try {
       AppStorage.setItem(FINALE_PLAYED_KEY, "1");
     } catch {
       // ignore
     }
-  }, []);
+  }, [registering]);
 
   const finaleSummary = useMemo(() => {
     const f = dict.awakening.wow.finale;

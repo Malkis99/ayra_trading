@@ -13,6 +13,7 @@ import { type SanitizedErrorInfo } from "@/lib/auth/error-sanitizer";
 import { SIGN_IN_LOCK_SECONDS, SIGN_IN_MAX_FAILS } from "@/lib/auth/password";
 import { useAuthCapabilities } from "@/lib/auth/use-auth-capabilities";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
+import { createDraft, maskEmail, readDraft, writeDraft, type RegistrationDraft } from "@/lib/auth/registration-draft";
 import { Mail, MailCheck, KeyRound, Lock, ArrowRight, ArrowLeft, Check, AlertCircle, RefreshCw, Copy, ExternalLink, ChevronDown, Sparkles, Loader2, Eye, EyeOff } from "lucide-react";
 import { formatString } from "@/lib/i18n";
 import { Checkbox } from "@/components/ui/forms";
@@ -111,6 +112,9 @@ export default function LoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const rawNextParam = searchParams.get("next");
+  // AUTH-PR2: «register again» / «change e-mail» / «reset password» from the code screen open the right form
+  const registerParam = searchParams.get("register");
+  const initialMode: Mode = registerParam ? "signUp" : searchParams.get("forgot") ? "forgot" : "signIn";
 
   const {
     user,
@@ -124,7 +128,10 @@ export default function LoginPage() {
     setGuestDismissed,
   } = useAuth();
 
-  const [mode, setMode] = useState<Mode>("signIn");
+  const [mode, setMode] = useState<Mode>(initialMode);
+  // an unfinished registration on this device (no session yet): offered to continue on the sign-in form
+  const [pendingDraft, setPendingDraft] = useState<RegistrationDraft | null>(null);
+  useEffect(() => setPendingDraft(readDraft()), []);
   const [step, setStep] = useState<Step>("form");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -303,9 +310,16 @@ export default function LoginPage() {
       return;
     }
     submittedThisTabRef.current = false;
-    setOtpCode("");
-    setStep("code");
-    setResendTimer(60);
+    // AUTH-PR2 (Confirm email ON, no session yet): the same path for a new and a taken e-mail — the onboarding is done
+    // now into a draft on this device, the code from the letter comes after it (/verify-email). Answers are carried
+    // over only on «change e-mail» from that screen; any other registration starts clean.
+    const previous = registerParam === "change" ? readDraft() : null;
+    const draft = createDraft(email, new Date(), previous);
+    if (!writeDraft(draft)) {
+      showError("draftNotSaved");
+      return;
+    }
+    router.replace(draft.onboarding.status === "done" ? "/verify-email" : "/awakening");
   };
 
   const handleVerifyCode = async (e?: React.FormEvent) => {
@@ -604,6 +618,22 @@ Message: ${errorDetails.sanitizedMessage}${
           </div>
         )}
 
+        {/* AUTH-PR2: a registration on this device waits for its e-mail code */}
+        {pendingDraft && step === "form" && mode === "signIn" && (
+          <div data-testid="login-resume-registration" className="mb-5 rounded-xl border border-vi/40 bg-vi/10 p-4 text-sm">
+            <p className="font-semibold text-tx">{auth.verify.resumeTitle}</p>
+            <p className="mt-1 break-words text-mu">{formatString(auth.verify.resumeText, { email: maskEmail(pendingDraft.email) })}</p>
+            <button
+              type="button"
+              onClick={() => router.push(pendingDraft.onboarding.status === "done" ? "/verify-email" : "/awakening")}
+              className="mt-2.5 inline-flex items-center gap-1.5 font-semibold text-vi hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi rounded"
+            >
+              {auth.verify.resumeBtn}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         {/* Sign in / Sign up tabs */}
         {step === "form" && mode !== "forgot" && (
           <div role="tablist" aria-label={auth.tabsLabel} className="mb-6 grid grid-cols-2 gap-1 rounded-xl border border-line bg-s2/60 p-1">
@@ -651,6 +681,8 @@ Message: ${errorDetails.sanitizedMessage}${
                     ? auth.emailNotConfirmedClosed
                     : errorKey === "resendTooSoon"
                     ? formatString(auth.errors.resendTooSoon, { seconds: errorDetails?.retryAfterSeconds ?? 60 })
+                    : errorKey === "draftNotSaved"
+                    ? auth.verify.notSaved
                     : auth.errors[errorKey as keyof typeof auth.errors] || auth.errors.genericError}
                 </div>
                 {errorKey === "emailNotConfirmed" && emailOpen && (
