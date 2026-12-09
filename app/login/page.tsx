@@ -348,8 +348,9 @@ export default function LoginPage() {
     }
     // AUTH-PR3: this device holds the registration of this e-mail — one code screen for it, with its answers and timer
     const draft = readDraft();
-    if (draft && normalizeEmail(draft.email) === normalizeEmail(email)) {
-      updateDraft(draft.id, (d) => ({ ...d, codeSentAt: new Date().toISOString() }));
+    // only once the new code time is stored there: otherwise its timer could let the person ask again at once, so the
+    // code screen here (with its own timer) is used instead
+    if (draft && normalizeEmail(draft.email) === normalizeEmail(email) && updateDraft(draft.id, (d) => ({ ...d, codeSentAt: new Date().toISOString() }))) {
       router.push("/verify-email");
       return;
     }

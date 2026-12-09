@@ -8,7 +8,7 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { useAuthCapabilities } from "@/lib/auth/use-auth-capabilities";
 import { postLoginRouterUrl } from "@/lib/auth/routing";
 import { authTabChannel } from "@/lib/auth/tab-channel";
-import { maskEmail, readDraft, removeDraft, resendWaitLeft, updateDraft, type RegistrationDraft } from "@/lib/auth/registration-draft";
+import { maskEmail, readDraft, removeDraft, resendWaitLeft, updateDraft, withResendBlock, type RegistrationDraft } from "@/lib/auth/registration-draft";
 import { formatString } from "@/lib/i18n";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { AuthLangSwitch, AuthLogo, authLinkBtn, authPrimaryBtn, authSecondaryBtn } from "@/components/auth/AuthChrome";
@@ -94,8 +94,15 @@ export default function VerifyEmailPage() {
   const showError = (key: string | undefined, seconds?: number) => {
     setErrorKey(key || "genericError");
     setRetryAfter(seconds ?? null);
-    // AUTH-PR3: «asked too soon» — the button waits exactly as long as the auth server says (no repeated clicks)
-    if (key === "resendTooSoon" || key === "rateLimitExceeded") setWait(Math.max(seconds ?? 60, 1));
+    // AUTH-PR3: «asked too soon» — the button waits as long as the auth server says (no repeated clicks), and the
+    // limit is kept in the draft so a reload does not lift it. Not stored (storage refused, the draft gone): it still
+    // holds in this page; the wait shown is never shorter than what is already known.
+    if (key === "resendTooSoon" || key === "rateLimitExceeded") {
+      const secs = Math.max(seconds ?? 60, 1);
+      const stored = draft ? updateDraft(draft.id, (d) => withResendBlock(d, secs)) : null;
+      if (stored) setDraft(stored);
+      setWait((w) => Math.max(w, stored ? resendWaitLeft(stored) : secs));
+    }
     // a wrong or expired code: back in the field, selected, to type the right one
     if (key === "invalidOrExpiredCode") requestAnimationFrame(() => { codeRef.current?.focus(); codeRef.current?.select(); });
   };
@@ -128,7 +135,8 @@ export default function VerifyEmailPage() {
     if (!res.success) return showError(res.errorKey, res.errorDetails?.retryAfterSeconds);
     const next = updateDraft(draft.id, (d) => ({ ...d, codeSentAt: new Date().toISOString() }));
     if (next) setDraft(next);
-    setWait(60);
+    // never shorter than a «not before» the server gave earlier
+    setWait(Math.max(60, next ? resendWaitLeft(next) : 0));
   };
 
   const discard = () => {

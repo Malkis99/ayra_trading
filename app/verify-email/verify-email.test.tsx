@@ -169,4 +169,45 @@ describe("AUTH-PR2 /verify-email", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Confirm your e-mail"));
     expect(screen.getByRole("button", { name: "EN" }).getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("AUTH-PR3 review: the server's limit survives a reload — the button stays blocked until it ends", async () => {
+    draftFor("alex@example.com", 61_000); // the 60-second rule is over
+    auth.resendSignupCode.mockResolvedValue({ success: false, errorKey: "resendTooSoon", errorDetails: { retryAfterSeconds: 300 } });
+    renderPage();
+    await act(async () => fireEvent.click(await screen.findByTestId("verify-resend")));
+    expect(Date.parse(readDraft()!.resendBlockedUntil!) - Date.now()).toBeGreaterThan(295_000);
+
+    cleanup(); // a reload: only what is stored counts
+    renderPage();
+    const btn = (await screen.findByTestId("verify-resend")) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.textContent).toMatch(/(29[0-9]|300) /);
+    await act(async () => fireEvent.click(btn));
+    expect(auth.resendSignupCode).toHaveBeenCalledTimes(1);
+  });
+
+  it("AUTH-PR3 review: «rate limit» without seconds is kept too (60 s); a reload does not lift it", async () => {
+    draftFor("alex@example.com", 61_000);
+    auth.resendSignupCode.mockResolvedValue({ success: false, errorKey: "rateLimitExceeded" });
+    renderPage();
+    await act(async () => fireEvent.click(await screen.findByTestId("verify-resend")));
+    cleanup();
+    renderPage();
+    expect(((await screen.findByTestId("verify-resend")) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("AUTH-PR3 review: the limit cannot be stored (storage refused): it still holds on this page, nothing breaks", async () => {
+    draftFor("alex@example.com", 61_000);
+    auth.resendSignupCode.mockResolvedValue({ success: false, errorKey: "resendTooSoon", errorDetails: { retryAfterSeconds: 120 } });
+    renderPage();
+    const btn = (await screen.findByTestId("verify-resend")) as HTMLButtonElement;
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await act(async () => fireEvent.click(btn));
+    setItem.mockRestore();
+    expect(btn.disabled).toBe(true);
+    expect(btn.textContent).toMatch(/(11[0-9]|120) /);
+    expect(readDraft()!.resendBlockedUntil).toBeUndefined(); // not stored — and not claimed to be
+    expect(screen.getByTestId("verify-error").textContent).toContain("120");
+  });
 });
