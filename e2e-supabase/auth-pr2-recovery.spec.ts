@@ -61,5 +61,9 @@ test.describe("AUTH-PR2 password recovery before the e-mail was confirmed", () =
     // the rest of the onboarding, then Home; the nickname from the draft is the account's in the cloud
     await completeOnboarding(page, nickname);
     await expect.poll(async () => (await cloudProfile(request, email)).nickname).toBe(nickname);
+
+    // AUTH-PR3: Settings shows the e-mail as the Auth server confirmed it (the recovery code confirmed it)
+    await page.goto("/settings/account");
+    await expect(page.getByTestId("email-status")).toHaveAttribute("data-state", "confirmed");
   });
 });

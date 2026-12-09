@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowLeft, Check, KeyRound, Loader2, MailCheck, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { useApp } from "@/lib/context";
@@ -11,13 +11,12 @@ import { authTabChannel } from "@/lib/auth/tab-channel";
 import { maskEmail, readDraft, removeDraft, resendWaitLeft, updateDraft, type RegistrationDraft } from "@/lib/auth/registration-draft";
 import { formatString } from "@/lib/i18n";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
+import { AuthLangSwitch, AuthLogo, authLinkBtn, authPrimaryBtn, authSecondaryBtn } from "@/components/auth/AuthChrome";
 import { UniverseCard, UniverseLoader, UniverseScreen } from "@/components/universe/UniverseBackdrop";
 
-const primaryBtn =
-  "relative flex h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pri via-[#6b4bb4] to-pri text-[15px] font-semibold text-white shadow-[0_10px_30px_-10px_rgba(163,138,209,0.8)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none";
-const secondaryBtn =
-  "flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-edge text-sm font-semibold text-tx transition hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:text-mu disabled:hover:border-edge";
-const linkBtn = "inline-flex items-center gap-1 rounded text-xs text-mu hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
+const primaryBtn = authPrimaryBtn;
+const secondaryBtn = authSecondaryBtn;
+const linkBtn = authLinkBtn;
 
 /**
  * AUTH-PR2: the code from the sign-up letter, after (or during) the onboarding. Confirm email stays ON: until this code
@@ -41,6 +40,7 @@ export default function VerifyEmailPage() {
   const [askDiscard, setAskDiscard] = useState(false);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
+  const codeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const d = readDraft();
@@ -66,7 +66,9 @@ export default function VerifyEmailPage() {
   if (!draft) {
     return (
       <UniverseScreen>
+        <AuthLangSwitch />
         <UniverseCard className="space-y-4 text-center">
+          <AuthLogo compact />
           <div data-testid="verify-no-draft" className="space-y-4">
           <AlertCircle className="mx-auto h-8 w-8 text-vi" aria-hidden="true" />
           <h1 className="font-serif text-xl font-bold text-tx">{v.noDraftTitle}</h1>
@@ -92,6 +94,10 @@ export default function VerifyEmailPage() {
   const showError = (key: string | undefined, seconds?: number) => {
     setErrorKey(key || "genericError");
     setRetryAfter(seconds ?? null);
+    // AUTH-PR3: «asked too soon» — the button waits exactly as long as the auth server says (no repeated clicks)
+    if (key === "resendTooSoon" || key === "rateLimitExceeded") setWait(Math.max(seconds ?? 60, 1));
+    // a wrong or expired code: back in the field, selected, to type the right one
+    if (key === "invalidOrExpiredCode") requestAnimationFrame(() => { codeRef.current?.focus(); codeRef.current?.select(); });
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -138,8 +144,10 @@ export default function VerifyEmailPage() {
 
   return (
     <UniverseScreen>
+      <AuthLangSwitch />
       <UniverseCard>
         <div data-testid="verify-email">
+        <AuthLogo compact />
         <div className="mb-6 text-center">
           <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl border border-vi/40 bg-vi/15 text-vi motion-safe:animate-[ayraPop_300ms_ease-out]">
             <MailCheck className="h-6 w-6" aria-hidden="true" />
@@ -175,6 +183,7 @@ export default function VerifyEmailPage() {
             <div className="relative">
               <KeyRound className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-mu" aria-hidden="true" />
               <input
+                ref={codeRef}
                 id="verify-code"
                 type="text"
                 inputMode="numeric"

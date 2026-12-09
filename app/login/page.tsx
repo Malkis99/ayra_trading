@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Logo } from "@/components/brand/Logo";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useApp } from "@/lib/context";
@@ -13,7 +12,8 @@ import { type SanitizedErrorInfo } from "@/lib/auth/error-sanitizer";
 import { SIGN_IN_LOCK_SECONDS, SIGN_IN_MAX_FAILS } from "@/lib/auth/password";
 import { useAuthCapabilities } from "@/lib/auth/use-auth-capabilities";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
-import { createDraft, maskEmail, readDraft, writeDraft, type RegistrationDraft } from "@/lib/auth/registration-draft";
+import { AuthLangSwitch, AuthLogo, authLinkBtn, authPrimaryBtn, authSecondaryBtn } from "@/components/auth/AuthChrome";
+import { createDraft, maskEmail, normalizeEmail, readDraft, updateDraft, writeDraft, type RegistrationDraft } from "@/lib/auth/registration-draft";
 import { Mail, MailCheck, KeyRound, Lock, ArrowRight, ArrowLeft, Check, AlertCircle, RefreshCw, Copy, ExternalLink, ChevronDown, Sparkles, Loader2, Eye, EyeOff } from "lucide-react";
 import { formatString } from "@/lib/i18n";
 import { Checkbox } from "@/components/ui/forms";
@@ -346,6 +346,13 @@ export default function LoginPage() {
       showError(res.errorKey, res.errorDetails);
       return;
     }
+    // AUTH-PR3: this device holds the registration of this e-mail — one code screen for it, with its answers and timer
+    const draft = readDraft();
+    if (draft && normalizeEmail(draft.email) === normalizeEmail(email)) {
+      updateDraft(draft.id, (d) => ({ ...d, codeSentAt: new Date().toISOString() }));
+      router.push("/verify-email");
+      return;
+    }
     setMode("signUp");
     setOtpCode("");
     setStep("code");
@@ -450,37 +457,11 @@ Message: ${errorDetails.sanitizedMessage}${
   const cleanOtp = otpCode.replace(/\D/g, "");
   const isValidOtp = cleanOtp.length >= 6 && cleanOtp.length <= 8;
 
-  const primaryBtn =
-    "relative flex h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pri via-[#6b4bb4] to-pri text-[15px] font-semibold text-white shadow-[0_10px_30px_-10px_rgba(163,138,209,0.8)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none";
-  const secondaryBtn =
-    "flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-edge text-sm font-semibold text-tx transition hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:text-mu disabled:hover:border-edge";
-  const linkBtn = "inline-flex items-center gap-1 text-xs text-mu hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi rounded";
-
-  const langSwitch = (
-    <div className="fixed right-4 top-4 z-20 flex items-center rounded-lg border border-line bg-s2/60 p-0.5 backdrop-blur" role="group" aria-label={dict.settings.languageLabel}>
-      {(["ru", "en"] as const).map((l) => (
-        <button
-          key={l}
-          type="button"
-          aria-pressed={lang === l}
-          onClick={() => setLanguage(l)}
-          className={`h-8 min-w-[36px] rounded-md px-2 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi ${
-            lang === l ? "bg-pri text-white" : "text-mu hover:text-tx"
-          }`}
-        >
-          {l.toUpperCase()}
-        </button>
-      ))}
-    </div>
-  );
-
-  const logo = (
-    <div className="mb-6 text-center">
-      {/* smaller on phones, so the whole card still fits the screen */}
-      <Logo variant="full" height={92} priority className="mx-auto sm:hidden" />
-      <Logo variant="full" height={136} priority className="mx-auto hidden sm:block" />
-    </div>
-  );
+  const primaryBtn = authPrimaryBtn;
+  const secondaryBtn = authSecondaryBtn;
+  const linkBtn = authLinkBtn;
+  const langSwitch = <AuthLangSwitch />;
+  const logo = <AuthLogo />;
 
   // Render Multi-tab Coordination Card if sign-in happened in another tab
   if (user && otherTabSignedIn && !submittedThisTabRef.current) {

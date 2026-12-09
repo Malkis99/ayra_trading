@@ -6,6 +6,12 @@ import { validateAvatarAppearance, type AvatarAppearance } from "@/lib/avatar";
 import { readDraft, updateDraft, type RegistrationDraft } from "./registration-draft";
 
 /**
+ * Why the last change was not stored: the device refused the write, the draft is gone (7 days passed or it was
+ * removed), or another registration replaced it (another tab). Each is told as it is (AUTH-PR3).
+ */
+export type DraftSaveProblem = "storage" | "expired" | "replaced";
+
+/**
  * AUTH-PR2: the onboarding of someone who registered and has no session yet. The same calls the onboarding page makes
  * on the game (lib/game-context.tsx), but every answer goes into the registration draft only: the guest's game, journal
  * and progress on this device are neither read nor changed. `gameState` is a view for the page: the draft's answers on
@@ -15,7 +21,7 @@ export function useRegistrationOnboarding(enabled: boolean) {
   const [draft, setDraft] = useState<RegistrationDraft | null>(() => (enabled ? readDraft() : null));
   const ref = useRef(draft);
   // the last change could not be stored on the device: the page must not let the person think it was
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveProblem, setSaveProblem] = useState<DraftSaveProblem | null>(null);
 
   const change = useCallback((fn: (d: RegistrationDraft) => RegistrationDraft) => {
     const current = ref.current;
@@ -24,7 +30,11 @@ export function useRegistrationOnboarding(enabled: boolean) {
     // next write that works. Not saved (full or blocked storage, or another registration started meanwhile): kept in
     // this page only, and said so
     const next = fn(current);
-    setSaveFailed(updateDraft(current.id, () => next) === null);
+    if (updateDraft(current.id, () => next)) setSaveProblem(null);
+    else {
+      const stored = readDraft();
+      setSaveProblem(!stored ? "expired" : stored.id !== current.id ? "replaced" : "storage");
+    }
     ref.current = next;
     setDraft(next);
   }, []);
@@ -110,7 +120,8 @@ export function useRegistrationOnboarding(enabled: boolean) {
 
   return {
     draft,
-    saveFailed,
+    saveFailed: saveProblem !== null,
+    saveProblem,
     gameState,
     saveOnboardingAnswer,
     setOnboardingStep,

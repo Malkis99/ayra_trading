@@ -969,7 +969,12 @@ export default function AwakeningPage() {
   const draftNotSavedBanner = registering && reg.saveFailed && (
     <div role="alert" data-testid="draft-not-saved" className="relative z-50 flex shrink-0 items-center gap-2 border-b border-short/40 bg-short/15 px-4 py-2.5 text-xs text-tx backdrop-blur-md">
       <AlertCircle className="h-4 w-4 shrink-0 text-short" aria-hidden="true" />
-      <span>{dict.auth.verify.notSaved}</span>
+      <span>{reg.saveProblem === "expired" ? dict.auth.verify.draftExpired : reg.saveProblem === "replaced" ? dict.auth.verify.draftReplaced : dict.auth.verify.notSaved}</span>
+      {(reg.saveProblem === "expired" || reg.saveProblem === "replaced") && (
+        <button type="button" onClick={() => router.replace(reg.saveProblem === "expired" ? "/login?register=1" : "/login")} className="ml-auto shrink-0 rounded-lg border border-short/50 px-2.5 py-1 font-semibold hover:bg-short/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
+          {reg.saveProblem === "expired" ? dict.auth.verify.registerAgain : dict.auth.verify.signIn}
+        </button>
+      )}
     </div>
   );
 

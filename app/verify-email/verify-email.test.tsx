@@ -135,4 +135,38 @@ describe("AUTH-PR2 /verify-email", () => {
     await screen.findByTestId("verify-email");
     expect(container.textContent).not.toMatch(/[а-яА-ЯёЁ]/);
   });
+
+  it("AUTH-PR3: «asked too soon» from the auth server: the error says when, and the button waits that long", async () => {
+    draftFor("alex@example.com", 61_000);
+    auth.resendSignupCode.mockResolvedValue({ success: false, errorKey: "resendTooSoon", errorDetails: { retryAfterSeconds: 42 } });
+    renderPage();
+    const btn = (await screen.findByTestId("verify-resend")) as HTMLButtonElement;
+    await act(async () => fireEvent.click(btn));
+    expect(screen.getByTestId("verify-error").textContent).toContain("42");
+    expect(btn.disabled).toBe(true);
+    expect(btn.textContent).toMatch(/4[12]/);
+    await act(async () => fireEvent.click(btn));
+    expect(auth.resendSignupCode).toHaveBeenCalledTimes(1);
+  });
+
+  it("AUTH-PR3: a wrong code puts the cursor back in the field with the code selected", async () => {
+    draftFor();
+    auth.verifyOtp.mockResolvedValue({ success: false, errorKey: "invalidOrExpiredCode" });
+    renderPage();
+    const input = (await screen.findByLabelText("Код из письма")) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "222222" } });
+    (screen.getByTestId("verify-submit") as HTMLButtonElement).focus();
+    await act(async () => fireEvent.click(screen.getByTestId("verify-submit")));
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("AUTH-PR3: RU/EN switch on the code screen", async () => {
+    draftFor();
+    renderPage();
+    await screen.findByTestId("verify-email");
+    fireEvent.click(screen.getByRole("button", { name: "EN" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Confirm your e-mail"));
+    expect(screen.getByRole("button", { name: "EN" }).getAttribute("aria-pressed")).toBe("true");
+  });
 });
