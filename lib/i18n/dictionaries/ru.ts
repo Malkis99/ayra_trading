@@ -1683,7 +1683,7 @@ recover: "Восстановить локальный черновик",
       maxRiskPerTrade: "Риск на сделку",
       maxDailyLoss: "Макс. убыток за день",
       maxTrades: "Макс. сделок",
-      checklistTitle: "Чек-лист перед сессией",
+      checklistTitle: "Чек-лист",
       checklistItems: {
         bias_defined: "Определил направление рынка",
         key_levels_marked: "Отметил ключевые уровни",

@@ -1685,7 +1685,7 @@ recover: "Recover local draft",
       maxRiskPerTrade: "Risk per trade",
       maxDailyLoss: "Max daily loss",
       maxTrades: "Max trades",
-      checklistTitle: "Pre-session Checklist",
+      checklistTitle: "Checklist",
       checklistItems: {
         bias_defined: "Defined daily bias",
         key_levels_marked: "Marked key levels",
