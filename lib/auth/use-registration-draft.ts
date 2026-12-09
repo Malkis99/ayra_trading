@@ -14,12 +14,17 @@ import { readDraft, updateDraft, type RegistrationDraft } from "./registration-d
 export function useRegistrationOnboarding(enabled: boolean) {
   const [draft, setDraft] = useState<RegistrationDraft | null>(() => (enabled ? readDraft() : null));
   const ref = useRef(draft);
+  // the last change could not be stored on the device: the page must not let the person think it was
+  const [saveFailed, setSaveFailed] = useState(false);
 
   const change = useCallback((fn: (d: RegistrationDraft) => RegistrationDraft) => {
     const current = ref.current;
     if (!current) return;
-    // not saved (full or blocked storage, or another registration started meanwhile): kept in this page only
-    const next = updateDraft(current.id, fn) ?? fn(current);
+    // from what this page shows (the only writer: the lease), so answers given while storage refused are stored by the
+    // next write that works. Not saved (full or blocked storage, or another registration started meanwhile): kept in
+    // this page only, and said so
+    const next = fn(current);
+    setSaveFailed(updateDraft(current.id, () => next) === null);
     ref.current = next;
     setDraft(next);
   }, []);
@@ -105,6 +110,7 @@ export function useRegistrationOnboarding(enabled: boolean) {
 
   return {
     draft,
+    saveFailed,
     gameState,
     saveOnboardingAnswer,
     setOnboardingStep,

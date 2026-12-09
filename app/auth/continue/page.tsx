@@ -45,6 +45,9 @@ function ContinueRouter() {
   const [retries, setRetries] = useState(0);
   const [conflictNickname, setConflictNickname] = useState<string | null>(null);
   const [noRowAfterOnboarding, setNoRowAfterOnboarding] = useState(false);
+  // AUTH-PR2: a registration finished before the code was just applied in this tab (its row is created at sign-up)
+  const boundFinishedRef = useRef(false);
+  const [missingRereads, setMissingRereads] = useState(0);
 
   const accountSpaceReady = Boolean(user) && isSpaceReady && activeSpaceId === `account:${user?.id}` && isLoaded;
   const profileFailed = profileStatus === "error" && retries >= PROFILE_RETRY_DELAYS_MS.length;
@@ -78,7 +81,6 @@ function ContinueRouter() {
       // AUTH-PR2: this device's registration draft becomes the account's onboarding only for the e-mail the Auth server
       // confirmed for this session and only for a new account (lib/auth/registration-bind.ts); written before routing
       const draft = readDraft();
-      let boundFinished = false;
       if (draft) {
         const decision = decideDraftBind({
           draft,
@@ -89,7 +91,7 @@ function ContinueRouter() {
         });
         if (decision.action === "apply") {
           setGameState(decision.state);
-          boundFinished = decision.state.onboarding.status === "done";
+          boundFinishedRef.current = decision.state.onboarding.status === "done";
           // removed only once the account's copy holds the answers (a failed write keeps it for the next sign-in)
           const saved = readAccountGameState(user.id)?.onboarding?.answers;
           if (JSON.stringify(saved) === JSON.stringify(decision.state.onboarding.answers)) removeDraft();
@@ -102,6 +104,15 @@ function ContinueRouter() {
       // No profile row is normal for a new account (-> /awakening). After onboarding it means the server
       // never created the row, and saving the nickname cannot work: say so instead of looping.
       if (profileStatus === "missing" && accountState?.onboarding?.status === "done") {
+        // a just-confirmed registration: its row is made when the account is created, so «no row» here is first read
+        // again (a late or lagging read) before it is called missing. An existing account goes to the explanation at once.
+        if (boundFinishedRef.current && missingRereads < PROFILE_RETRY_DELAYS_MS.length) {
+          await new Promise((r) => setTimeout(r, PROFILE_RETRY_DELAYS_MS[missingRereads]));
+          await refreshProfile();
+          decidedRef.current = false;
+          setMissingRereads((n) => n + 1);
+          return;
+        }
         decidedRef.current = false;
         setNoRowAfterOnboarding(true);
         return;
@@ -122,7 +133,7 @@ function ContinueRouter() {
         }
         // the onboarding was finished before the code: the guest profile on this device is offered here, as the
         // onboarding page does after its own finish (an explicit choice; the guest journal never moves by itself)
-        const offer = boundFinished && res.source === "onboarding_answers" && res.destination === "/" && shouldOfferProfileSelect(user.id);
+        const offer = boundFinishedRef.current && res.source === "onboarding_answers" && res.destination === "/" && shouldOfferProfileSelect(user.id);
         router.replace(offer ? "/profile-select" : res.destination);
       });
     })();
@@ -141,6 +152,7 @@ function ContinueRouter() {
     reportRouteReason,
     fetchConfirmedEmail,
     setGameState,
+    missingRereads,
   ]);
 
   if (conflictNickname) {

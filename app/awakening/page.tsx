@@ -965,6 +965,14 @@ export default function AwakeningPage() {
     }
   };
 
+  // AUTH-PR2: the draft could not be stored — the answers live only in this open page, never shown as saved
+  const draftNotSavedBanner = registering && reg.saveFailed && (
+    <div role="alert" data-testid="draft-not-saved" className="relative z-50 flex shrink-0 items-center gap-2 border-b border-short/40 bg-short/15 px-4 py-2.5 text-xs text-tx backdrop-blur-md">
+      <AlertCircle className="h-4 w-4 shrink-0 text-short" aria-hidden="true" />
+      <span>{dict.auth.verify.notSaved}</span>
+    </div>
+  );
+
   const leaseBanner = isReadOnly && (
     <div
       aria-live="polite"
@@ -991,7 +999,7 @@ export default function AwakeningPage() {
   if (showFinale) {
     return (
       <div className="relative min-h-[100dvh] w-full overflow-hidden bg-[#050409] text-tx">
-        <div className="fixed inset-x-0 top-0 z-50">{leaseBanner}</div>
+        <div className="fixed inset-x-0 top-0 z-50">{leaseBanner}{draftNotSavedBanner}</div>
         {finalePlayed !== null && (
           <AwakeningFinale
             appearance={gameState.profile.appearance}
@@ -1020,6 +1028,7 @@ export default function AwakeningPage() {
     >
       <Starfield />
       {leaseBanner}
+      {draftNotSavedBanner}
 
       <AwakeningHeader
         step={step}
