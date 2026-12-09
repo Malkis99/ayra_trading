@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { submitRegistration } from "./helpers/auth";
+import { confirmRegistration, submitRegistration } from "./helpers/auth";
 
 test.describe("T7a.1 Auth & Screen Routing (Mock Mode)", () => {
   test.beforeEach(async ({ page }) => {
@@ -24,11 +24,8 @@ test.describe("T7a.1 Auth & Screen Routing (Mock Mode)", () => {
     await page.goto("/login");
     await submitRegistration(page, "new_user@example.com");
 
-    await expect(page.locator("label[for='otp-input']")).toBeVisible();
-
-    // Fill valid 6-digit OTP code
-    await page.fill("#otp-input", "123456");
-    await page.click("button[type='submit']");
+    // AUTH-PR2: the onboarding (draft) first, then the code on /verify-email
+    await confirmRegistration(page);
 
     // Should redirect to /awakening for new user
     await page.waitForURL("**/awakening**", { timeout: 5000 });
@@ -90,8 +87,7 @@ test.describe("T7a.1 Auth & Screen Routing (Mock Mode)", () => {
     await page.goto("/login");
     await submitRegistration(page, "existing_user@example.com");
 
-    await page.fill("#otp-input", "123456");
-    await page.click("button[type='submit']");
+    await confirmRegistration(page);
 
     await page.waitForURL((url) => url.pathname === "/" || url.pathname === "/awakening", { timeout: 5000 });
   });

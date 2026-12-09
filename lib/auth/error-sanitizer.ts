@@ -36,7 +36,10 @@ export function mapSupabaseError(error: any, urlTruncatedReason?: string | null)
   const tooSoon = rawMessage.match(/only request this (?:after|once every) (\d+) seconds?/i);
   let retryAfterSeconds: number | undefined;
 
-  if (tooSoon) {
+  // AUTH-PR1: the Auth server's bot check (Turnstile) refused or missed the token — not a wrong code or password
+  if (code === "captcha_failed" || lowerMsg.includes("captcha")) {
+    errorKey = "captchaFailed";
+  } else if (tooSoon) {
     errorKey = "resendTooSoon";
     retryAfterSeconds = Number(tooSoon[1]);
   } else if (code === "over_email_send_rate_limit" || lowerMsg.includes("over_email_send_rate_limit") || lowerMsg.includes("email rate limit")) {

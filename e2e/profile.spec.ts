@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { submitRegistration } from "./helpers/auth";
+import { confirmRegistration, submitRegistration } from "./helpers/auth";
 
 // Profile: original character on the left, tabs and independently scrolling content on the right.
 
@@ -20,8 +20,7 @@ async function signInAndOnboard(page: Page, email: string, nick: string) {
   });
   await page.goto("/login");
   await submitRegistration(page, email);
-  await page.fill("#otp-input", "123456");
-  await page.click("button[type='submit']");
+  await confirmRegistration(page);
   await page.waitForURL((u) => u.pathname === "/awakening", { timeout: 10000 });
   await page.locator('input[placeholder="A-Z a-z 0-9 _ . -"]').fill(nick);
   for (const s of ["Продолжить", "Продолжить", "Продолжить", "18–24 года", "Продолжить", "Пропустить шаг целиком", "1–2 года", "Продолжить", "Крипто", "Продолжить", "Дисциплина", "Продолжить", "Пропустить необязательные вопросы", "Пропустить шаг целиком"])
@@ -241,8 +240,7 @@ test.describe("Profile", () => {
     });
     await page.goto("/login");
     await submitRegistration(page, "back_and_forth@example.com");
-    await page.fill("#otp-input", "123456");
-    await page.click("button[type='submit']");
+    await confirmRegistration(page);
     await page.waitForURL((u) => u.pathname === "/awakening", { timeout: 10000 });
     const nick = page.locator('input[placeholder="A-Z a-z 0-9 _ . -"]');
     await nick.fill("Draft_One");

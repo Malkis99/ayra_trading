@@ -7,6 +7,8 @@ import { passwordProblem } from "@/lib/auth/password";
 import type { SanitizedErrorInfo } from "@/lib/auth/error-sanitizer";
 import { Button, Modal } from "@/components/ui";
 import { PasswordInput } from "@/components/ui/forms";
+import { useAuthCapabilities } from "@/lib/auth/use-auth-capabilities";
+import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 
 type Props = { isOpen: boolean; onClose: () => void; onSaved: () => void };
 
@@ -15,11 +17,16 @@ type Props = { isOpen: boolean; onClose: () => void; onSaved: () => void };
  * Works for the signed-in account only and sends no e-mail.
  */
 export function SetPasswordDialog({ isOpen, onClose, onSaved }: Props) {
-  const { dict } = useApp();
+  const { dict, lang } = useApp();
   const t = dict.account.password;
   const tech = dict.auth.techDetails;
   const { user, setPassword } = useAuth();
   const changing = Boolean(user?.hasPassword);
+  // AUTH-PR1: changing asks the auth server to check the current password — guarded by its bot check when that is on
+  const { captchaSiteKey } = useAuthCapabilities();
+  const siteKey = changing ? captchaSiteKey : null;
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
 
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -54,7 +61,12 @@ export function SetPasswordDialog({ isOpen, onClose, onSaved }: Props) {
     setBusy(true);
     setErrorKey(null);
     setDetails(null);
-    const res = await setPassword(next, changing ? current : undefined);
+    const token = siteKey ? captchaToken : null;
+    if (siteKey) {
+      setCaptchaToken(null);
+      setCaptchaReset((n) => n + 1); // single-use: a fresh check for the next try
+    }
+    const res = await setPassword(next, changing ? current : undefined, token);
     setBusy(false);
     if (res.success) {
       onSaved();
@@ -136,11 +148,14 @@ export function SetPasswordDialog({ isOpen, onClose, onSaved }: Props) {
           )}
         </div>
 
+        <TurnstileWidget siteKey={siteKey} onToken={setCaptchaToken} resetKey={captchaReset} language={lang === "en" ? "en" : "ru"}
+          unavailableText={dict.auth.errors.captchaUnavailable} />
+
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t.cancel}
           </Button>
-          <Button type="submit" disabled={busy} data-testid="password-save">
+          <Button type="submit" disabled={busy || (Boolean(siteKey) && !captchaToken)} data-testid="password-save">
             {busy ? t.saving : t.save}
           </Button>
         </div>

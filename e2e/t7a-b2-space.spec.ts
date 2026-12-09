@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { submitRegistration } from "./helpers/auth";
+import { confirmRegistration, submitRegistration } from "./helpers/auth";
 
 test.describe("T7a-B2 Space Switching & Isolation E2E", () => {
   test.beforeEach(async ({ page }) => {
@@ -33,8 +33,7 @@ test.describe("T7a-B2 Space Switching & Isolation E2E", () => {
     // 2. Login to new account
     await page.goto("/login");
     await submitRegistration(page, "user_account_a@example.com");
-    await page.fill("#otp-input", "123456");
-    await page.click("button[type='submit']");
+    await confirmRegistration(page);
 
     // Arrives on /awakening for new account
     await page.waitForURL("**/awakening**", { timeout: 5000 });
@@ -68,8 +67,7 @@ test.describe("T7a-B2 Space Switching & Isolation E2E", () => {
     // Sign in on Page 1
     await page1.goto("/login");
     await submitRegistration(page1, "multitab_user@example.com");
-    await page1.fill("#otp-input", "123456");
-    await page1.click("button[type='submit']");
+    await confirmRegistration(page1);
 
     await page1.waitForURL("**/awakening**", { timeout: 5000 });
 

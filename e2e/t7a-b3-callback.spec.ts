@@ -25,7 +25,7 @@ test.describe("T7a-B3 Bug Proof E2E", () => {
     // Tab A goes to /login and enters email
     await pageA.goto("/login");
     await submitRegistration(pageA, "tab_b_test@example.com");
-    await expect(pageA.locator("label[for='otp-input']")).toBeVisible();
+    await pageA.waitForURL("**/awakening**", { timeout: 5000 });
 
     // 2. Tab B opens from scratch on /auth/callback?...
     // Simulate Supabase magic link redirect with mock auth session preset in localStorage

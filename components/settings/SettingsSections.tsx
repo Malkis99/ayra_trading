@@ -11,6 +11,7 @@ import type { AttachmentStorageEstimate } from "@/lib/journal/attachments/types"
 import type { SettingsSection } from "@/lib/settings/sections";
 import { SetPasswordDialog } from "@/components/SetPasswordDialog";
 import { DeleteAccountDialog } from "@/components/settings/DeleteAccountDialog";
+import { EmailStatus } from "@/components/settings/EmailStatus";
 import { accountDeletionEnabled } from "@/lib/account-deletion/flag";
 import { OwnerDiagnosticsBlock } from "@/components/OwnerDiagnosticsBlock";
 import { Button } from "@/components/ui";
@@ -97,7 +98,10 @@ function AccountSection() {
           <div className="space-y-2 rounded-xl border border-line bg-s2/40 p-3.5">
             <div className="flex flex-col gap-1 text-xs sm:flex-row sm:items-center sm:justify-between">
               <span className="text-mu">{dict.account.emailLabel}:</span>
-              <span className="font-semibold text-tx">{user.email}</span>
+              <span className="flex flex-wrap items-center gap-2 sm:justify-end">
+                <span className="break-all font-semibold text-tx">{user.email}</span>
+                <EmailStatus />
+              </span>
             </div>
             {user.created_at && (
               <div className="flex flex-col gap-1 text-xs sm:flex-row sm:items-center sm:justify-between">

@@ -38,7 +38,7 @@ describe("«Create password» / «Change password» dialog (auth plan PR B)", ()
     type("password-new", "rainy morning trades");
     save();
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(auth.setPassword).toHaveBeenCalledWith("rainy morning trades", undefined);
+    expect(auth.setPassword).toHaveBeenCalledWith("rainy morning trades", undefined, null);
   });
 
   it("change: asks the current password; a wrong one is shown on that field", async () => {
@@ -54,7 +54,7 @@ describe("«Create password» / «Change password» dialog (auth plan PR B)", ()
     type("password-current", "wrong one");
     save();
     expect(await screen.findByText("Текущий пароль неверный")).toBeTruthy();
-    expect(auth.setPassword).toHaveBeenCalledWith("sunny evening trades", "wrong one");
+    expect(auth.setPassword).toHaveBeenCalledWith("sunny evening trades", "wrong one", null);
   });
 
   it("a server refusal shows a clear message with «Technical details»", async () => {

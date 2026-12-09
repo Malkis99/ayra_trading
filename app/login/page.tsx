@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Logo } from "@/components/brand/Logo";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useApp } from "@/lib/context";
@@ -11,7 +10,10 @@ import { authTabChannel } from "@/lib/auth/tab-channel";
 import { sanitizeRedirectUrl, buildSafeSiteUrlRedirect } from "@/lib/auth/redirect-whitelist";
 import { type SanitizedErrorInfo } from "@/lib/auth/error-sanitizer";
 import { SIGN_IN_LOCK_SECONDS, SIGN_IN_MAX_FAILS } from "@/lib/auth/password";
-import { authEmailFlowsOpen } from "@/lib/auth/email-sending";
+import { useAuthCapabilities } from "@/lib/auth/use-auth-capabilities";
+import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
+import { AuthLangSwitch, AuthLogo, authLinkBtn, authPrimaryBtn, authSecondaryBtn } from "@/components/auth/AuthChrome";
+import { createDraft, maskEmail, normalizeEmail, readDraft, updateDraft, writeDraft, type RegistrationDraft } from "@/lib/auth/registration-draft";
 import { Mail, MailCheck, KeyRound, Lock, ArrowRight, ArrowLeft, Check, AlertCircle, RefreshCw, Copy, ExternalLink, ChevronDown, Sparkles, Loader2, Eye, EyeOff } from "lucide-react";
 import { formatString } from "@/lib/i18n";
 import { Checkbox } from "@/components/ui/forms";
@@ -92,10 +94,27 @@ function PasswordField({
 
 export default function LoginPage() {
   const { dict, lang, setLanguage } = useApp();
+  // AUTH-PR1: what the server allows (auth letters, the bot check); until it answers, nothing is offered
+  const caps = useAuthCapabilities();
+  const siteKey = caps.captchaSiteKey;
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  /** the bot check's token for one request (single-use: a fresh widget follows); none without a site key */
+  const takeCaptcha = (): string | null => {
+    if (!siteKey) return null;
+    const t = captchaToken;
+    setCaptchaToken(null);
+    setCaptchaReset((n) => n + 1);
+    return t;
+  };
+  const captchaMissing = Boolean(siteKey) && !captchaToken;
   const { auth } = dict;
   const router = useRouter();
   const searchParams = useSearchParams();
   const rawNextParam = searchParams.get("next");
+  // AUTH-PR2: «register again» / «change e-mail» / «reset password» from the code screen open the right form
+  const registerParam = searchParams.get("register");
+  const initialMode: Mode = registerParam ? "signUp" : searchParams.get("forgot") ? "forgot" : "signIn";
 
   const {
     user,
@@ -109,7 +128,10 @@ export default function LoginPage() {
     setGuestDismissed,
   } = useAuth();
 
-  const [mode, setMode] = useState<Mode>("signIn");
+  const [mode, setMode] = useState<Mode>(initialMode);
+  // an unfinished registration on this device (no session yet): offered to continue on the sign-in form
+  const [pendingDraft, setPendingDraft] = useState<RegistrationDraft | null>(null);
+  useEffect(() => setPendingDraft(readDraft()), []);
   const [step, setStep] = useState<Step>("form");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -252,7 +274,8 @@ export default function LoginPage() {
     if (e) e.preventDefault();
     if (loading || lockLeft > 0) return;
     clearError();
-    const res = await runSignIn(() => signInWithPassword(email.trim(), password));
+    const token = takeCaptcha();
+    const res = await runSignIn(() => signInWithPassword(email.trim(), password, token));
     if (res.success) {
       setFailedSignIns(0);
       return;
@@ -275,7 +298,7 @@ export default function LoginPage() {
     clearError();
     submittedThisTabRef.current = true; // «Confirm email» off: Supabase signs in right away
     setLoading(true);
-    const res = await signUpWithPassword(email.trim(), password, consentAccepted);
+    const res = await signUpWithPassword(email.trim(), password, consentAccepted, takeCaptcha());
     setLoading(false);
     if (!res.success) {
       submittedThisTabRef.current = false;
@@ -287,9 +310,16 @@ export default function LoginPage() {
       return;
     }
     submittedThisTabRef.current = false;
-    setOtpCode("");
-    setStep("code");
-    setResendTimer(60);
+    // AUTH-PR2 (Confirm email ON, no session yet): the same path for a new and a taken e-mail — the onboarding is done
+    // now into a draft on this device, the code from the letter comes after it (/verify-email). Answers are carried
+    // over only on «change e-mail» from that screen; any other registration starts clean.
+    const previous = registerParam === "change" ? readDraft() : null;
+    const draft = createDraft(email, new Date(), previous);
+    if (!writeDraft(draft)) {
+      showError("draftNotSaved");
+      return;
+    }
+    router.replace(draft.onboarding.status === "done" ? "/verify-email" : "/awakening");
   };
 
   const handleVerifyCode = async (e?: React.FormEvent) => {
@@ -310,10 +340,18 @@ export default function LoginPage() {
     if (loading) return;
     clearError();
     setLoading(true);
-    const res = await resendSignupCode(email.trim());
+    const res = await resendSignupCode(email.trim(), takeCaptcha());
     setLoading(false);
     if (!res.success) {
       showError(res.errorKey, res.errorDetails);
+      return;
+    }
+    // AUTH-PR3: this device holds the registration of this e-mail — one code screen for it, with its answers and timer
+    const draft = readDraft();
+    // only once the new code time is stored there: otherwise its timer could let the person ask again at once, so the
+    // code screen here (with its own timer) is used instead
+    if (draft && normalizeEmail(draft.email) === normalizeEmail(email) && updateDraft(draft.id, (d) => ({ ...d, codeSentAt: new Date().toISOString() }))) {
+      router.push("/verify-email");
       return;
     }
     setMode("signUp");
@@ -327,7 +365,7 @@ export default function LoginPage() {
     if (loading) return;
     clearError();
     setLoading(true);
-    const res = await requestPasswordReset(email.trim());
+    const res = await requestPasswordReset(email.trim(), takeCaptcha());
     setLoading(false);
     if (!res.success) {
       showError(res.errorKey, res.errorDetails);
@@ -351,7 +389,8 @@ export default function LoginPage() {
     if (resendTimer > 0 || loading) return;
     clearError();
     setLoading(true);
-    const res = step === "reset" ? await requestPasswordReset(email.trim()) : await resendSignupCode(email.trim());
+    const token = takeCaptcha();
+    const res = step === "reset" ? await requestPasswordReset(email.trim(), token) : await resendSignupCode(email.trim(), token);
     setLoading(false);
     if (res.success) {
       setResendTimer(60);
@@ -410,42 +449,20 @@ Message: ${errorDetails.sanitizedMessage}${
   };
 
   // Without custom SMTP: no registration and no «Forgot password» (they need letters); sign-in by password works
-  const emailOpen = authEmailFlowsOpen();
+  const emailOpen = caps.email;
+  const captchaBox = (
+    <TurnstileWidget siteKey={siteKey} onToken={setCaptchaToken} resetKey={captchaReset} language={lang === "en" ? "en" : "ru"}
+      unavailableText={dict.auth.errors.captchaUnavailable} />
+  );
 
   const cleanOtp = otpCode.replace(/\D/g, "");
   const isValidOtp = cleanOtp.length >= 6 && cleanOtp.length <= 8;
 
-  const primaryBtn =
-    "relative flex h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pri via-[#6b4bb4] to-pri text-[15px] font-semibold text-white shadow-[0_10px_30px_-10px_rgba(163,138,209,0.8)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none";
-  const secondaryBtn =
-    "flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-edge text-sm font-semibold text-tx transition hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:text-mu disabled:hover:border-edge";
-  const linkBtn = "inline-flex items-center gap-1 text-xs text-mu hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi rounded";
-
-  const langSwitch = (
-    <div className="fixed right-4 top-4 z-20 flex items-center rounded-lg border border-line bg-s2/60 p-0.5 backdrop-blur" role="group" aria-label={dict.settings.languageLabel}>
-      {(["ru", "en"] as const).map((l) => (
-        <button
-          key={l}
-          type="button"
-          aria-pressed={lang === l}
-          onClick={() => setLanguage(l)}
-          className={`h-8 min-w-[36px] rounded-md px-2 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi ${
-            lang === l ? "bg-pri text-white" : "text-mu hover:text-tx"
-          }`}
-        >
-          {l.toUpperCase()}
-        </button>
-      ))}
-    </div>
-  );
-
-  const logo = (
-    <div className="mb-6 text-center">
-      {/* smaller on phones, so the whole card still fits the screen */}
-      <Logo variant="full" height={92} priority className="mx-auto sm:hidden" />
-      <Logo variant="full" height={136} priority className="mx-auto hidden sm:block" />
-    </div>
-  );
+  const primaryBtn = authPrimaryBtn;
+  const secondaryBtn = authSecondaryBtn;
+  const linkBtn = authLinkBtn;
+  const langSwitch = <AuthLangSwitch />;
+  const logo = <AuthLogo />;
 
   // Render Multi-tab Coordination Card if sign-in happened in another tab
   if (user && otherTabSignedIn && !submittedThisTabRef.current) {
@@ -544,11 +561,15 @@ Message: ${errorDetails.sanitizedMessage}${
     </div>
   );
 
+  // sending a code again is guarded by the bot check too: its widget appears once the timer is over
   const resendButton = (
-    <button type="button" onClick={handleResendCode} disabled={loading || resendTimer > 0} className={secondaryBtn}>
+    <>
+    {resendTimer === 0 && captchaBox}
+    <button type="button" onClick={handleResendCode} disabled={loading || resendTimer > 0 || captchaMissing} className={secondaryBtn}>
       <RefreshCw className="h-4 w-4" aria-hidden="true" />
       <span className="tabular-nums">{resendTimer > 0 ? formatString(auth.resendIn, { seconds: resendTimer }) : auth.resendNow}</span>
     </button>
+    </>
   );
 
   const submitContent = (label: string, icon: React.ReactNode) =>
@@ -576,6 +597,22 @@ Message: ${errorDetails.sanitizedMessage}${
               <span>{auth.siteUrlMismatchLink}</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
+          </div>
+        )}
+
+        {/* AUTH-PR2: a registration on this device waits for its e-mail code */}
+        {pendingDraft && step === "form" && mode === "signIn" && (
+          <div data-testid="login-resume-registration" className="mb-5 rounded-xl border border-vi/40 bg-vi/10 p-4 text-sm">
+            <p className="font-semibold text-tx">{auth.verify.resumeTitle}</p>
+            <p className="mt-1 break-words text-mu">{formatString(auth.verify.resumeText, { email: maskEmail(pendingDraft.email) })}</p>
+            <button
+              type="button"
+              onClick={() => router.push(pendingDraft.onboarding.status === "done" ? "/verify-email" : "/awakening")}
+              className="mt-2.5 inline-flex items-center gap-1.5 font-semibold text-vi hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi rounded"
+            >
+              {auth.verify.resumeBtn}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
         )}
 
@@ -626,10 +663,12 @@ Message: ${errorDetails.sanitizedMessage}${
                     ? auth.emailNotConfirmedClosed
                     : errorKey === "resendTooSoon"
                     ? formatString(auth.errors.resendTooSoon, { seconds: errorDetails?.retryAfterSeconds ?? 60 })
+                    : errorKey === "draftNotSaved"
+                    ? auth.verify.notSaved
                     : auth.errors[errorKey as keyof typeof auth.errors] || auth.errors.genericError}
                 </div>
                 {errorKey === "emailNotConfirmed" && emailOpen && (
-                  <button type="button" onClick={handleConfirmAgain} disabled={loading} className="text-sm font-semibold text-vi underline hover:text-tx">
+                  <button type="button" onClick={handleConfirmAgain} disabled={loading || captchaMissing} className="text-sm font-semibold text-vi underline hover:text-tx">
                     {auth.sendCodeAgainBtn}
                   </button>
                 )}
@@ -703,7 +742,8 @@ Message: ${errorDetails.sanitizedMessage}${
                 </button>
               </div>
             )}
-            <button type="submit" disabled={loading || lockLeft > 0} aria-busy={loading} className={primaryBtn}>
+            {captchaBox}
+            <button type="submit" disabled={loading || lockLeft > 0 || captchaMissing} aria-busy={loading} className={primaryBtn}>
               {submitContent(auth.signInBtn, <ArrowRight className="h-4 w-4" aria-hidden="true" />)}
             </button>
             {lockLeft > 0 && (
@@ -717,7 +757,7 @@ Message: ${errorDetails.sanitizedMessage}${
           </form>
         )}
 
-        {/* Sign up closed until custom SMTP (lib/auth/email-sending.ts) */}
+        {/* Sign up closed until the server says auth letters can be sent (lib/auth/capabilities.ts) */}
         {step === "form" && mode === "signUp" && !emailOpen && (
           <div role="tabpanel" aria-labelledby="auth-tab-signUp" data-testid="signup-closed" className="space-y-2 rounded-xl border border-line/60 bg-s1/60 p-4 text-center">
             <p className="text-sm font-semibold text-tx">{auth.signUpClosedTitle}</p>
@@ -758,7 +798,8 @@ Message: ${errorDetails.sanitizedMessage}${
                 </span>
               }
             />
-            <button type="submit" disabled={loading || !consentAccepted} aria-busy={loading} className={primaryBtn}>
+            {captchaBox}
+            <button type="submit" disabled={loading || !consentAccepted || captchaMissing} aria-busy={loading} className={primaryBtn}>
               {submitContent(auth.signUpBtn, <ArrowRight className="h-4 w-4" aria-hidden="true" />)}
             </button>
             <p data-testid="login-age-note" className="text-center text-[11px] leading-snug text-mu/80">
@@ -771,7 +812,8 @@ Message: ${errorDetails.sanitizedMessage}${
         {step === "form" && mode === "forgot" && (
           <form onSubmit={handleForgot} className="space-y-4" noValidate>
             {emailField}
-            <button type="submit" disabled={loading} aria-busy={loading} className={primaryBtn}>
+            {captchaBox}
+            <button type="submit" disabled={loading || captchaMissing} aria-busy={loading} className={primaryBtn}>
               {submitContent(auth.sendResetBtn, <Mail className="h-4 w-4" aria-hidden="true" />)}
             </button>
             <div className="text-center">

@@ -1,3 +1,4 @@
+import { REGISTRATION_DRAFT_KEY } from "@/lib/auth/registration-draft";
 import { eraseFenced } from "./space-fence";
 import { exportAcademyProgress, type AcademyExport } from "./academy-progress";
 import { AppStorage, parseKey, validateUserId, STORAGE_SCHEMA_KEY, GUEST_SPACE_ID } from "./index";
@@ -125,7 +126,8 @@ export function listGuestDataKeys(): string[] {
   const keys: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (!k || !k.startsWith("ayra_") || k === STORAGE_SCHEMA_KEY) continue;
+    // AUTH-PR2: the registration draft is not the guest's profile (never exported, copied or erased with it)
+    if (!k || !k.startsWith("ayra_") || k === STORAGE_SCHEMA_KEY || k === REGISTRATION_DRAFT_KEY) continue;
     const parsed = parseKey(k);
     if (parsed.isGuest && !parsed.isDevice) keys.push(k);
   }

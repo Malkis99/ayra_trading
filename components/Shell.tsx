@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useCallback, useState } from "react";
+import React, { useEffect, useCallback, useMemo, useState } from "react";
 import { Logo } from "@/components/brand/Logo";
 import { SiteFooter } from "@/components/brand/SiteFooter";
 import profileLayout from "@/components/profile/ProfileLayout.module.css";
@@ -23,6 +23,7 @@ import { SyncConflictDialog } from "@/components/journal/SyncConflictDialog";
 import { AuthProvider, useAuth } from "@/lib/auth/auth-context";
 import { useApp } from "@/lib/context";
 import { hasCloudNickname, postLoginRouterUrl, POST_LOGIN_ROUTER } from "@/lib/auth/routing";
+import { readDraft } from "@/lib/auth/registration-draft";
 import { SpaceChangeBanner } from "./SpaceChangeBanner";
 import { DeletedAccountNotice } from "@/components/settings/DeletedAccountNotice";
 import { OwnerDiagnosticsBlock } from "@/components/OwnerDiagnosticsBlock";
@@ -105,7 +106,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
     profileStatus,
   } = useAuth();
 
-  const isPublicPath = ["/login", "/auth/", "/legal/terms", "/legal/privacy", "/logout"].some(
+  const isPublicPath = ["/login", "/auth/", "/verify-email", "/legal/terms", "/legal/privacy", "/logout"].some(
     (p) => pathname?.startsWith(p)
   );
 
@@ -119,7 +120,9 @@ function ShellContent({ children }: { children: React.ReactNode }) {
   // must not see app pages such as Home: the post-login router decides where it goes.
   const isOnboardingPath = pathname === "/awakening" || pathname === "/profile-select";
   // Sign-in screens live in the "universe": no sidebar, top bar or bottom navigation, never the app skeleton.
-  const isAuthScreen = pathname === "/login" || Boolean(pathname?.startsWith("/auth/"));
+  const isAuthScreen = pathname === "/login" || pathname === "/verify-email" || Boolean(pathname?.startsWith("/auth/"));
+  // AUTH-PR2: someone who registered and has no session yet (Confirm email ON) does the onboarding into the draft
+  const registering = useMemo(() => isGuest && pathname === "/awakening" && Boolean(readDraft()), [isGuest, pathname]);
   const mustUsePostLoginRouter =
     authState === "authenticated" &&
     Boolean(user) &&
@@ -142,7 +145,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
 
     // 2. If Supabase IS configured, no session, and !guestDismissed, send to /login.
     // Home stays open for such visitors and shows only public content.
-    if (isConfigured && isGuest && !guestDismissed && !isPublicPath && pathname !== "/") {
+    if (isConfigured && isGuest && !guestDismissed && !isPublicPath && !registering && pathname !== "/") {
       const nextParam = pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
       router.replace(`/login${nextParam}`);
       return;
@@ -165,6 +168,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
     isGuest,
     guestDismissed,
     isPublicPath,
+    registering,
     pathname,
     user,
     profile,
