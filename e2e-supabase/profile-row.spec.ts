@@ -7,7 +7,8 @@ const FAKE_SUPABASE = "http://127.0.0.1:54329";
 async function requestMagicLink(page: Page, email: string): Promise<string> {
   await page.goto("/login");
   await submitRegistration(page, email);
-  await expect(page.locator("#otp-input")).toBeVisible();
+  // AUTH-PR2: no session yet — the onboarding (draft) comes first; the letter is already sent
+  await page.waitForURL((u) => u.pathname === "/awakening");
   const res = await page.request.get(`${FAKE_SUPABASE}/__test/last-link?email=${encodeURIComponent(email)}`);
   return (await res.json()).link;
 }

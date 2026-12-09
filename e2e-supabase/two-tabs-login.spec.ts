@@ -9,7 +9,8 @@ const FAKE_SUPABASE = "http://127.0.0.1:54329";
 async function requestMagicLink(page: Page, email: string): Promise<string> {
   await page.goto("/login");
   await submitRegistration(page, email);
-  await expect(page.locator("#otp-input")).toBeVisible();
+  // AUTH-PR2: no session yet — the onboarding (draft) comes first; the letter is already sent
+  await page.waitForURL((u) => u.pathname === "/awakening");
   const res = await page.request.get(`${FAKE_SUPABASE}/__test/last-link?email=${encodeURIComponent(email)}`);
   expect(res.ok()).toBeTruthy();
   return (await res.json()).link;
@@ -38,7 +39,7 @@ async function trackPaths(page: Page) {
 // "profile-fails": the first profile reads fail (slow/cold database on production) — the case where
 // Shell used to wait for a loaded profile forever while Home was already shown.
 for (const variant of ["callback", "callback-next-root", "callback-next-journal", "root", "profile-fails"] as const) {
-  test(`incognito: tab A on /login, tab B opens the email link (${variant}) -> /awakening`, async ({ context }) => {
+  test(`incognito: tab A registered (onboarding), tab B opens the email link (${variant}) -> /awakening`, async ({ context }) => {
     const lines: string[] = [];
     const tabA = await context.newPage();
     collectAuthLogs(tabA, "A", lines);
@@ -68,12 +69,10 @@ for (const variant of ["callback", "callback-next-root", "callback-next-journal"
     // Home must never be shown to this signed-in account before its onboarding (not even briefly)
     expect(await tabB.evaluate(() => (window as any).__paths?.length ?? 0)).toBe(0);
 
-    // Tab A keeps offering "Continue here", which uses the same router
+    // AUTH-PR2: tab A was in the registration onboarding (no session); the sign-in in tab B hands it to the same router
     await tabA.bringToFront();
-    const continueHere = tabA.getByRole("button", { name: "Продолжить здесь" });
-    await expect(continueHere).toBeVisible({ timeout: 5000 });
-    await continueHere.click();
     await tabA.waitForURL("**/awakening**", { timeout: 8000 });
+    expect(await tabA.evaluate(() => localStorage.getItem("ayra_registration_draft"))).toBeNull();
   });
 }
 

@@ -11,14 +11,20 @@ const q = (email: string) => encodeURIComponent(email);
 const lastCode = async (request: APIRequestContext, email: string) => (await (await request.get(`${FAKE_SUPABASE}/__test/last-code?email=${q(email)}`)).json()).code as string | null;
 const profileId = async (request: APIRequestContext, email: string) => (await (await request.get(`${FAKE_SUPABASE}/__test/profile?email=${q(email)}`)).json()).id as string;
 
-/** Registers with the code typed by hand (not the link) and passes onboarding. */
+/** AUTH-PR2: the code from the letter on /verify-email (typed by hand, not the link). */
+async function enterSignupCode(page: Page, request: APIRequestContext, email: string) {
+  await page.waitForURL((u) => u.pathname === "/verify-email", { timeout: 15000 });
+  await page.fill("#verify-code", (await lastCode(request, email))!);
+  await page.getByTestId("verify-submit").click();
+}
+
+/** Registers: no session yet, so the onboarding comes first (a draft on the device), then the code; lands on Home. */
 async function register(page: Page, request: APIRequestContext, email: string, nickname: string) {
   await page.goto("/login");
   await submitRegistration(page, email);
-  await expect(page.locator("#otp-input")).toBeVisible();
-  await page.fill("#otp-input", (await lastCode(request, email))!);
-  await page.getByRole("button", { name: "Подтвердить" }).click();
-  await completeOnboarding(page, nickname);
+  await completeOnboarding(page, nickname, { after: "none" });
+  await enterSignupCode(page, request, email);
+  await page.waitForURL((u) => u.pathname === "/", { timeout: 15000 });
 }
 
 async function plainSignOut(page: Page) {
@@ -57,11 +63,11 @@ test.describe("Login: e-mail + password", () => {
     await page.fill("#password-input", TEST_PASSWORD);
     await shot(page, "login-signup-1440");
     await page.click("button[type='submit']");
-    await expect(page.getByTestId("login-subtitle")).toContainText(`Мы отправили код на ${email}`);
-    await expect(page.getByTestId("existing-account-hint")).toBeVisible();
-    await page.fill("#otp-input", (await lastCode(request, email))!);
-    await page.getByRole("button", { name: "Подтвердить" }).click();
-    await completeOnboarding(page, `LoginPw${Date.now() % 100000}`);
+    // AUTH-PR2: no session until the code; the onboarding first (nothing reaches the cloud), then the code
+    await completeOnboarding(page, `LoginPw${Date.now() % 100000}`, { after: "none" });
+    await expect(page.getByTestId("verify-sent-to")).toContainText("L***@example.com");
+    await enterSignupCode(page, request, email);
+    await page.waitForURL((u) => u.pathname === "/", { timeout: 15000 });
     const userId = await profileId(request, email);
 
     // a trade with cloud sync on
@@ -167,22 +173,26 @@ test.describe("Login: e-mail + password", () => {
     await other.close();
   });
 
-  test("sign-up with an e-mail that has an account: the same code screen, no letter; not confirmed e-mail: send the code again", async ({ page, request }) => {
+  test("sign-up with an e-mail that has an account: the same path (onboarding, code screen), no letter; not confirmed e-mail: send the code again", async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const email = `Exists_${Date.now()}@example.com`;
     await register(page, request, email, `Exst${Date.now() % 100000}`);
     await plainSignOut(page);
     const codeBefore = await lastCode(request, email);
     await submitRegistration(page, email, "another password");
-    await expect(page.getByTestId("login-subtitle")).toContainText(`Мы отправили код на ${email}`);
-    await expect(page.getByTestId("existing-account-hint")).toContainText("Если у этой почты уже есть аккаунт");
+    // the same answer as for a new e-mail: the onboarding, then the code screen with the «account exists?» hint
+    await page.waitForURL((u) => u.pathname === "/awakening", { timeout: 10000 });
+    await page.goto("/verify-email");
+    await expect(page.getByTestId("verify-email")).toContainText("Если аккаунт с этой почтой уже есть");
     expect(await lastCode(request, email)).toBe(codeBefore); // no letter for a taken e-mail
+    await page.getByTestId("verify-discard").click();
+    await page.getByTestId("verify-discard-yes").click();
 
     // registered but never confirmed: sign-in says so only after the right password, and offers the code again
     const fresh = `Unconf_${Date.now()}@example.com`;
     await page.goto("/login");
     await submitRegistration(page, fresh);
-    await expect(page.locator("#otp-input")).toBeVisible();
+    await page.waitForURL((u) => u.pathname === "/awakening", { timeout: 10000 });
     const firstCode = await lastCode(request, fresh);
     await page.goto("/login");
     await submitPasswordSignIn(page, fresh, "wrong password");
@@ -209,7 +219,9 @@ test.describe("Login: e-mail + password", () => {
     await shot(page, "login-signup-360");
     const email = `Narrow_${Date.now()}@example.com`;
     await submitRegistration(page, email);
-    await expect(page.locator("#otp-input")).toBeVisible();
+    await page.waitForURL((u) => u.pathname === "/awakening", { timeout: 10000 });
+    await page.goto("/verify-email");
+    await expect(page.locator("#verify-code")).toBeVisible();
     expect(await overflow()).toBeLessThanOrEqual(0);
     await shot(page, "login-code-360");
     await page.goto("/login");

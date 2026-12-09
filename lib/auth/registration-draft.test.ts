@@ -20,12 +20,12 @@ beforeEach(() => {
 afterEach(() => AppStorage.setUserId(null));
 
 describe("AUTH-PR2 registration draft", () => {
-  it("holds a random id, the normalized e-mail, times and fresh onboarding; 7 days", () => {
+  it("holds a random id, the e-mail as typed (trimmed), times and fresh onboarding; 7 days", () => {
     const now = new Date("2026-12-09T10:00:00Z");
     const a = createDraft("  Alex@Example.COM ", now);
     const b = createDraft("alex@example.com", now);
     expect(a.id).not.toBe(b.id);
-    expect(a.email).toBe("alex@example.com");
+    expect(a.email).toBe("Alex@Example.COM");
     expect(Date.parse(a.expiresAt) - Date.parse(a.createdAt)).toBe(DRAFT_TTL_MS);
     expect(a.onboarding.status).toBe("none");
     expect(a.name).toBe("");

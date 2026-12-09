@@ -39,13 +39,13 @@ test.describe("AUTH-PR2 registration with a local onboarding", () => {
     await expect(page.locator('input[placeholder="A-Z a-z 0-9 _ . -"]')).toHaveValue("");
     expect(await page.evaluate(() => localStorage.getItem("ayra_mock_auth_v1"))).toBeNull();
     const d0 = await draft(page);
-    expect(d0.email).toBe("pr2_new@example.com");
+    expect(d0.email).toBe("Pr2_New@Example.com");
     expect(JSON.stringify(d0)).not.toContain("test-password");
 
     // «Начать» on the finale leads to the code screen, not into the app
     await completeOnboarding(page, "PrTwoNew", { after: "none" });
     await page.waitForURL((u) => u.pathname === "/verify-email");
-    await expect(page.getByTestId("verify-sent-to")).toContainText("p***@example.com");
+    await expect(page.getByTestId("verify-sent-to")).toContainText("P***@Example.com");
     expect((await draft(page)).onboarding.status).toBe("done");
     // the guest's own game was not changed by the onboarding
     expect(JSON.parse((await page.evaluate(() => localStorage.getItem("ayra_demo_v1")))!).name).toBe("GuestZed");

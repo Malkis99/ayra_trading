@@ -9,6 +9,8 @@ export const DEVICE_KEYS = [
   "ayra_guest_dismissed",
   "ayra_guest_banner_dismissed",
   "ayra_awakening_lease",
+  // AUTH-PR2: the registration onboarding's own lease (a tab id and a time only)
+  "ayra_registration_lease",
   "ayra_auth_event",
   "ayra_space_event",
   "ayra_had_session",

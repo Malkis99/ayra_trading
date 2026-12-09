@@ -31,6 +31,8 @@ import {
   isLeaseOwner,
   getLeaseInfo,
   HEARTBEAT_INTERVAL_MS,
+  AWAKENING_LEASE_KEY,
+  REGISTRATION_LEASE_KEY,
 } from "@/lib/auth/awakening-lease";
 import { currentTabId, authTabChannel } from "@/lib/auth/tab-channel";
 import { AppStorage } from "@/lib/storage";
@@ -46,6 +48,7 @@ import { AnswerCard, optionIcon } from "@/components/awakening/AnswerCard";
 import { TimezoneSelect } from "@/components/TimezoneSelect";
 import { useRegistrationOnboarding } from "@/lib/auth/use-registration-draft";
 import { readDraft } from "@/lib/auth/registration-draft";
+import { postLoginRouterUrl } from "@/lib/auth/routing";
 
 /** Set once the finale animation has played (per storage space), so a reload shows the final frame at once. */
 const FINALE_PLAYED_KEY = "ayra_awakening_finale_played";
@@ -64,11 +67,16 @@ export default function AwakeningPage() {
 
   // AUTH-PR2: registered, no session yet (the e-mail is confirmed after the onboarding): everything goes into the
   // registration draft, never into the guest's game on this device (lib/auth/use-registration-draft.ts)
-  const [draftAtStart] = useState(() => !isEditMode && readDraft() !== null);
+  const [draftAtStart] = useState(() => !isEditMode && !user && readDraft() !== null);
   const reg = useRegistrationOnboarding(draftAtStart);
   const registering = draftAtStart && !user && reg.gameState !== null;
+  const leaseKey = draftAtStart ? REGISTRATION_LEASE_KEY : AWAKENING_LEASE_KEY;
   const { gameState, saveOnboardingAnswer, setOnboardingStep, completeOnboarding, updateAvatarAppearance, updateMinorMode } =
     registering && reg.gameState ? { ...reg, gameState: reg.gameState } : game;
+  // signed in meanwhile (the code entered in another tab): the post-login router applies the draft and decides
+  useEffect(() => {
+    if (draftAtStart && user) router.replace(postLoginRouterUrl());
+  }, [draftAtStart, user, router]);
 
   const [step, setStep] = useState<number>(gameState.onboarding.step || 1);
   const [subStep, setSubStep] = useState<number>(gameState.onboarding.subStep || 0);
@@ -102,16 +110,16 @@ export default function AwakeningPage() {
   // Lease management & multi-tab protection
   useEffect(() => {
     // Attempt lease acquisition on mount
-    const acquired = acquireLease(currentTabId);
+    const acquired = acquireLease(currentTabId, leaseKey);
     if (!acquired) {
       setIsReadOnly(true);
     }
 
     // Heartbeat renewal timer
     const interval = setInterval(() => {
-      const owner = isLeaseOwner(currentTabId);
+      const owner = isLeaseOwner(currentTabId, leaseKey);
       if (owner) {
-        renewLease(currentTabId);
+        renewLease(currentTabId, leaseKey);
         setIsReadOnly(false);
       } else {
         setIsReadOnly(true);
@@ -120,8 +128,8 @@ export default function AwakeningPage() {
 
     // Storage event listener for lease or tab channel changes
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === "ayra_awakening_lease") {
-        const owner = isLeaseOwner(currentTabId);
+      if (e.key === leaseKey) {
+        const owner = isLeaseOwner(currentTabId, leaseKey);
         setIsReadOnly(!owner);
       }
     };
@@ -129,13 +137,13 @@ export default function AwakeningPage() {
 
     const unsubscribeChannel = authTabChannel.subscribe((msg) => {
       if (msg.type === "AUTH_CLAIMED") {
-        const owner = isLeaseOwner(currentTabId);
+        const owner = isLeaseOwner(currentTabId, leaseKey);
         setIsReadOnly(!owner);
       }
     });
 
     // A reload or closing the tab frees the lease at once (otherwise the reloaded page would wait for the TTL in read-only mode)
-    const handlePageHide = () => releaseLease(currentTabId);
+    const handlePageHide = () => releaseLease(currentTabId, leaseKey);
     window.addEventListener("pagehide", handlePageHide);
 
     return () => {
@@ -143,9 +151,9 @@ export default function AwakeningPage() {
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("pagehide", handlePageHide);
       unsubscribeChannel();
-      releaseLease(currentTabId);
+      releaseLease(currentTabId, leaseKey);
     };
-  }, []);
+  }, [leaseKey]);
 
   // Auto focus "Continue here" button when becoming read-only
   useEffect(() => {
@@ -155,7 +163,7 @@ export default function AwakeningPage() {
   }, [isReadOnly]);
 
   const handleStealLease = () => {
-    stealLease(currentTabId);
+    stealLease(currentTabId, leaseKey);
     setIsReadOnly(false);
 
     // Re-read latest onboarding state from AppStorage before continuing

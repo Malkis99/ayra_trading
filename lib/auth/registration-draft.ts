@@ -5,7 +5,8 @@ import { DEFAULT_AVATAR_APPEARANCE, validateAvatarAppearance, type AvatarAppeara
 /**
  * AUTH 2.0 / AUTH-PR2 — the registration draft: what a person who has just registered (Confirm email ON: no session
  * until the code from the letter) does on this device before the code. It lives in the guest space under its own key,
- * apart from the guest's game, journal and progress, and holds only: a random id, the e-mail as typed (NOT a verified
+ * apart from the guest's game, journal and progress, and holds only: a random id, the e-mail as typed (the auth server
+ * gets it exactly as at sign-up; compared case-insensitively — NOT a verified
  * identity — lib/auth/registration-bind.ts checks the server's), times, and the onboarding answers. Never a password,
  * a token or a code. It is kept 7 days (owner decision 2026-12-08).
  */
@@ -61,7 +62,7 @@ function clean(raw: unknown): RegistrationDraft | null {
   return {
     v: 1,
     id: d.id,
-    email: normalizeEmail(d.email),
+    email: d.email.trim(),
     createdAt: d.createdAt,
     expiresAt: d.expiresAt,
     codeSentAt: typeof d.codeSentAt === "string" ? d.codeSentAt : undefined,
@@ -89,7 +90,7 @@ export function createDraft(email: string, now = new Date(), keep?: Registration
   return {
     v: 1,
     id: newId(),
-    email: normalizeEmail(email),
+    email: email.trim(),
     createdAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + DRAFT_TTL_MS).toISOString(),
     codeSentAt: now.toISOString(),
