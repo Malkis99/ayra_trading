@@ -14,6 +14,7 @@ import { DeleteAccountDialog } from "@/components/settings/DeleteAccountDialog";
 import { EmailStatus } from "@/components/settings/EmailStatus";
 import { accountDeletionEnabled } from "@/lib/account-deletion/flag";
 import { OwnerDiagnosticsBlock } from "@/components/OwnerDiagnosticsBlock";
+import { Button } from "@/components/ui";
 import { DeviceDataCard } from "@/components/DeviceDataCard";
 import { JournalSettingsCard } from "@/components/JournalSettingsCard";
 import { CloudSyncCard } from "@/components/settings/CloudSyncCard";
@@ -83,6 +84,7 @@ function AccountSection() {
     return () => { alive = false; };
   }, [deletionOn, user]);
   const [passwordSaved, setPasswordSaved] = React.useState(false);
+  const [returnToDelete, setReturnToDelete] = React.useState(false);
 
   return (
     <div className="card space-y-4">
@@ -136,28 +138,52 @@ function AccountSection() {
                 <span>{user.hasPassword ? dict.account.password.change : dict.account.password.create}</span>
               </button>
             </div>
-            {deletionOn ? (
-              <button type="button" onClick={() => setDeleteOpen(true)} data-testid="delete-account-open"
-                className="btn-ghost inline-flex cursor-pointer items-center gap-1.5 border border-red-500/40 px-3.5 py-2 text-xs text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
-                <Trash2 size={14} aria-hidden="true" />
-                <span>{deletionPending ? dict.account.deletion.continue : dict.account.deletion.open}</span>
-              </button>
-            ) : (
-              <span className="rounded-lg border border-line bg-s1 px-2.5 py-1 text-[11px] text-mu" title="T7d">
-                {dict.account.deleteAccountSoon}
-              </span>
-            )}
           </div>
-          {deletionOn && deletionPending && (
-            <p className="rounded-xl border border-vi/40 bg-pri/20 p-3 text-xs text-tx" data-testid="delete-account-unfinished">{dict.account.deletion.unfinished}</p>
+
+          {/* F2-B: deleting the account — shown only once the owner has turned it on (the server part is in place) */}
+          {deletionOn && (
+            <section className="space-y-3 rounded-xl border border-danger/30 bg-danger/5 p-3.5" aria-labelledby="delete-account-zone-title"
+              data-testid="delete-account-zone">
+              <div className="space-y-1">
+                <h5 id="delete-account-zone-title" className="text-xs font-semibold text-tx">{dict.account.deletion.zoneTitle}</h5>
+                <p className="text-xs text-mu">{dict.account.deletion.zoneLead}</p>
+              </div>
+              {deletionPending && (
+                <p className="rounded-xl border border-vi/40 bg-pri/20 p-3 text-xs text-tx" data-testid="delete-account-unfinished">{dict.account.deletion.unfinished}</p>
+              )}
+              <Button variant="danger" size="sm" onClick={() => setDeleteOpen(true)} data-testid="delete-account-open">
+                <Trash2 size={14} aria-hidden="true" className="mr-1.5 inline" />
+                {deletionPending ? dict.account.deletion.continue : dict.account.deletion.open}
+              </Button>
+            </section>
           )}
-          {deletionOn && <DeleteAccountDialog isOpen={deleteOpen} onClose={() => setDeleteOpen(false)} resuming={deletionPending} />}
+          {deletionOn && (
+            <DeleteAccountDialog
+              isOpen={deleteOpen}
+              onClose={() => setDeleteOpen(false)}
+              resuming={deletionPending}
+              onNeedPassword={() => {
+                // no password and no auth letters: create one, then come straight back to the deletion
+                setDeleteOpen(false);
+                setPasswordSaved(false);
+                setReturnToDelete(true);
+                setPasswordOpen(true);
+              }}
+            />
+          )}
           <SetPasswordDialog
             isOpen={passwordOpen}
-            onClose={() => setPasswordOpen(false)}
+            onClose={() => {
+              setPasswordOpen(false);
+              setReturnToDelete(false);
+            }}
             onSaved={() => {
               setPasswordOpen(false);
               setPasswordSaved(true);
+              if (returnToDelete) {
+                setReturnToDelete(false);
+                setDeleteOpen(true);
+              }
             }}
           />
         </div>

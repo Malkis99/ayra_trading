@@ -124,6 +124,10 @@ async function deletedHere(page: Page) {
 }
 const guestKept = { drafts: 1, focus: 1 };
 
+/** AUTH 2.0: the server says auth letters cannot be sent here (no SMTP yet) — what Production has today. */
+const lettersOff = (page: Page) =>
+  page.route("**/api/auth/capabilities", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ email: false, captchaSiteKey: null }) }));
+
 async function openDelete(page: Page) {
   await page.goto("/settings/account");
   await page.getByTestId("delete-account-open").click();
@@ -185,6 +189,106 @@ test.describe("Q4.7-Б1 deleting one's own account (fake Supabase)", () => {
     expect(await live(request, a.email)).toBe(0);
     await otherCtx.close();
     await secondCtx.close();
+  });
+
+  test("F2-B on a phone (390 px) and on a desktop: the deletion block, the dialog, a wrong password, then the whole path; no stub, no technical hint", async ({ page, request }) => {
+    const shots = process.env.SHOT_DIR;
+    const a = await account(page, request, "DelPhone");
+    await putFiles(request, a.email, 2);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/settings/account");
+    await expect(page.getByTestId("delete-account-zone")).toContainText("Удаление аккаунта");
+    await expect(page.getByText(/скоро|T7d/i)).toHaveCount(0);
+    if (shots) await page.screenshot({ path: `${shots}/f2b-settings-1440.png`, fullPage: true });
+    await page.getByTestId("delete-account-open").click();
+    if (shots) await page.screenshot({ path: `${shots}/f2b-dialog-1440.png` });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/settings/account");
+    await expect(page.getByTestId("delete-account-zone")).toBeVisible();
+    const noHScroll = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+    expect(noHScroll).toBe(true);
+    if (shots) await page.screenshot({ path: `${shots}/f2b-settings-390.png`, fullPage: true });
+    await page.getByTestId("delete-account-open").click();
+    const dialog = page.getByTestId("delete-account-dialog");
+    await expect(dialog).toBeVisible();
+    // the sheet fits the phone: the submit button is reachable and inside the screen width
+    await page.getByTestId("delete-account-submit").scrollIntoViewIfNeeded();
+    const box = await page.getByTestId("delete-account-submit").boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+    if (shots) await page.screenshot({ path: `${shots}/f2b-dialog-390.png` });
+    await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await page.getByTestId("delete-account-password").fill("not-the-password");
+    await page.getByTestId("delete-account-submit").click();
+    await expect(page.getByTestId("delete-account-error")).toHaveAttribute("data-code", "wrong_password");
+    if (shots) await page.screenshot({ path: `${shots}/f2b-dialog-error-390.png` });
+    expect((await deletion(request, a.email)).deletion).toBeNull();
+    await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
+    await page.getByTestId("delete-account-submit").click();
+    await deletedHere(page);
+    if (shots) await page.screenshot({ path: `${shots}/f2b-deleted-390.png` });
+    expect(await files(request, a.userId)).toHaveLength(0);
+    expect((await deletion(request, a.email)).exists).toBe(false);
+  });
+
+  test("AUTH 2.0, letters off (no SMTP) and a password: only the password is offered (no code that cannot arrive); a wrong one is refused, the right one deletes", async ({ page, request }) => {
+    const a = await account(page, request, "dl_nosmtp_pw"); // registered while letters work (registration needs them)
+    await lettersOff(page); // from now on the server says: no letters
+    await openDelete(page);
+    await expect(page.getByTestId("delete-account-password")).toBeVisible();
+    await expect(page.getByTestId("delete-account-switch-proof")).toHaveCount(0);
+    await expect(page.getByTestId("delete-account-send-code")).toHaveCount(0);
+    await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await page.getByTestId("delete-account-password").fill("not the password");
+    await page.getByTestId("delete-account-submit").click();
+    await expect(page.getByTestId("delete-account-error")).toHaveAttribute("data-code", "wrong_password");
+    expect((await deletion(request, a.email)).deletion).toBeNull();
+    await page.getByTestId("delete-account-password").fill(TEST_PASSWORD);
+    await page.getByTestId("delete-account-submit").click();
+    await deletedHere(page);
+    expect((await deletion(request, a.email)).exists).toBe(false);
+  });
+
+  test("AUTH 2.0, letters off and no password: «Create a password» first, then straight back to the deletion; the new password deletes", async ({ page, request }) => {
+    const a = await account(page, request, "dl_nosmtp_nopw");
+    await lettersOff(page);
+    await request.get(`${FAKE_SUPABASE}/__test/clear-password?email=${encodeURIComponent(a.email)}`);
+    await page.reload(); // the session now says: no password
+    await openDelete(page);
+    await expect(page.getByTestId("delete-account-needs-password")).toBeVisible();
+    await expect(page.getByTestId("delete-account-send-code")).toHaveCount(0);
+    await expect(page.getByTestId("delete-account-submit")).toBeDisabled();
+    await page.getByTestId("delete-account-set-password").click();
+    const dialog = page.getByTestId("set-password-dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("password-new").fill("a brand new password 1");
+    await dialog.getByTestId("password-save").click();
+    // back in the deletion, now with the password
+    await expect(page.getByTestId("delete-account-dialog")).toBeVisible();
+    await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await page.getByTestId("delete-account-password").fill("a brand new password 1");
+    await page.getByTestId("delete-account-submit").click();
+    await deletedHere(page);
+    expect((await deletion(request, a.email)).exists).toBe(false);
+  });
+
+  test("AUTH 2.0, letters on and no password: the one-time code from the e-mail (no password detour); a wrong code is refused", async ({ page, request }) => {
+    const a = await account(page, request, "dl_smtp_nopw");
+    await request.get(`${FAKE_SUPABASE}/__test/clear-password?email=${encodeURIComponent(a.email)}`);
+    await page.reload();
+    await openDelete(page);
+    await expect(page.getByTestId("delete-account-needs-password")).toHaveCount(0);
+    await page.getByTestId("delete-account-phrase").fill("УДАЛИТЬ");
+    await page.getByTestId("delete-account-send-code").click();
+    await expect(page.getByTestId("delete-account-code-sent")).toBeVisible();
+    await page.getByTestId("delete-account-code").fill("000000");
+    await page.getByTestId("delete-account-submit").click();
+    await expect(page.getByTestId("delete-account-error")).toBeVisible();
+    expect((await deletion(request, a.email)).exists).toBe(true);
+    const code = (await (await request.get(`${FAKE_SUPABASE}/__test/last-code?email=${encodeURIComponent(a.email)}`)).json()).code as string;
+    await page.getByTestId("delete-account-code").fill(code);
+    await page.getByTestId("delete-account-submit").click();
+    await deletedHere(page);
   });
 
   test("some files cannot be removed: «retry» with what is left, the account kept and closed to writes; the retry finishes", async ({ page, request }) => {

@@ -69,6 +69,11 @@ test.describe("T7a.1 Auth & Screen Routing (Mock Mode)", () => {
 
     // Go to Settings and Log Out
     await page.goto("/settings/account");
+    // F2-B: with the deletion flag off (as in Production until the owner turns it on) no deletion block and no
+    // «coming soon» stub or technical hint is shown
+    await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
+    await expect(page.getByTestId("delete-account-zone")).toHaveCount(0);
+    await expect(page.getByText(/скоро|T7d/i)).toHaveCount(0);
     await page.click("button:has-text('Выйти')");
 
     // Unauthenticated user trying to access /settings should be redirected to /login
