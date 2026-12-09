@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { AlertTriangle, Compass, FileText, HardDrive, KeyRound, LogIn, LogOut, Shield, Trash2, User, UserPen } from "lucide-react";
+import { AlertTriangle, Compass, FileText, HardDrive, KeyRound, LogIn, Shield, Trash2, User, UserPen } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -73,7 +73,7 @@ function ProfileSection() {
 
 function AccountSection() {
   const { dict, lang } = useApp();
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const [passwordOpen, setPasswordOpen] = React.useState(false);
   // Q4.7-Б1: deleting the account (on only after the owner applied 0023); an unfinished deletion is shown to continue it
   const deletionOn = accountDeletionEnabled();
@@ -126,16 +126,6 @@ function AccountSection() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <div className="flex flex-wrap items-center gap-2">
-              {/* SETTINGS 2.0: on wide screens Sign out is at the bottom of the sidebar; phones have no sidebar */}
-              <button
-                type="button"
-                onClick={() => signOut()}
-                className="btn-ghost inline-flex cursor-pointer items-center gap-1.5 border border-line px-3.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi md:hidden"
-                data-testid="settings-sign-out"
-              >
-                <LogOut size={14} aria-hidden="true" />
-                <span>{dict.account.signOutBtn}</span>
-              </button>
               <button
                 type="button"
                 onClick={() => {
