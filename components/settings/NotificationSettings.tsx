@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { LogIn } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { useAuth } from "@/lib/auth/auth-context";
 import { Toggle } from "@/components/ui/forms/choice";
@@ -16,7 +18,17 @@ import { errorKind } from "@/lib/notifications/use-notifications";
 export function NotificationSettings() {
   const { user, profile } = useAuth();
   const { dict } = useApp();
-  return user ? <AccountSettings key={user.id} userId={user.id} timezone={profile?.timezone ?? "UTC"} /> : <p className="card text-sm text-mu">{dict.notifications.signIn}</p>;
+  if (user) return <AccountSettings key={user.id} userId={user.id} timezone={profile?.timezone ?? "UTC"} />;
+  // a guest: what it needs, and the way to it
+  return (
+    <div className="card flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between" data-testid="notifications-guest">
+      <p className="text-sm text-mu">{dict.notifications.signIn}</p>
+      <Link href="/login" className="btn inline-flex items-center justify-center gap-1.5 self-start px-3.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi sm:self-auto">
+        <LogIn size={14} aria-hidden="true" />
+        <span>{dict.publicHome.signInBtn}</span>
+      </Link>
+    </div>
+  );
 }
 
 function AccountSettings({ userId, timezone }: { userId: string; timezone: string }) {

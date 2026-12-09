@@ -72,9 +72,12 @@ test("custom overnight session stays local with reminders disabled; standard Lon
 });
 
 test("account library and V3 export stay isolated through A → B → Guest → A",async({browser,request})=>{
+  // three sign-ins (two of them new accounts with the full onboarding, AUTH-PR2) in one test: measured 27.8–28.0 s in CI
+  // on main 033f232 against the 30 s default — a time budget for the steps, not a behaviour under test
+  test.setTimeout(90_000);
   const ctx=await browser.newContext({viewport:{width:390,height:1000}});await stubTradingView(ctx,"ok");const page=await ctx.newPage(),stamp=Date.now();try{
     const account=async(email:string,first:boolean)=>{await signIn(page,email);if(first)await completeOnboarding(page,`Catalog${Date.now()%10000000}`);const profile=await(await request.get(`http://127.0.0.1:54329/__test/profile?email=${encodeURIComponent(email)}`)).json();await page.evaluate(id=>localStorage.setItem(`ayra:${id}:ayra_market_watchlist`,JSON.stringify({version:1,ids:["eurusd","gold"]})),profile.id);await page.goto("/market?tab=watchlist");await expect(page.getByTestId("focus-manage-poi")).toBeEnabled();return profile.id as string;};
-    const out=async()=>{await page.goto("/settings/account");await page.getByRole("button",{name:"Выйти",exact:true}).click();await expect(page).toHaveURL(/\/login/);};
+    const out=async()=>{/* SETTINGS 2.0: on a phone «Sign out» is in the profile menu */await page.goto("/journal");await page.getByRole("button",{name:"Профиль",exact:true}).click();await page.getByTestId("profile-menu-sign-out").click();await expect(page).toHaveURL(/\/login/);};
     const a=`CatalogA_${stamp}@example.com`,b=`CatalogB_${stamp}@example.com`;const id=await account(a,true);await create(page,"poi","Account A concept");await pick(page,"poi","Account A concept");await out();await account(b,true);await manage(page,"poi");await expect(page.getByTestId("focus-catalog-editor")).toContainText("Пользовательских значений пока нет");await out();
     await open(page);await create(page,"poi","Guest concept");await pick(page,"poi","Guest concept");await account(a,false);await expect(page.getByTestId("market-focus-poi")).toContainText("Account A concept");await manage(page,"poi");await expect(page.getByTestId("focus-catalog-editor")).not.toContainText("Guest concept");
     expect((await rows(page,`account:${id}`)).entries[0].version).toBe(3);

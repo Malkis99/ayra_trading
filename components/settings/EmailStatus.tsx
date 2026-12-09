@@ -33,7 +33,7 @@ export function EmailStatus() {
   const t = dict.account;
   if (!status.confirmedAt) {
     return (
-      <span data-testid="email-status" data-state="unconfirmed" className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+      <span data-testid="email-status" data-state="unconfirmed" className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
         <AlertCircle size={12} aria-hidden="true" />
         {t.emailNotConfirmed}
       </span>
@@ -44,7 +44,7 @@ export function EmailStatus() {
     ? t.emailConfirmed
     : formatString(t.emailConfirmedOn, { date: date.toLocaleDateString(lang === "ru" ? "ru-RU" : "en-US") });
   return (
-    <span data-testid="email-status" data-state="confirmed" className="inline-flex items-center gap-1 rounded-md border border-vi/40 bg-pri/20 px-2 py-0.5 text-[11px] font-semibold text-tx">
+    <span data-testid="email-status" data-state="confirmed" className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-vi/40 bg-pri/20 px-2 py-0.5 text-[11px] font-semibold text-tx">
       <BadgeCheck size={12} className="text-vi" aria-hidden="true" />
       {label}
     </span>

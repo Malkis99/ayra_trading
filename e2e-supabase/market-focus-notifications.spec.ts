@@ -21,9 +21,12 @@ test("account policy failure pauses delivery without claiming a saved completion
   }finally{await context.close();}
 });
 test("A → B → Guest → A preserves isolated opt-ins",async({browser,request})=>{
+  // three sign-ins (two of them new accounts with the full onboarding, AUTH-PR2) in one test: measured 27.8–28.0 s in CI
+  // on main 033f232 against the 30 s default — a time budget for the steps, not a behaviour under test
+  test.setTimeout(90_000);
   const context=await browser.newContext({viewport:{width:390,height:1000},timezoneId:"Asia/Tbilisi"});await stubTradingView(context,"ok");const page=await context.newPage();const stamp=Date.now();try{
     const open=(email:string,first:boolean)=>openAccount(page,request,email,first);
-    const out=async()=>{await page.goto("/settings/account");await page.getByRole("button",{name:"Выйти",exact:true}).click();await expect(page).toHaveURL(/\/login/);};
+    const out=async()=>{/* SETTINGS 2.0: on a phone «Sign out» is in the profile menu */await page.goto("/journal");await page.getByRole("button",{name:"Профиль",exact:true}).click();await page.getByTestId("profile-menu-sign-out").click();await expect(page).toHaveURL(/\/login/);};
     const a=`FocusAlertA_${stamp}@example.com`,b=`FocusAlertB_${stamp}@example.com`;
     await open(a,true);await page.getByTestId("focus-alerts").getByRole("checkbox").first().check();await expect(page.getByTestId("focus-alerts")).toContainText("Настройки сохранены на этом устройстве");
     await out();

@@ -13,5 +13,5 @@ export function generateStaticParams() {
   return SETTINGS_SECTIONS.map((section) => ({ section }));
 }
 
-/** Only the six sections exist. */
+/** Only the sections in lib/settings/sections.ts exist. */
 export const dynamicParams = false;
