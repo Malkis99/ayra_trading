@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { AlertTriangle, Compass, FileText, HardDrive, KeyRound, LogIn, LogOut, Shield, Sparkles, Trash2, User, UserPen } from "lucide-react";
+import { AlertTriangle, Compass, FileText, HardDrive, KeyRound, LogIn, LogOut, Shield, Trash2, User, UserPen } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -15,6 +15,7 @@ import { EmailStatus } from "@/components/settings/EmailStatus";
 import { accountDeletionEnabled } from "@/lib/account-deletion/flag";
 import { OwnerDiagnosticsBlock } from "@/components/OwnerDiagnosticsBlock";
 import { Button } from "@/components/ui";
+import { Toggle } from "@/components/ui/forms/choice";
 import { DeviceDataCard } from "@/components/DeviceDataCard";
 import { JournalSettingsCard } from "@/components/JournalSettingsCard";
 import { CloudSyncCard } from "@/components/settings/CloudSyncCard";
@@ -34,8 +35,12 @@ function ProfileSection() {
         <span>{dict.settings.onboardingSectionTitle}</span>
       </h4>
       <div className="flex flex-col gap-2 rounded-xl border border-line bg-s2/40 p-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-xs font-semibold text-tx">{dict.settings.editAnswersBtn}</div>
-        <Link href="/awakening?mode=edit" className="btn inline-flex items-center justify-center gap-1.5 self-start px-3.5 py-2 text-xs sm:self-auto">
+        <div className="text-xs font-semibold text-tx">{dict.settings.onboardingRowHint}</div>
+        <Link
+          href="/awakening?mode=edit"
+          className="btn-ghost inline-flex items-center justify-center gap-1.5 self-start border border-line px-3.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi sm:self-auto"
+        >
+          <Compass size={14} aria-hidden="true" />
           <span>{dict.settings.editAnswersBtn}</span>
         </Link>
       </div>
@@ -43,7 +48,7 @@ function ProfileSection() {
         <div className="text-xs font-semibold text-tx">{t.editProfile}</div>
         <Link
           href="/profile?tab=edit"
-          className="btn-ghost inline-flex items-center justify-center gap-1.5 self-start border border-line px-3.5 py-2 text-xs sm:self-auto"
+          className="btn-ghost inline-flex items-center justify-center gap-1.5 self-start border border-line px-3.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi sm:self-auto"
         >
           <UserPen size={14} aria-hidden="true" />
           <span>{t.editProfileBtn}</span>
@@ -121,7 +126,13 @@ function AccountSection() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => signOut()} className="btn-danger inline-flex cursor-pointer items-center gap-1.5 px-3.5 py-2 text-xs">
+              {/* SETTINGS 2.0: on wide screens Sign out is at the bottom of the sidebar; phones have no sidebar */}
+              <button
+                type="button"
+                onClick={() => signOut()}
+                className="btn-ghost inline-flex cursor-pointer items-center gap-1.5 border border-line px-3.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi md:hidden"
+                data-testid="settings-sign-out"
+              >
                 <LogOut size={14} aria-hidden="true" />
                 <span>{dict.account.signOutBtn}</span>
               </button>
@@ -192,7 +203,7 @@ function AccountSection() {
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-tx">{dict.account.guestBadge}</span>
-              <span className="rounded-full bg-vi/20 px-2 py-0.5 text-[10px] font-medium text-vi">Local Only</span>
+              <span className="rounded-full bg-vi/20 px-2 py-0.5 text-[10px] font-medium text-vi">{dict.account.localOnlyBadge}</span>
             </div>
             <p className="text-[11px] text-mu">{dict.account.localDataNotice}</p>
           </div>
@@ -203,7 +214,7 @@ function AccountSection() {
         </div>
       )}
 
-      {/* Diagnostics (collapsed, shown to everyone as before; moved here from the interface card) */}
+      {/* Diagnostics (collapsed; the block itself shows only to the owner role) */}
       <OwnerDiagnosticsBlock />
     </div>
   );
@@ -228,7 +239,7 @@ function StorageCard() {
           <div className="flex flex-col gap-2 rounded-xl border border-line bg-s2/40 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="text-xs font-semibold text-tx">{dict.journal.attachments.storageUsage.replace("{size}", (estimate.bytesUsed / (1024 * 1024)).toFixed(1))}</div>
-              <div className="mt-0.5 text-[11px] text-mu">{(estimate.bytesQuota / (1024 * 1024)).toFixed(0)} MB total quota</div>
+              <div className="mt-0.5 text-[11px] text-mu">{dict.journal.attachments.storageQuota.replace("{size}", (estimate.bytesQuota / (1024 * 1024)).toFixed(0))}</div>
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full border border-line bg-s1 sm:w-36">
               <div className={`h-full transition-all ${estimate.isWarning ? "bg-amber-400" : "bg-acc"}`} style={{ width: `${Math.min(100, estimate.percentage)}%` }} />
@@ -238,7 +249,7 @@ function StorageCard() {
             <div className="space-y-1 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-300">
               <div className="flex items-center gap-1.5 font-semibold">
                 <AlertTriangle size={14} aria-hidden="true" />
-                <span>Warning</span>
+                <span>{dict.journal.attachments.storageWarningTitle}</span>
               </div>
               <p className="text-[11px]">{dict.journal.attachments.storageWarning.replace("{percent}", estimate.percentage.toFixed(0))}</p>
             </div>
@@ -283,10 +294,7 @@ function InterfaceSection() {
           ))}
         </div>
       </div>
-      <div className="space-y-2 pt-2 text-xs text-mu">
-        <p>{dict.settings.themeInfo}</p>
-        <p>{dict.settings.notificationsInfo}</p>
-      </div>
+      <p className="rounded-xl border border-line bg-s2/40 p-3 text-xs text-mu">{dict.settings.themeNote}</p>
     </div>
   );
 }
@@ -302,22 +310,14 @@ function PrivacySection() {
         <Shield size={18} className="text-vi" aria-hidden="true" />
         <span>{dict.settings.sections.privacy.title}</span>
       </h4>
-      <div className="space-y-2 rounded-xl border border-line bg-s2/40 p-3.5">
-        <label className="flex cursor-pointer items-start gap-3">
-          <input
-            type="checkbox"
-            checked={gameState.aiConsent}
-            onChange={(e) => setAiConsent(e.target.checked)}
-            className="mt-0.5 cursor-pointer rounded border-line bg-s1 text-vi focus:ring-vi"
-          />
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-tx">
-              <Sparkles size={14} className="text-go" aria-hidden="true" />
-              <span>{dict.settings.aiConsentLabel}</span>
-            </div>
-            <p className="text-[11px] text-mu">{dict.settings.aiConsentDesc}</p>
-          </div>
-        </label>
+      {/* SETTINGS 2.0: the same switch as in the notification settings (one control for on/off everywhere) */}
+      <div className="rounded-xl border border-line bg-s2/40 px-3.5 py-2" data-testid="privacy-ai-consent">
+        <Toggle
+          label={dict.settings.aiConsentLabel}
+          description={dict.settings.aiConsentDesc}
+          checked={gameState.aiConsent}
+          onChange={setAiConsent}
+        />
       </div>
       <div className="space-y-2 rounded-xl border border-line bg-s2/40 p-3.5 text-xs">
         <div className="font-semibold text-tx">{dict.settings.sections.legalTitle}</div>

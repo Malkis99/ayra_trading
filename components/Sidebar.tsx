@@ -14,6 +14,7 @@ import {
   Settings,
   HelpCircle,
   LogIn,
+  LogOut,
 } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
@@ -26,7 +27,27 @@ export function Sidebar() {
   const pathname = usePathname();
   const { dict } = useApp();
   const { gameState } = useGame();
-  const { isGuest, isPublicVisitor } = useAuth();
+  const { isGuest, isPublicVisitor, authState, user, signOut } = useAuth();
+  // SETTINGS 2.0: «Sign out» lives at the bottom of the sidebar (signed-in accounts only); one click, the usual sign-out
+  const [signingOut, setSigningOut] = React.useState(false);
+  // a second click before the re-render must not sign out twice: the ref holds at once
+  const signingOutRef = React.useRef(false);
+  const signedIn = authState === "authenticated" && Boolean(user);
+  const handleSignOut = async () => {
+    if (signingOutRef.current) return;
+    signingOutRef.current = true;
+    setSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      signingOutRef.current = false;
+      setSigningOut(false);
+    }
+  };
+  const footerLink = (active: boolean) =>
+    `flex items-center gap-2 rounded-lg px-3 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi ${
+      active ? "bg-s2 text-tx" : "hover:bg-s2 hover:text-tx"
+    }`;
 
   const navItems = [
     { href: "/", label: dict.nav.home, icon: Home },
@@ -54,7 +75,7 @@ export function Sidebar() {
   );
 
   return (
-    <aside className="hidden h-full w-[220px] flex-col border-r border-line bg-gradient-to-b from-[#17161e] to-[#121117] p-3 md:flex">
+    <aside className="hidden h-full w-[220px] flex-col overflow-y-auto border-r border-line bg-gradient-to-b from-[#17161e] to-[#121117] p-3 [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden">
       {/* Logo */}
       <Link href="/" aria-label={dict.brand.home} className="mb-3 flex h-14 items-center rounded-lg px-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
         <Logo variant="lockup" height={38} priority decorative />
@@ -73,7 +94,8 @@ export function Sidebar() {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+              aria-current={isActive ? "page" : undefined}
+              className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi ${
                 isActive
                   ? "bg-gradient-to-r from-pri/25 to-transparent text-tx"
                   : "text-mu hover:bg-s2 hover:text-tx"
@@ -84,7 +106,7 @@ export function Sidebar() {
                   isActive ? "bg-pri text-white" : "bg-white/5 text-mu"
                 }`}
               >
-                <Icon size={16} />
+                <Icon size={16} aria-hidden="true" />
               </div>
               <span>{item.label}</span>
             </Link>
@@ -92,10 +114,10 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="flex-1" />
+      <div className="min-h-3 flex-1" />
 
-      {/* Footer Area with Profile Card, Settings, Help */}
-      <div className="flex flex-col gap-1.5">
+      {/* Footer Area with Profile Card, Settings, Help, Sign out */}
+      <div className="flex shrink-0 flex-col gap-1.5">
         {/* Profile Card (public visitors see a sign-in entry instead of personal data) */}
         {isPublicVisitor ? (
           <Link
@@ -152,19 +174,38 @@ export function Sidebar() {
         <div className="flex flex-col gap-0.5 text-xs text-mu">
           <Link
             href="/settings"
-            className="flex items-center gap-2 rounded-lg px-3 py-1.5 hover:bg-s2 hover:text-tx"
+            aria-current={pathname.startsWith("/settings") ? "page" : undefined}
+            className={footerLink(pathname.startsWith("/settings"))}
           >
-            <Settings size={15} />
+            <Settings size={15} aria-hidden="true" />
             <span>{dict.nav.settings}</span>
           </Link>
           <Link
             href="/help"
-            className="flex items-center gap-2 rounded-lg px-3 py-1.5 hover:bg-s2 hover:text-tx"
+            aria-current={pathname.startsWith("/help") ? "page" : undefined}
+            className={footerLink(pathname.startsWith("/help"))}
           >
-            <HelpCircle size={15} />
+            <HelpCircle size={15} aria-hidden="true" />
             <span>{dict.nav.help}</span>
           </Link>
         </div>
+
+        {/* Sign out: last, apart from navigation (signed-in accounts only) */}
+        {signedIn && (
+          <div className="mt-1 border-t border-line pt-1.5 text-xs text-mu">
+            <button
+              type="button"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              aria-busy={signingOut}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-danger/10 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-wait disabled:opacity-60"
+              data-testid="sidebar-sign-out"
+            >
+              <LogOut size={15} aria-hidden="true" />
+              <span>{dict.account.signOutBtn}</span>
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   );
