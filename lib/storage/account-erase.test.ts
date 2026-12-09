@@ -7,6 +7,7 @@ import { focusStorage, FOCUS_DATABASE } from "./market-focus";
 import { clearFocusSpace, openFocusDatabase } from "./market-focus-db";
 import { clearAttachmentStore, clearSpaceDatabases, deleteAccountDeviceData, deletedAccountsWithDeviceCopy, eraseAfterServerDeletion } from "./account-erase";
 import { deleteGuestData } from "./profile-transfer";
+import { createDraft, readDraft, removeDraft, writeDraft } from "@/lib/auth/registration-draft";
 import type { PlanDraft } from "@/lib/journal/plan-persistence";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -81,6 +82,18 @@ describe("erasing an account's copy from this device", () => {
     expect(localStorage.getItem("sb-project-auth-token")).toBe("session-of-someone-else");
     expect(AppStorage.getActiveSpaceId()).toBe("guest");
     expect(AppStorage.deletedAccountsWithLocalData()).toEqual([]);
+  });
+
+  it("F2-B × AUTH 2.0: erasing a deleted account's copy never touches this device's registration draft, and removing the draft deletes no account", async () => {
+    const draft = createDraft("someone-registering@example.com");
+    writeDraft(draft);
+    AppStorage.markAccountDeleted(A);
+    await deleteAccountDeviceData(A);
+    expect(readDraft()?.id).toBe(draft.id); // another person's unfinished registration stays
+    removeDraft(); // «remove the registration from this device» (/verify-email)
+    expect(readDraft()).toBeNull();
+    expect(await left(B)).toEqual(full); // no account's copy is touched by it
+    expect(AppStorage.deletedAccountsWithLocalData()).toEqual([]); // and it records no deletion of any account
   });
 
   it("refuses while A is the active space and touches nothing", async () => {

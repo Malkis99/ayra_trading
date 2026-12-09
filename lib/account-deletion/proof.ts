@@ -1,7 +1,7 @@
 /**
  * F2-B: how the person proves it is them before the deletion starts (the server accepts a password checked by the auth
  * server, or a one-time code it e-mails — lib/account-deletion/handler.ts). The code needs auth letters
- * (lib/auth/email-sending.ts): where they cannot be sent, an account without a password first sets one (Settings →
+ * (the server's AYRA_AUTH_EMAIL, lib/auth/capabilities.ts): where they cannot be sent, an account without a password first sets one (Settings →
  * «Create a password», no letter needed) — never a code that cannot arrive.
  */
 export type DeletionProofMode = "password" | "code" | "set_password";

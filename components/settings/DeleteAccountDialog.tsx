@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, KeyRound } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { useAuth } from "@/lib/auth/auth-context";
-import { authEmailFlowsOpen } from "@/lib/auth/email-sending";
+import { useAuthCapabilities } from "@/lib/auth/use-auth-capabilities";
+import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { AppStorage } from "@/lib/storage";
 import { eraseAfterServerDeletion } from "@/lib/storage/account-erase";
 import { setLocalEraseRunning } from "@/lib/auth/local-erase";
@@ -33,11 +34,25 @@ type ErrorKey = keyof ReturnType<typeof useApp>["dict"]["account"]["deletion"]["
  * F2-B: the code is offered only where auth letters can be sent; an account without a password there sets one first.
  */
 export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedPassword }: Props) {
-  const { dict, showToast } = useApp();
+  const { dict, lang, showToast } = useApp();
   const t = dict.account.deletion;
   const { user, signOut } = useAuth();
   const router = useRouter();
-  const proof = deletionProof(Boolean(user?.hasPassword), authEmailFlowsOpen());
+  // AUTH 2.0: what the server allows here (auth letters, the bot check); nothing is offered before it answers
+  const caps = useAuthCapabilities();
+  const proof = deletionProof(Boolean(user?.hasPassword), caps.email);
+  const siteKey = caps.captchaSiteKey;
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  /** the bot check's one-time token for one request to the server (a fresh widget follows); none without a site key */
+  const takeCaptcha = (): { captchaToken?: string } => {
+    if (!siteKey) return {};
+    const token = captchaToken;
+    setCaptchaToken(null);
+    setCaptchaReset((n) => n + 1);
+    return token ? { captchaToken: token } : {};
+  };
+  const captchaMissing = Boolean(siteKey) && !captchaToken;
   const [phrase, setPhrase] = useState("");
   const [password, setPassword] = useState("");
   const [method, setMethod] = useState<DeletionProofMode>(proof.initial);
@@ -56,7 +71,7 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedP
     setMethod(proof.initial);
     setError(null);
     setLeft(null);
-  }, [isOpen, proof.initial]);
+  }, [isOpen, proof.initial, caps.loaded]);
 
   const confirmed = phrase.trim() === t.phrase;
   const showError = (body: { error?: string }, status: number) => {
@@ -64,7 +79,7 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedP
   };
 
   const sendCode = async () => {
-    if (busy || !confirmed || !user) return;
+    if (busy || !confirmed || !user || captchaMissing) return;
     setBusy(true);
     setError(null);
     try {
@@ -72,7 +87,7 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedP
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ confirm: phrase.trim(), action: "send_code" }),
+        body: JSON.stringify({ confirm: phrase.trim(), action: "send_code", ...takeCaptcha() }),
       });
       const body = (await res.json().catch(() => ({}))) as { challenge?: string; error?: string };
       if (res.ok && body.challenge === "sent") {
@@ -89,7 +104,7 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedP
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     // no proof possible yet (a password must be set first): the server is never asked
-    if (busy || !confirmed || !user || method === "set_password") return;
+    if (busy || !confirmed || !user || !caps.loaded || method === "set_password") return;
     setBusy(true);
     setError(null);
     // AC-4a (the deletion contract, lib/storage/account-deletion.ts): «pending» is written down before the server is asked,
@@ -108,7 +123,8 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedP
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ confirm: phrase.trim(), ...(method === "password" ? (password ? { password } : {}) : code.trim() ? { code: code.trim() } : {}) }),
+        // the bot check guards the auth server's password check (a code is checked without it)
+        body: JSON.stringify({ confirm: phrase.trim(), ...(method === "password" ? { ...(password ? { password } : {}), ...takeCaptcha() } : code.trim() ? { code: code.trim() } : {}) }),
       });
       status = res.status;
       body = (await res.json().catch(() => ({}))) as typeof body;
@@ -206,6 +222,9 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedP
         </label>
 
         {/* a proof made now that it is the person */}
+        {!caps.loaded ? (
+          <p className="text-xs text-mu" data-testid="delete-account-proof-loading">{t.working}</p>
+        ) : (
         <div className="space-y-2.5">
           <p className="text-xs text-mu" data-testid="delete-account-proof-lead">{proofLead}</p>
           {method === "password" && (
@@ -224,7 +243,7 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedP
                     inputMode="numeric" autoComplete="one-time-code" spellCheck={false} data-testid="delete-account-code" disabled={busy} />
                 </label>
               )}
-              <Button variant="secondary" size="sm" onClick={sendCode} disabled={!confirmed || busy} data-testid="delete-account-send-code">
+              <Button variant="secondary" size="sm" onClick={sendCode} disabled={!confirmed || busy || captchaMissing} data-testid="delete-account-send-code">
                 {codeSent ? t.resendCode : t.sendCode}
               </Button>
             </div>
@@ -244,7 +263,12 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedP
               {method === "password" ? t.useCode : t.usePassword}
             </button>
           )}
+          {(method === "password" || (method === "code" && !codeSent)) && (
+            <TurnstileWidget siteKey={siteKey} onToken={setCaptchaToken} resetKey={captchaReset} language={lang === "en" ? "en" : "ru"}
+              unavailableText={dict.auth.errors.captchaUnavailable} />
+          )}
         </div>
+        )}
 
         <div aria-live="polite">
           {busy && <p className="text-xs text-mu" data-testid="delete-account-working">{t.working}</p>}
@@ -259,7 +283,7 @@ export function DeleteAccountDialog({ isOpen, onClose, resuming = false, onNeedP
 
         <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
           <Button variant="ghost" onClick={onClose} disabled={busy}>{t.cancel}</Button>
-          <Button type="submit" variant="danger" disabled={!confirmed || busy || method === "set_password" || (method === "code" && !codeSent)}
+          <Button type="submit" variant="danger" disabled={!confirmed || busy || !caps.loaded || method === "set_password" || (method === "code" && !codeSent) || (method === "password" && captchaMissing)}
             data-testid="delete-account-submit">
             {error ? t.retry : t.submit}
           </Button>
