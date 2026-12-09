@@ -10,6 +10,7 @@ import {
   removeDraft,
   resendWaitLeft,
   updateDraft,
+  withResendBlock,
   writeDraft,
 } from "./registration-draft";
 
@@ -103,5 +104,28 @@ describe("AUTH-PR2 registration draft", () => {
     expect(resendWaitLeft({ codeSentAt: new Date(now - 61_000).toISOString() }, now)).toBe(0);
     expect(resendWaitLeft({}, now)).toBe(0);
     expect(maskEmail("alex@example.com")).toBe("a***@example.com");
+  });
+
+  it("AUTH-PR3: the server's «not before» is kept across a reload and only ever moves later", () => {
+    const now = Date.parse("2026-12-09T10:00:00Z");
+    const d = { ...createDraft("a@b.co", new Date(now - 120_000)), codeSentAt: new Date(now - 120_000).toISOString() };
+    expect(resendWaitLeft(d, now)).toBe(0);
+    const blocked = withResendBlock(d, 300, now);
+    writeDraft(blocked);
+    const reread = readDraft(now)!; // a reload
+    expect(resendWaitLeft(reread, now)).toBe(300);
+    // a shorter limit later never shortens the stored one; a fresh code does not lift it either
+    expect(resendWaitLeft(withResendBlock(reread, 10, now), now)).toBe(300);
+    expect(resendWaitLeft({ ...reread, codeSentAt: new Date(now).toISOString() }, now)).toBe(300);
+    // a longer one moves it later
+    expect(resendWaitLeft(withResendBlock(reread, 900, now), now)).toBe(900);
+  });
+
+  it("AUTH-PR3: a broken «not before» value is ignored, the 60-second rule still holds", () => {
+    const now = Date.now();
+    writeDraft({ ...createDraft("a@b.co", new Date(now)), resendBlockedUntil: "not a date" } as never);
+    const d = readDraft(now)!;
+    expect(d.resendBlockedUntil).toBeUndefined();
+    expect(resendWaitLeft(d, now)).toBe(60);
   });
 });

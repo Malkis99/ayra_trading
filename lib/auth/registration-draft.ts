@@ -28,6 +28,8 @@ export interface RegistrationDraft {
   expiresAt: string;
   /** when a code was last asked for (the «send again» timer survives a reload) */
   codeSentAt?: string;
+  /** AUTH-PR3: the auth server said «not before this moment» (too soon / rate limit); kept across reloads */
+  resendBlockedUntil?: string;
   name: string;
   onboarding: OnboardingState;
   profile: DraftProfile;
@@ -66,6 +68,7 @@ function clean(raw: unknown): RegistrationDraft | null {
     createdAt: d.createdAt,
     expiresAt: d.expiresAt,
     codeSentAt: typeof d.codeSentAt === "string" ? d.codeSentAt : undefined,
+    resendBlockedUntil: typeof d.resendBlockedUntil === "string" && !Number.isNaN(Date.parse(d.resendBlockedUntil)) ? d.resendBlockedUntil : undefined,
     name: typeof d.name === "string" ? d.name : "",
     onboarding: {
       status: ob.status === "done" ? "done" : ob.status === "inProgress" ? "inProgress" : "none",
@@ -149,9 +152,19 @@ export function removeDraft(): void {
   }
 }
 
-/** Seconds left before «send again» (60 s after the last code was asked for). */
-export function resendWaitLeft(d: Pick<RegistrationDraft, "codeSentAt">, now = Date.now()): number {
-  if (!d.codeSentAt) return 0;
-  const left = Date.parse(d.codeSentAt) + RESEND_WAIT_MS - now;
+/**
+ * Seconds left before «send again»: the later of 60 s after the last code and the auth server's own «not before»
+ * (resendBlockedUntil). Either one alone can only make the wait longer, never shorter.
+ */
+export function resendWaitLeft(d: Pick<RegistrationDraft, "codeSentAt" | "resendBlockedUntil">, now = Date.now()): number {
+  const ends = [d.codeSentAt ? Date.parse(d.codeSentAt) + RESEND_WAIT_MS : 0, d.resendBlockedUntil ? Date.parse(d.resendBlockedUntil) : 0];
+  const left = Math.max(...ends.map((t) => (Number.isNaN(t) ? 0 : t))) - now;
   return left > 0 ? Math.ceil(left / 1000) : 0;
+}
+
+/** The server's «not before» added to a draft: only ever moved later (an earlier value never shortens the wait). */
+export function withResendBlock(d: RegistrationDraft, seconds: number, now = Date.now()): RegistrationDraft {
+  const until = now + Math.max(seconds, 1) * 1000;
+  const current = d.resendBlockedUntil ? Date.parse(d.resendBlockedUntil) : 0;
+  return until > current ? { ...d, resendBlockedUntil: new Date(until).toISOString() } : d;
 }

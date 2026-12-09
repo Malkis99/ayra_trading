@@ -147,6 +147,11 @@ interface AuthContextType {
   setPassword: (newPassword: string, currentPassword?: string, captchaToken?: string | null) => Promise<SetPasswordResult>;
   /** AUTH-PR2: the session's e-mail as the Auth server answers it now, only when that server says it is confirmed. */
   fetchConfirmedEmail: () => Promise<string | null>;
+  /**
+   * AUTH-PR3: whether the signed-in account's e-mail is confirmed, as the Auth server answers it now (never a local
+   * copy). null: unknown (no answer, an error) — nothing is shown then.
+   */
+  fetchEmailStatus: () => Promise<{ confirmedAt: string | null } | null>;
   checkNicknameAvailable: (nickname: string) => Promise<boolean>;
   saveNickname: (nickname: string) => Promise<{ success: boolean; errorKey?: string }>;
   /** The account's age group through set_age_group (0026: the only way; 24 hours between changes, into 16–17 at once). */
@@ -821,6 +826,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return data.user.email;
   };
 
+  const fetchEmailStatus = async (): Promise<{ confirmedAt: string | null } | null> => {
+    if (mockMode) {
+      // e2e mock only: its accounts live on the device
+      const account = user ? getMockAccounts()[user.email.toLowerCase()] : undefined;
+      return account ? { confirmedAt: account.confirmed ? account.created_at ?? null : null } : null;
+    }
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) return null;
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) return null;
+    return { confirmedAt: data.user.email_confirmed_at ?? null };
+  };
+
   const setPassword = async (newPassword: string, currentPassword?: string, captchaToken?: string | null): Promise<SetPasswordResult> => {
     const problem = passwordProblem(newPassword);
     if (problem) {
@@ -1008,6 +1026,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signOut,
         setPassword,
         fetchConfirmedEmail,
+        fetchEmailStatus,
         checkNicknameAvailable,
         saveNickname,
         saveAgeGroup,

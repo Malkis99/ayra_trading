@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { submitRegistration } from "./helpers/auth";
+import { TEST_PASSWORD, submitPasswordSignIn, submitRegistration } from "./helpers/auth";
 import { completeOnboarding } from "./helpers/onboarding";
 
 /**
@@ -148,7 +148,46 @@ test.describe("AUTH-PR2 registration with a local onboarding", () => {
     expect(await draft(page)).toBeNull();
   });
 
-  for (const vp of [{ w: 390, h: 844 }, { w: 1440, h: 900 }]) {
+test("AUTH-PR3: coming back by password before the code: «send the code again» leads to the same code screen, then the account", async ({ page }) => {
+    await mock(page);
+    await page.goto("/login");
+    await submitRegistration(page, "pr3_back@example.com");
+    await page.waitForURL((u) => u.pathname === "/awakening");
+    await page.locator('input[placeholder="A-Z a-z 0-9 _ . -"]').fill("BackAgain");
+    await page.click('button:has-text("Продолжить")');
+
+    // the tab closed; later the person signs in with the password: not confirmed yet
+    await page.goto("/login");
+    await expect(page.getByTestId("login-resume-registration")).toBeVisible();
+    await submitPasswordSignIn(page, "pr3_back@example.com", TEST_PASSWORD);
+    await expect(page.getByTestId("login-error")).toContainText("Почта ещё не подтверждена");
+    await page.getByRole("button", { name: "Отправить код ещё раз" }).click();
+    await page.waitForURL((u) => u.pathname === "/verify-email");
+    await expect(page.locator("#otp-input")).toHaveCount(0);
+    await expect(page.getByTestId("verify-resend")).toBeDisabled(); // a code was just sent: the timer runs
+    await enterCode(page);
+    await page.waitForURL((u) => u.pathname === "/awakening", { timeout: 15000 });
+    expect((await accountState(page)).onboarding.answers.nickname).toBe("BackAgain");
+  });
+
+  test("AUTH-PR3: the code screen speaks RU and EN; Settings shows the e-mail confirmed by the server after sign-up", async ({ page }) => {
+    await mock(page);
+    await page.goto("/login");
+    await submitRegistration(page, "pr3_status@example.com");
+    await page.waitForURL((u) => u.pathname === "/awakening");
+    await page.goto("/verify-email");
+    await page.getByRole("button", { name: "EN" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Confirm your e-mail");
+    await page.getByRole("button", { name: "RU" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Подтверди почту");
+    await enterCode(page);
+    await completeOnboarding(page, "PrThreeStat");
+    await page.goto("/settings/account");
+    await expect(page.getByTestId("email-status")).toHaveAttribute("data-state", "confirmed");
+    await expect(page.getByTestId("email-status")).toContainText("Подтверждена");
+  });
+
+  for (const vp of [{ w: 360, h: 740 }, { w: 390, h: 844 }, { w: 768, h: 1024 }, { w: 1440, h: 900 }]) {
     test(`code screen fits ${vp.w}px without horizontal scroll`, async ({ page }) => {
       await page.setViewportSize({ width: vp.w, height: vp.h });
       await mock(page);

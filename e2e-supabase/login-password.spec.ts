@@ -200,11 +200,13 @@ test.describe("Login: e-mail + password", () => {
     await submitPasswordSignIn(page, fresh);
     await expect(page.getByTestId("login-error")).toContainText("Почта ещё не подтверждена");
     await page.getByRole("button", { name: "Отправить код ещё раз" }).click();
-    await expect(page.locator("#otp-input")).toBeVisible();
+    // AUTH-PR3: this device holds that registration — the one code screen, with its timer
+    await page.waitForURL((u) => u.pathname === "/verify-email", { timeout: 10000 });
+    await expect(page.getByTestId("verify-resend")).toBeDisabled();
     const secondCode = await lastCode(request, fresh);
     expect(secondCode).not.toBe(firstCode);
-    await page.fill("#otp-input", secondCode!);
-    await page.getByRole("button", { name: "Подтвердить" }).click();
+    await page.fill("#verify-code", secondCode!);
+    await page.getByTestId("verify-submit").click();
     await page.waitForURL("**/awakening**", { timeout: 10000 });
   });
 
