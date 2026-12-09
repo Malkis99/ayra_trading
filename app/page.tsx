@@ -449,7 +449,7 @@ export default function HomePage() {
                       <span className="text-[10px] text-mu block font-medium truncate">
                         {item.label}
                       </span>
-                      <b className="text-tx text-xs font-mono font-bold block">
+                      <b className="text-tx text-xs font-bold tabular-nums block">
                         {item.pct.toFixed(1)}%
                       </b>
                     </div>

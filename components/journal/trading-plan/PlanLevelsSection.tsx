@@ -61,13 +61,16 @@ export function PlanLevelsSection({ plan, update }: { plan: TradingPlan; update:
               ) : (
                 <div className="space-y-2">
                   {plan.levels.map((lvl, idx) => (
-                    <div key={idx} className="flex items-center gap-2 text-xs">
+                    // Phone and the half-width desktop card: instrument + price, then label + delete. Wide card: one row.
+                    // DOM order matches the visual order, so Tab goes instrument → price → label → delete.
+                    // A thin separator keeps each two-line level visually together.
+                    <div key={idx} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 border-b border-line/40 pb-2 text-xs last:border-0 last:pb-0 sm:grid-cols-[7.5rem_7.5rem_minmax(0,1fr)_auto] sm:border-0 sm:pb-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:border-b lg:pb-2 lg:last:border-0 lg:last:pb-0 xl:grid-cols-[7.5rem_7.5rem_minmax(0,1fr)_auto] xl:border-0 xl:pb-0">
                       <input
                         type="text"
                         value={lvl.instrument || ""}
                         onChange={(e) => handleUpdateLevel(idx, "instrument", e.target.value.toUpperCase())}
                         placeholder={dict.journal.tradingPlan.instrumentPlaceholder}
-                        className="input text-xs uppercase font-bold w-24 flex-none"
+                        className="input text-xs uppercase font-bold w-full placeholder:normal-case placeholder:font-normal"
                       />
                       <input
                         type="number"
@@ -81,18 +84,18 @@ export function PlanLevelsSection({ plan, update }: { plan: TradingPlan; update:
                           )
                         }
                         placeholder={dict.journal.tradingPlan.pricePlaceholder}
-                        className="input text-xs w-28 flex-none"
+                        className="input text-xs w-full"
                       />
                       <input
                         type="text"
                         value={lvl.label || ""}
                         onChange={(e) => handleUpdateLevel(idx, "label", e.target.value.slice(0, 80))}
                         placeholder={dict.journal.tradingPlan.labelPlaceholder}
-                        className="input text-xs flex-1"
+                        className="input text-xs w-full col-span-2 sm:col-span-1 lg:col-span-2 xl:col-span-1"
                       />
                       <button
                         onClick={() => handleDeleteLevel(idx)}
-                        className="text-mu hover:text-rose-400 p-1"
+                        className="text-mu hover:text-rose-400 p-1 justify-self-end"
                       >
                         <Trash2 size={13} />
                       </button>

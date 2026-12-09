@@ -4,8 +4,11 @@ import React, { useMemo } from "react";
 import { Info } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { Segmented } from "@/components/ui";
-import type { PlanLimits, Strategy, TradingPlan } from "@/lib/journal/types";
+import type { PlanLimits, RiskLimit, Strategy, TradingPlan } from "@/lib/journal/types";
 import type { DayPlanUpdate } from "./types";
+
+/** A strategy risk limit as shown to the person: «1%» or «1R» (the stored type code is never shown). */
+export const strategyRiskText = (limit: RiskLimit) => `${limit.value}${limit.type === "percent" ? "%" : "R"}`;
 
 /** Day limits: max risk per trade (R/%), max daily loss (R/%), max trades. */
 export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingPlan; update: DayPlanUpdate; strategies: Strategy[] }) {
@@ -35,14 +38,14 @@ export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingP
                     className="text-[10px] text-acc flex items-center gap-1 bg-s2/80 px-2 py-0.5 rounded border border-line"
                     title={dict.journal.tradingPlan.fromStrategy.replace(
                       "{val}",
-                      `${activeStrategyWithLimit.riskLimit?.value}${activeStrategyWithLimit.riskLimit?.type}`
+                      strategyRiskText(activeStrategyWithLimit.riskLimit!)
                     )}
                   >
                     <Info size={11} />
                     <span>
                       {dict.journal.tradingPlan.fromStrategy.replace(
                         "{val}",
-                        `${activeStrategyWithLimit.riskLimit?.value}${activeStrategyWithLimit.riskLimit?.type.toUpperCase()}`
+                        strategyRiskText(activeStrategyWithLimit.riskLimit!)
                       )}
                     </span>
                   </div>
