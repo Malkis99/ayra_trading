@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { submitRegistration } from "./helpers/auth";
+import { confirmRegistration, submitRegistration } from "./helpers/auth";
 
 test.describe("T7a.3 Multi-Tab Login & Awakening Lease (E2E)", () => {
   test.beforeEach(async ({ context }) => {
@@ -12,17 +12,13 @@ test.describe("T7a.3 Multi-Tab Login & Awakening Lease (E2E)", () => {
     const pageA = await context.newPage();
     const pageB = await context.newPage();
 
-    // Tab A on /login fills email
+    // Tab A waits on /login (AUTH-PR2: registering moves on to the onboarding, so only tab B registers)
     await pageA.goto("/login");
-    await submitRegistration(pageA, "multitab1@example.com");
-
-    await expect(pageA.locator("label[for='otp-input']")).toBeVisible();
 
     // Tab B verifies code
     await pageB.goto("/login");
     await submitRegistration(pageB, "multitab1@example.com");
-    await pageB.fill("#otp-input", "123456");
-    await pageB.click("button[type='submit']");
+    await confirmRegistration(pageB);
 
     // Tab B should arrive at /awakening
     await pageB.waitForURL("**/awakening**", { timeout: 5000 });
@@ -46,8 +42,7 @@ test.describe("T7a.3 Multi-Tab Login & Awakening Lease (E2E)", () => {
     // Setup existing account with nickname
     await pageA.goto("/login");
     await submitRegistration(pageA, "existing_multitab@example.com");
-    await pageA.fill("#otp-input", "123456");
-    await pageA.click("button[type='submit']");
+    await confirmRegistration(pageA);
 
     await pageA.waitForURL("**/awakening**", { timeout: 5000 });
     await pageA.fill("input[placeholder='A-Z a-z 0-9 _ . -']", "ExistingNick");
@@ -70,8 +65,7 @@ test.describe("T7a.3 Multi-Tab Login & Awakening Lease (E2E)", () => {
     // Sign in on Page A
     await pageA.goto("/login");
     await submitRegistration(pageA, "lease_user@example.com");
-    await pageA.fill("#otp-input", "123456");
-    await pageA.click("button[type='submit']");
+    await confirmRegistration(pageA);
     await pageA.waitForURL("**/awakening**", { timeout: 5000 });
 
     // Open Page B on /awakening

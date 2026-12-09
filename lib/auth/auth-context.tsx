@@ -145,6 +145,8 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   /** Creates (no currentPassword) or changes the password of the signed-in account. Sends no e-mail. */
   setPassword: (newPassword: string, currentPassword?: string, captchaToken?: string | null) => Promise<SetPasswordResult>;
+  /** AUTH-PR2: the session's e-mail as the Auth server answers it now, only when that server says it is confirmed. */
+  fetchConfirmedEmail: () => Promise<string | null>;
   checkNicknameAvailable: (nickname: string) => Promise<boolean>;
   saveNickname: (nickname: string) => Promise<{ success: boolean; errorKey?: string }>;
   /** The account's age group through set_age_group (0026: the only way; 24 hours between changes, into 16–17 at once). */
@@ -806,6 +808,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     spaceTabChannel.broadcastSpaceChange(oldSpaceId, GUEST_SPACE_ID);
   };
 
+  const fetchConfirmedEmail = async (): Promise<string | null> => {
+    if (mockMode) {
+      const account = user ? getMockAccounts()[user.email.toLowerCase()] : undefined;
+      return account?.confirmed ? account.email : null;
+    }
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) return null;
+    // getUser asks the Auth server (not the session copy in this browser)
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user?.email || !data.user.email_confirmed_at) return null;
+    return data.user.email;
+  };
+
   const setPassword = async (newPassword: string, currentPassword?: string, captchaToken?: string | null): Promise<SetPasswordResult> => {
     const problem = passwordProblem(newPassword);
     if (problem) {
@@ -992,6 +1007,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         verifyOtp,
         signOut,
         setPassword,
+        fetchConfirmedEmail,
         checkNicknameAvailable,
         saveNickname,
         saveAgeGroup,

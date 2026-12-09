@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { submitRegistration } from "./helpers/auth";
+import { confirmRegistration, submitRegistration } from "./helpers/auth";
 
 // Sign-in screen in the "universe" and the right side of the top bar (guest vs signed-in).
 
@@ -46,11 +46,13 @@ for (const [w, h] of [
   });
 }
 
-test("login: email sent state shows 'Проверь почту' with a resend timer", async ({ page }) => {
+test("code screen after registration: 'Подтверди почту' with a resend timer (AUTH-PR2)", async ({ page }) => {
   await mockAuth(page);
   await page.goto("/login");
   await submitRegistration(page, "timer_user@example.com");
-  await expect(page.getByRole("heading", { level: 1, name: "Проверь почту" })).toBeVisible();
+  await page.waitForURL((u) => u.pathname === "/awakening");
+  await page.goto("/verify-email");
+  await expect(page.getByRole("heading", { level: 1, name: "Подтверди почту" })).toBeVisible();
   const resend = page.getByRole("button", { name: /Отправить ещё раз через \d+ сек/ });
   await expect(resend).toBeDisabled();
 });
@@ -71,8 +73,7 @@ test("signed-in top bar: coins, then the bell, then the plan chip; avatar last o
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/login");
   await submitRegistration(page, "badges_user@example.com");
-  await page.fill("#otp-input", "123456");
-  await page.click("button[type='submit']");
+  await confirmRegistration(page);
   await page.waitForURL((url) => url.pathname === "/awakening", { timeout: 10000 });
 
   await page.locator('input[placeholder="A-Z a-z 0-9 _ . -"]').fill("Badge_User");

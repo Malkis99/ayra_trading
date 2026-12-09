@@ -4,13 +4,24 @@ import { expect, type Page } from "@playwright/test";
 export const TEST_PASSWORD = "test-password-123";
 const FAKE_SUPABASE = `http://127.0.0.1:${process.env.FAKE_SUPABASE_PORT || "54329"}`;
 
-/** /login → «Регистрация»: e-mail, password, consent, submit. The code screen comes next. */
+/** /login → «Регистрация»: e-mail, password, consent, submit. AUTH-PR2: the onboarding (draft, no session) comes next. */
 export async function submitRegistration(page: Page, email: string, password = TEST_PASSWORD) {
   await page.getByRole("tab", { name: "Регистрация" }).click();
   await page.fill("#email-input", email);
   await page.fill("#password-input", password);
   await page.click("input[type='checkbox']");
   await page.click("button[type='submit']");
+}
+
+/**
+ * AUTH-PR2: after the registration form the app is on /awakening with a draft and no session; the code from the letter
+ * is entered on /verify-email (the mock accepts 123456). The post-login router then applies the draft.
+ */
+export async function confirmRegistration(page: Page, code = "123456") {
+  await page.waitForURL((u) => u.pathname === "/awakening", { timeout: 10000 });
+  await page.goto("/verify-email");
+  await page.fill("#verify-code", code);
+  await page.click("[data-testid='verify-submit']");
 }
 
 /** /login → «Вход»: e-mail + password, no letter. */
@@ -33,7 +44,7 @@ export async function signIn(page: Page, email: string, password = TEST_PASSWORD
     return;
   }
   await submitRegistration(page, email, password);
-  await expect(page.locator("#otp-input")).toBeVisible();
+  await page.waitForURL((u) => u.pathname === "/awakening", { timeout: 10000 });
   const res = await page.request.get(`${FAKE_SUPABASE}/__test/last-link?email=${encodeURIComponent(email)}`);
   await page.goto((await res.json()).link);
 }

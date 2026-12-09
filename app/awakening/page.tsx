@@ -31,6 +31,8 @@ import {
   isLeaseOwner,
   getLeaseInfo,
   HEARTBEAT_INTERVAL_MS,
+  AWAKENING_LEASE_KEY,
+  REGISTRATION_LEASE_KEY,
 } from "@/lib/auth/awakening-lease";
 import { currentTabId, authTabChannel } from "@/lib/auth/tab-channel";
 import { AppStorage } from "@/lib/storage";
@@ -44,6 +46,9 @@ import { AwakeningStage } from "@/components/awakening/AwakeningStage";
 import { AwakeningFinale } from "@/components/awakening/AwakeningFinale";
 import { AnswerCard, optionIcon } from "@/components/awakening/AnswerCard";
 import { TimezoneSelect } from "@/components/TimezoneSelect";
+import { useRegistrationOnboarding } from "@/lib/auth/use-registration-draft";
+import { readDraft } from "@/lib/auth/registration-draft";
+import { postLoginRouterUrl } from "@/lib/auth/routing";
 
 /** Set once the finale animation has played (per storage space), so a reload shows the final frame at once. */
 const FINALE_PLAYED_KEY = "ayra_awakening_finale_played";
@@ -55,17 +60,23 @@ export default function AwakeningPage() {
   const isEditMode = searchParams.get("mode") === "edit";
 
   const { dict, lang, setLanguage } = useApp();
-  const {
-    gameState,
-    saveOnboardingAnswer,
-    setOnboardingStep,
-    completeOnboarding,
-    updateAvatarAppearance,
-    updateMinorMode,
-    applyServerAgeGroup,
-  } = useGame();
+  const game = useGame();
+  const { applyServerAgeGroup } = game;
 
   const { user, profile, checkNicknameAvailable, saveNickname, saveAgeGroup, signOut } = useAuth();
+
+  // AUTH-PR2: registered, no session yet (the e-mail is confirmed after the onboarding): everything goes into the
+  // registration draft, never into the guest's game on this device (lib/auth/use-registration-draft.ts)
+  const [draftAtStart] = useState(() => !isEditMode && !user && readDraft() !== null);
+  const reg = useRegistrationOnboarding(draftAtStart);
+  const registering = draftAtStart && !user && reg.gameState !== null;
+  const leaseKey = draftAtStart ? REGISTRATION_LEASE_KEY : AWAKENING_LEASE_KEY;
+  const { gameState, saveOnboardingAnswer, setOnboardingStep, completeOnboarding, updateAvatarAppearance, updateMinorMode } =
+    registering && reg.gameState ? { ...reg, gameState: reg.gameState } : game;
+  // signed in meanwhile (the code entered in another tab): the post-login router applies the draft and decides
+  useEffect(() => {
+    if (draftAtStart && user) router.replace(postLoginRouterUrl());
+  }, [draftAtStart, user, router]);
 
   const [step, setStep] = useState<number>(gameState.onboarding.step || 1);
   const [subStep, setSubStep] = useState<number>(gameState.onboarding.subStep || 0);
@@ -99,16 +110,16 @@ export default function AwakeningPage() {
   // Lease management & multi-tab protection
   useEffect(() => {
     // Attempt lease acquisition on mount
-    const acquired = acquireLease(currentTabId);
+    const acquired = acquireLease(currentTabId, leaseKey);
     if (!acquired) {
       setIsReadOnly(true);
     }
 
     // Heartbeat renewal timer
     const interval = setInterval(() => {
-      const owner = isLeaseOwner(currentTabId);
+      const owner = isLeaseOwner(currentTabId, leaseKey);
       if (owner) {
-        renewLease(currentTabId);
+        renewLease(currentTabId, leaseKey);
         setIsReadOnly(false);
       } else {
         setIsReadOnly(true);
@@ -117,8 +128,8 @@ export default function AwakeningPage() {
 
     // Storage event listener for lease or tab channel changes
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === "ayra_awakening_lease") {
-        const owner = isLeaseOwner(currentTabId);
+      if (e.key === leaseKey) {
+        const owner = isLeaseOwner(currentTabId, leaseKey);
         setIsReadOnly(!owner);
       }
     };
@@ -126,13 +137,13 @@ export default function AwakeningPage() {
 
     const unsubscribeChannel = authTabChannel.subscribe((msg) => {
       if (msg.type === "AUTH_CLAIMED") {
-        const owner = isLeaseOwner(currentTabId);
+        const owner = isLeaseOwner(currentTabId, leaseKey);
         setIsReadOnly(!owner);
       }
     });
 
     // A reload or closing the tab frees the lease at once (otherwise the reloaded page would wait for the TTL in read-only mode)
-    const handlePageHide = () => releaseLease(currentTabId);
+    const handlePageHide = () => releaseLease(currentTabId, leaseKey);
     window.addEventListener("pagehide", handlePageHide);
 
     return () => {
@@ -140,9 +151,9 @@ export default function AwakeningPage() {
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("pagehide", handlePageHide);
       unsubscribeChannel();
-      releaseLease(currentTabId);
+      releaseLease(currentTabId, leaseKey);
     };
-  }, []);
+  }, [leaseKey]);
 
   // Auto focus "Continue here" button when becoming read-only
   useEffect(() => {
@@ -152,10 +163,20 @@ export default function AwakeningPage() {
   }, [isReadOnly]);
 
   const handleStealLease = () => {
-    stealLease(currentTabId);
+    stealLease(currentTabId, leaseKey);
     setIsReadOnly(false);
 
     // Re-read latest onboarding state from AppStorage before continuing
+    if (registering) {
+      const d = reg.reload();
+      if (d) {
+        setStep(d.onboarding.step);
+        setSubStep(d.onboarding.subStep);
+        setAnswers((prev) => ({ ...prev, ...d.onboarding.answers }));
+      }
+      authTabChannel.broadcast("AUTH_CLAIMED");
+      return;
+    }
     try {
       const saved = AppStorage.getItem("ayra_demo_v1");
       if (saved) {
@@ -369,6 +390,13 @@ export default function AwakeningPage() {
   const handleFinishOnboarding = async () => {
     if (isReadOnly || isNavigating) return;
     setIsNavigating(true);
+
+    // the draft's onboarding is done: the e-mail code comes next; nothing is written to the server before it
+    if (registering) {
+      completeOnboarding();
+      router.replace("/verify-email");
+      return;
+    }
 
     const nick = answers.nickname?.trim() || gameState.name || "";
     if (user && nick && nick !== profile?.nickname) {
@@ -892,18 +920,19 @@ export default function AwakeningPage() {
   useEffect(() => {
     if (!showFinale) return;
     try {
-      setFinalePlayed(AppStorage.getItem(FINALE_PLAYED_KEY) === "1");
+      setFinalePlayed(!registering && AppStorage.getItem(FINALE_PLAYED_KEY) === "1");
     } catch {
       setFinalePlayed(false);
     }
-  }, [showFinale]);
+  }, [showFinale, registering]);
   const markFinalePlayed = useCallback(() => {
+    if (registering) return; // the guest's mark is not touched
     try {
       AppStorage.setItem(FINALE_PLAYED_KEY, "1");
     } catch {
       // ignore
     }
-  }, []);
+  }, [registering]);
 
   const finaleSummary = useMemo(() => {
     const f = dict.awakening.wow.finale;
@@ -936,6 +965,14 @@ export default function AwakeningPage() {
     }
   };
 
+  // AUTH-PR2: the draft could not be stored — the answers live only in this open page, never shown as saved
+  const draftNotSavedBanner = registering && reg.saveFailed && (
+    <div role="alert" data-testid="draft-not-saved" className="relative z-50 flex shrink-0 items-center gap-2 border-b border-short/40 bg-short/15 px-4 py-2.5 text-xs text-tx backdrop-blur-md">
+      <AlertCircle className="h-4 w-4 shrink-0 text-short" aria-hidden="true" />
+      <span>{dict.auth.verify.notSaved}</span>
+    </div>
+  );
+
   const leaseBanner = isReadOnly && (
     <div
       aria-live="polite"
@@ -962,7 +999,7 @@ export default function AwakeningPage() {
   if (showFinale) {
     return (
       <div className="relative min-h-[100dvh] w-full overflow-hidden bg-[#050409] text-tx">
-        <div className="fixed inset-x-0 top-0 z-50">{leaseBanner}</div>
+        <div className="fixed inset-x-0 top-0 z-50">{leaseBanner}{draftNotSavedBanner}</div>
         {finalePlayed !== null && (
           <AwakeningFinale
             appearance={gameState.profile.appearance}
@@ -991,6 +1028,7 @@ export default function AwakeningPage() {
     >
       <Starfield />
       {leaseBanner}
+      {draftNotSavedBanner}
 
       <AwakeningHeader
         step={step}

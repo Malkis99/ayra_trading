@@ -44,12 +44,15 @@ it("purge invalidates an in-flight successful claim before its response can disp
   act(()=>mock.notice?.({spaceId:space,instrumentId:null}));await act(async()=>{pending.resolve(true);await pending.promise;});expect(screen.queryByTestId("focus-alert-message")).toBeNull();
 });
 const customDue=Date.parse("2026-03-30T06:55Z");
+// Readiness only (the focus data loaded), not a behaviour under test: bounded by the test's own 5 s, not testing-library's
+// 1 s default. The first mount in this file pays the warm-up (~190 ms vs ~45 ms) and under a loaded machine missed 1 s.
+const READY_TIMEOUT_MS=4000;
 async function customMount(now=customDue-60000){
   vi.useFakeTimers({toFake:["Date"]});vi.setSystemTime(now);
   const id="00000000-0000-4000-8000-000000002811";
   const entry={...patchFocus(emptyFocus(space,"eurusd"),{custom:"session",id,entryRevision:0,fieldRevision:0,catalogRevision:1}),revision:1};
   mock.read.mockResolvedValue(entry);mock.exportSpace.mockResolvedValue({entries:[entry],preferences:{version:1,spaceId:space,selectedInstrumentId:"eurusd",customCatalog:{version:2,revision:1,items:[{version:1,spaceId:space,kind:"session",id,revision:1,label:"Custom London",deleted:false,session:{start:"08:00",end:"17:00",zone:"Europe/London",reminders:{...defaultSessionReminder(),enabled:true,armedAt:customDue-3600000}}}]}}});
-  mock.currentCustomAlert.mockResolvedValue(true);const view=mount();await waitFor(()=>expect((screen.getByRole("checkbox",{name:en.market.focus.alerts.enableCompletion}) as HTMLInputElement).disabled).toBe(false));return view;
+  mock.currentCustomAlert.mockResolvedValue(true);const view=mount();await waitFor(()=>expect((screen.getByRole("checkbox",{name:en.market.focus.alerts.enableCompletion}) as HTMLInputElement).disabled).toBe(false),{timeout:READY_TIMEOUT_MS});return view;
 }
 const tickCustom=async()=>{vi.setSystemTime(customDue);await act(async()=>{fireEvent.focus(window);});};
 it.each(["master","quiet","instrument","type","network"])("custom reminders respect the existing %s policy",async kind=>{

@@ -10,6 +10,10 @@ import { resolvePostLoginRoute, readAccountGameState, safeNextAfterLogin } from 
 import { isValidLatinNickname } from "@/lib/stats";
 import { UniverseCard, UniverseLoader, UniverseScreen } from "@/components/universe/UniverseBackdrop";
 import { NicknameConflictModal } from "@/components/NicknameConflictModal";
+import { readDraft, removeDraft } from "@/lib/auth/registration-draft";
+import { decideDraftBind } from "@/lib/auth/registration-bind";
+import { INITIAL_GAME_STATE } from "@/lib/game";
+import { shouldOfferProfileSelect } from "@/lib/storage/profile-transfer";
 
 const PROFILE_RETRY_DELAYS_MS = [400, 800, 1600];
 
@@ -22,7 +26,7 @@ function ContinueRouter() {
   const router = useRouter();
   const rawNext = useSearchParams().get("next");
   const { dict } = useApp();
-  const { isLoaded } = useGame();
+  const { isLoaded, setGameState } = useGame();
   const {
     authState,
     user,
@@ -34,12 +38,16 @@ function ContinueRouter() {
     checkNicknameAvailable,
     saveNickname,
     reportRouteReason,
+    fetchConfirmedEmail,
   } = useAuth();
 
   const decidedRef = useRef(false);
   const [retries, setRetries] = useState(0);
   const [conflictNickname, setConflictNickname] = useState<string | null>(null);
   const [noRowAfterOnboarding, setNoRowAfterOnboarding] = useState(false);
+  // AUTH-PR2: a registration finished before the code was just applied in this tab (its row is created at sign-up)
+  const boundFinishedRef = useRef(false);
+  const [missingRereads, setMissingRereads] = useState(0);
 
   const accountSpaceReady = Boolean(user) && isSpaceReady && activeSpaceId === `account:${user?.id}` && isLoaded;
   const profileFailed = profileStatus === "error" && retries >= PROFILE_RETRY_DELAYS_MS.length;
@@ -68,31 +76,67 @@ function ContinueRouter() {
     }
     if (profileStatus !== "loaded" && profileStatus !== "missing") return;
 
-    const accountState = readAccountGameState(user.id);
-    // No profile row is normal for a new account (-> /awakening). After onboarding it means the server
-    // never created the row, and saving the nickname cannot work: say so instead of looping.
-    if (profileStatus === "missing" && accountState?.onboarding?.status === "done") {
-      setNoRowAfterOnboarding(true);
-      return;
-    }
-
     decidedRef.current = true;
+    void (async () => {
+      // AUTH-PR2: this device's registration draft becomes the account's onboarding only for the e-mail the Auth server
+      // confirmed for this session and only for a new account (lib/auth/registration-bind.ts); written before routing
+      const draft = readDraft();
+      if (draft) {
+        const decision = decideDraftBind({
+          draft,
+          confirmedEmail: await fetchConfirmedEmail().catch(() => null),
+          profile: profileStatus === "loaded" ? profile : null,
+          accountState: readAccountGameState(user.id),
+          initialState: INITIAL_GAME_STATE,
+        });
+        if (decision.action === "apply") {
+          setGameState(decision.state);
+          boundFinishedRef.current = decision.state.onboarding.status === "done";
+          // removed only once the account's copy holds the answers (a failed write keeps it for the next sign-in)
+          const saved = readAccountGameState(user.id)?.onboarding?.answers;
+          if (JSON.stringify(saved) === JSON.stringify(decision.state.onboarding.answers)) removeDraft();
+        } else if (decision.action === "drop") {
+          removeDraft();
+        }
+      }
 
-    resolvePostLoginRoute({
-      user,
-      profile: profileStatus === "loaded" ? profile : null,
-      rawNextParam: rawNext,
-      guestState: accountState,
-      checkNicknameAvailable,
-      saveNickname,
-    }).then((res) => {
-      reportRouteReason(res.source);
-      if (res.nicknameConflict && res.candidateNickname && isValidLatinNickname(res.candidateNickname)) {
-        setConflictNickname(res.candidateNickname);
+      const accountState = readAccountGameState(user.id);
+      // No profile row is normal for a new account (-> /awakening). After onboarding it means the server
+      // never created the row, and saving the nickname cannot work: say so instead of looping.
+      if (profileStatus === "missing" && accountState?.onboarding?.status === "done") {
+        // a just-confirmed registration: its row is made when the account is created, so «no row» here is first read
+        // again (a late or lagging read) before it is called missing. An existing account goes to the explanation at once.
+        if (boundFinishedRef.current && missingRereads < PROFILE_RETRY_DELAYS_MS.length) {
+          await new Promise((r) => setTimeout(r, PROFILE_RETRY_DELAYS_MS[missingRereads]));
+          await refreshProfile();
+          decidedRef.current = false;
+          setMissingRereads((n) => n + 1);
+          return;
+        }
+        decidedRef.current = false;
+        setNoRowAfterOnboarding(true);
         return;
       }
-      router.replace(res.destination);
-    });
+
+      resolvePostLoginRoute({
+        user,
+        profile: profileStatus === "loaded" ? profile : null,
+        rawNextParam: rawNext,
+        guestState: accountState,
+        checkNicknameAvailable,
+        saveNickname,
+      }).then((res) => {
+        reportRouteReason(res.source);
+        if (res.nicknameConflict && res.candidateNickname && isValidLatinNickname(res.candidateNickname)) {
+          setConflictNickname(res.candidateNickname);
+          return;
+        }
+        // the onboarding was finished before the code: the guest profile on this device is offered here, as the
+        // onboarding page does after its own finish (an explicit choice; the guest journal never moves by itself)
+        const offer = boundFinishedRef.current && res.source === "onboarding_answers" && res.destination === "/" && shouldOfferProfileSelect(user.id);
+        router.replace(offer ? "/profile-select" : res.destination);
+      });
+    })();
   }, [
     authState,
     user,
@@ -106,6 +150,9 @@ function ContinueRouter() {
     checkNicknameAvailable,
     saveNickname,
     reportRouteReason,
+    fetchConfirmedEmail,
+    setGameState,
+    missingRereads,
   ]);
 
   if (conflictNickname) {

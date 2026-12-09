@@ -25,10 +25,21 @@ async function seedGuestWithData(context: BrowserContext) {
 async function requestMagicLink(page: Page, email: string): Promise<string> {
   await page.goto("/login");
   await submitRegistration(page, email);
-  await expect(page.locator("#otp-input")).toBeVisible();
+  // AUTH-PR2: no session yet — the onboarding (draft) comes first; the letter is already sent
+  await page.waitForURL((u) => u.pathname === "/awakening");
   const res = await page.request.get(`${FAKE_SUPABASE}/__test/last-link?email=${encodeURIComponent(email)}`);
   expect(res.ok()).toBeTruthy();
   return (await res.json()).link;
+}
+
+/**
+ * AUTH-PR2: tab A was in the registration onboarding; it becomes the account's onboarding as soon as the session appears
+ * (usually before this tab gets there), so this tab may open read-only with «Продолжить здесь» — the existing two-tab
+ * guard. One click continues here.
+ */
+async function continueHereIfAsked(page: Page) {
+  const here = page.getByRole("button", { name: "Продолжить здесь" });
+  await here.waitFor({ timeout: 3000 }).then(() => here.click(), () => undefined);
 }
 
 async function cloudProfile(page: Page, email: string) {
@@ -98,6 +109,7 @@ test.describe("After onboarding: optional guest transfer, existing accounts", ()
     const tabB = await context.newPage();
     await tabB.goto(link);
     await tabB.waitForURL("**/awakening**", { timeout: 10000 });
+    await continueHereIfAsked(tabB);
     await completeOnboarding(tabB, `Acc${Date.now() % 100000}`, { after: "none" });
 
     await tabB.waitForURL("**/profile-select**", { timeout: 10000 });
@@ -123,6 +135,7 @@ test.describe("After onboarding: optional guest transfer, existing accounts", ()
     const first = await context.newPage();
     await first.goto(await requestMagicLink(tabA, email));
     await first.waitForURL("**/awakening**", { timeout: 10000 });
+    await continueHereIfAsked(first);
     await completeOnboarding(first, `Old${Date.now() % 100000}`, { after: "none" });
     await first.waitForURL("**/profile-select**", { timeout: 10000 });
     await first.click("button:has-text('Не переносить')");
