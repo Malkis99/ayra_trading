@@ -4,10 +4,11 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/brand/Logo";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Search, Plus, Bell, LogIn } from "lucide-react";
+import { Search, Plus, Bell, LogIn, LogOut } from "lucide-react";
 import { NotificationCenter } from "@/components/notifications/NotificationCenter";
 import { useUnreadCount } from "@/lib/notifications/use-notifications";
 import { useAuth } from "@/lib/auth/auth-context";
+import { useSignOutOnce } from "@/lib/auth/use-sign-out-once";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { Character } from "@/components/Character";
@@ -23,7 +24,6 @@ export function Topbar() {
     setFocusMode,
     setAddModalOpen,
     setSearchOpen,
-    showToast,
     lang,
     setLanguage,
   } = useApp();
@@ -45,6 +45,7 @@ export function Topbar() {
   // Personal badges (coins, plan, notifications) exist only for a signed-in account.
   const isSignedIn = authState === "authenticated";
   const [isProfileMenuOpen, setProfileMenuOpen] = useState(false);
+  const signOut = useSignOutOnce();
 
   const frameColor = FRAMES[gameState.frame]?.color || "#a38ad1";
 
@@ -210,16 +211,26 @@ export function Topbar() {
             >
               {dict.nav.settings}
             </Link>
-            <hr className="my-1 border-line" />
-            <button
-              onClick={() => {
-                setProfileMenuOpen(false);
-                showToast(dict.topbar.logoutToast);
-              }}
-              className="w-full text-left rounded-lg px-3 py-2 text-xs text-tx hover:bg-s2"
-            >
-              {dict.topbar.logout}
-            </button>
+            {/* SETTINGS 2.0: the phone's «Sign out» — the usual sign-out (it used to show only a toast) */}
+            {signOut.shown && (
+              <>
+                <hr className="my-1 border-line" />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await signOut.run();
+                    setProfileMenuOpen(false);
+                  }}
+                  disabled={signOut.busy}
+                  aria-busy={signOut.busy}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-tx hover:bg-danger/10 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-wait disabled:opacity-60"
+                  data-testid="profile-menu-sign-out"
+                >
+                  <LogOut size={14} aria-hidden="true" />
+                  <span>{dict.account.signOutBtn}</span>
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>

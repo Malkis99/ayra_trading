@@ -88,12 +88,11 @@ export const en: Dictionary = {
     add: "Add",
     notifications: "Notifications",
     profile: "Profile",
-    logout: "Log out",
+    logout: "Sign out",
     level: "Lv.",
     coinsTooltip: "Coins are earned from quests and achievements, they cannot be bought",
     reputation: "Reputation: Growing",
     notificationsToast: "Notifications (placeholder)",
-    logoutToast: "System log out",
   },
   titles: {
     none: "—",

@@ -91,7 +91,6 @@ export const ru = {
     coinsTooltip: "Coins зарабатываются за задания и достижения, их нельзя купить",
     reputation: "Репутация: Растёт",
     notificationsToast: "Уведомления (заглушка)",
-    logoutToast: "Выход из системы",
   },
   titles: {
     none: "—",

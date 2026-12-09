@@ -26,7 +26,7 @@ test("A → B → Guest → A preserves isolated opt-ins",async({browser,request
   test.setTimeout(90_000);
   const context=await browser.newContext({viewport:{width:390,height:1000},timezoneId:"Asia/Tbilisi"});await stubTradingView(context,"ok");const page=await context.newPage();const stamp=Date.now();try{
     const open=(email:string,first:boolean)=>openAccount(page,request,email,first);
-    const out=async()=>{/* SETTINGS 2.0: on a phone «Sign out» ends the settings list */await page.goto("/settings");await page.getByRole("button",{name:"Выйти",exact:true}).click();await expect(page).toHaveURL(/\/login/);};
+    const out=async()=>{/* SETTINGS 2.0: on a phone «Sign out» is in the profile menu */await page.goto("/journal");await page.getByRole("button",{name:"Профиль",exact:true}).click();await page.getByTestId("profile-menu-sign-out").click();await expect(page).toHaveURL(/\/login/);};
     const a=`FocusAlertA_${stamp}@example.com`,b=`FocusAlertB_${stamp}@example.com`;
     await open(a,true);await page.getByTestId("focus-alerts").getByRole("checkbox").first().check();await expect(page.getByTestId("focus-alerts")).toContainText("Настройки сохранены на этом устройстве");
     await out();

@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { getDictionary } from "@/lib/i18n";
 import { INITIAL_GAME_STATE } from "@/lib/game";
 import { SettingsMenu, SettingsSectionList } from "./SettingsNav";
@@ -30,59 +30,17 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const lastControl = (root: Element) => {
-  const all = Array.from(root.querySelectorAll("a, button"));
-  return all[all.length - 1];
-};
-
-describe("SETTINGS 2.0: «Sign out» at the end of the settings navigation", () => {
-  it("desktop menu: the last item, after «Privacy», apart from the sections; one sign-out on a double click", async () => {
-    let resolve!: () => void;
-    auth.signOut.mockReturnValue(new Promise<void>((r) => { resolve = r; }));
-    render(<SettingsMenu active="account" />);
-    const menu = screen.getByTestId("settings-menu");
-    const button = screen.getByTestId("settings-menu-sign-out") as HTMLButtonElement;
-    expect(button.textContent).toBe(ru.account.signOutBtn);
-    expect(lastControl(menu)).toBe(button);
-    const privacy = screen.getByRole("link", { name: ru.settings.sections.privacy.title });
-    expect(privacy.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(button.parentElement?.className).toContain("border-t"); // the thin line above it
-    await act(async () => { fireEvent.click(button); fireEvent.click(button); });
-    expect(auth.signOut).toHaveBeenCalledTimes(1);
-    expect(button.disabled).toBe(true);
-    await act(async () => resolve());
-    expect(button.disabled).toBe(false);
-  });
-
-  it("phone list: the last entry, after «Privacy», in its own block; one sign-out on a double click", async () => {
-    auth.signOut.mockResolvedValue(undefined);
-    render(<SettingsSectionList />);
-    const list = screen.getByTestId("settings-list");
-    const button = screen.getByTestId("settings-list-sign-out");
-    expect(lastControl(list)).toBe(button);
-    expect(screen.getByTestId("settings-list-privacy").compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await act(async () => { fireEvent.click(button); fireEvent.click(button); });
-    expect(auth.signOut).toHaveBeenCalledTimes(1);
-  });
-
-  it("a guest, or a session still loading: no «Sign out» in either", () => {
-    for (const state of [{ authState: "guest", user: null }, { authState: "loading", user: null }]) {
-      Object.assign(auth, state);
-      render(
-        <>
-          <SettingsMenu active="profile" />
-          <SettingsSectionList />
-        </>
-      );
-      expect(screen.queryByTestId("settings-menu-sign-out")).toBeNull();
-      expect(screen.queryByTestId("settings-list-sign-out")).toBeNull();
-      cleanup();
-    }
-  });
-
-  it("EN: «Sign out»", () => {
-    app.lang = "en";
-    render(<SettingsMenu active="privacy" />);
-    expect(screen.getByTestId("settings-menu-sign-out").textContent).toBe(getDictionary("en").account.signOutBtn);
+describe("SETTINGS 2.0: no «Sign out» in the settings navigation (it is in the app sidebar / the phone profile menu)", () => {
+  it("desktop menu and phone list, signed in: only the seven sections, no sign-out", () => {
+    render(
+      <>
+        <SettingsMenu active="account" />
+        <SettingsSectionList />
+      </>
+    );
+    expect(screen.queryByRole("button", { name: ru.account.signOutBtn })).toBeNull();
+    expect(screen.getByTestId("settings-menu").querySelectorAll("a")).toHaveLength(7);
+    expect(screen.getByTestId("settings-list").querySelectorAll("a")).toHaveLength(7);
+    expect(auth.signOut).not.toHaveBeenCalled();
   });
 });

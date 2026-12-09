@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 
 /**
- * SETTINGS 2.0 (mock auth): «Sign out» at the end of the settings navigation, the settings fixes, and what must not change —
+ * SETTINGS 2.0 (mock auth): «Sign out» in the app sidebar (desktop) and the profile menu (phone), the settings fixes, and what must not change —
  * signing out keeps the guest's data and this device's registration draft; other tabs follow.
  */
 const ID = "mock-user-id-settings2";
@@ -26,22 +26,26 @@ async function signedIn(target: Page | BrowserContext, extra?: { guest?: boolean
 }
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-test.describe("SETTINGS 2.0 — Sign out at the end of the settings navigation", () => {
-  for (const from of ["/settings/account", "/settings/privacy"]) {
-    test(`desktop: signing out from the settings menu on ${from} — the guest's data and the registration draft stay`, async ({ page }) => {
+test.describe("SETTINGS 2.0 — Sign out: the app sidebar (desktop), the profile menu (phone)", () => {
+  const noneInSettings = async (page: Page) => {
+    // never in the settings navigation nor in the Account section
+    await expect(page.getByTestId("settings-menu").getByRole("button")).toHaveCount(0);
+    await expect(page.locator("main").getByRole("button", { name: "Выйти", exact: true })).toHaveCount(0);
+  };
+
+  for (const from of ["/journal", "/quests", "/settings/account"]) {
+    test(`desktop: «Выйти» at the bottom of the sidebar on ${from} — the guest's data and the registration draft stay`, async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await signedIn(page, { guest: true, draft: true });
       await page.goto(from);
-      const menu = page.getByTestId("settings-menu");
-      const button = page.getByTestId("settings-menu-sign-out");
+      const button = page.getByTestId("sidebar-sign-out");
       await expect(button).toBeVisible();
       await expect(button).toHaveText("Выйти");
-      // the last item of the settings menu, after «Privacy»; nowhere else on the page
-      await expect(menu.locator("a, button").last()).toHaveAttribute("data-testid", "settings-menu-sign-out");
-      await expect(page.locator("aside").first().getByRole("button", { name: "Выйти" })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Выйти", exact: true })).toHaveCount(1);
+      await expect(page.locator("aside").first().locator("a, button").last()).toHaveAttribute("data-testid", "sidebar-sign-out");
+      if (from === "/settings/account") await noneInSettings(page);
       await button.click();
       await page.waitForURL((u) => u.pathname === "/login" || u.pathname === "/", { timeout: 10_000 });
+      await expect(page.getByTestId("sidebar-sign-out")).toHaveCount(0);
       const kept = await page.evaluate(() => ({ guest: localStorage.getItem("ayra_demo_v1"), draft: localStorage.getItem("ayra_registration_draft"), account: localStorage.getItem("ayra:mock-user-id-settings2:ayra_demo_v1") }));
       expect(kept.guest).toContain("GuestZed");
       expect(kept.draft).toContain("other@example.com");
@@ -49,68 +53,71 @@ test.describe("SETTINGS 2.0 — Sign out at the end of the settings navigation",
     });
   }
 
-  test("the app sidebar has no «Sign out» on other screens either", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await signedIn(page);
-    await page.goto("/journal");
-    await expect(page.locator("aside").first()).toBeVisible();
-    await expect(page.getByTestId("sidebar-sign-out")).toHaveCount(0);
-    await expect(page.locator("aside").first().getByRole("button", { name: "Выйти" })).toHaveCount(0);
-  });
-
-  test("a low window (1440×520): «Sign out» at the end of the settings menu is reachable and works", async ({ page }) => {
+  test("a low window (1440×520): the sidebar scrolls and «Выйти» is reachable and works", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 520 });
     await signedIn(page);
-    await page.goto("/settings/privacy");
-    const button = page.getByTestId("settings-menu-sign-out");
+    await page.goto("/journal");
+    const button = page.getByTestId("sidebar-sign-out");
     await button.scrollIntoViewIfNeeded();
     await expect(button).toBeInViewport();
     await button.click();
     await page.waitForURL((u) => u.pathname === "/login" || u.pathname === "/", { timeout: 10_000 });
   });
 
-  test("phone (390): «Sign out» is the last entry of the settings list; the Account screen has no second one; the bottom bar keeps six items", async ({ page }) => {
+  test("phone (390): the existing profile menu signs out for real (it used to only show a toast); nothing new elsewhere", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signedIn(page, { guest: true, draft: true });
-    await page.goto("/settings/account");
-    await expect(page.getByRole("button", { name: "Выйти", exact: true })).toHaveCount(0);
     await page.goto("/settings");
-    const list = page.getByTestId("settings-list");
-    const button = page.getByTestId("settings-list-sign-out");
-    await button.scrollIntoViewIfNeeded();
-    await expect(button).toBeVisible();
-    await expect(list.locator("a, button").last()).toHaveAttribute("data-testid", "settings-list-sign-out");
+    await expect(page.getByTestId("settings-list").getByRole("button")).toHaveCount(0);
     await expect(page.locator("nav.fixed.bottom-0").getByRole("link")).toHaveCount(6);
-    expect(await overflow(page)).toBeLessThanOrEqual(0);
-    await button.click();
+    await page.goto("/settings/account");
+    await expect(page.locator("main").getByRole("button", { name: "Выйти", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Профиль", exact: true }).click();
+    const item = page.getByTestId("profile-menu-sign-out");
+    await expect(item).toHaveText("Выйти");
+    await item.click();
     await page.waitForURL((u) => u.pathname === "/login" || u.pathname === "/", { timeout: 10_000 });
-    expect(await page.evaluate(() => localStorage.getItem("ayra_registration_draft"))).toContain("other@example.com");
+    const left = await page.evaluate(() => ({ session: localStorage.getItem("ayra_mock_auth_v1"), guest: localStorage.getItem("ayra_demo_v1"), draft: localStorage.getItem("ayra_registration_draft") }));
+    expect(left.session ?? "").not.toContain("settings2@example.com"); // really signed out
+    expect(left.guest).toContain("GuestZed");
+    expect(left.draft).toContain("other@example.com");
   });
 
-  test("a guest has no «Sign out» in the settings", async ({ page }) => {
+  test("a guest: no «Выйти» in the sidebar nor in the profile menu", async ({ page }) => {
     await page.addInitScript(() => { (window as any).__AYRA_E2E_AUTH_MOCK__ = true; localStorage.setItem("ayra_guest_dismissed", "1"); });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/settings/privacy");
-    await expect(page.getByTestId("settings-menu")).toBeVisible();
-    await expect(page.getByTestId("settings-menu-sign-out")).toHaveCount(0);
+    await page.goto("/journal");
+    await expect(page.locator("aside").first()).toBeVisible();
+    await expect(page.getByTestId("sidebar-sign-out")).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/settings");
-    await expect(page.getByTestId("settings-list")).toBeVisible();
-    await expect(page.getByTestId("settings-list-sign-out")).toHaveCount(0);
+    await page.getByRole("button", { name: "Профиль", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Настройки", exact: true }).last()).toBeVisible();
+    await expect(page.getByTestId("profile-menu-sign-out")).toHaveCount(0);
   });
 
-  test("two tabs: signing out in one, the other follows (no «Sign out» left there)", async ({ context }) => {
+  test("EN: «Sign out» in the sidebar and in the profile menu (one wording)", async ({ page }) => {
+    await signedIn(page);
+    await page.addInitScript(() => localStorage.setItem("ayra_lang", "en"));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/journal");
+    await expect(page.getByTestId("sidebar-sign-out")).toHaveText("Sign out");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await expect(page.getByTestId("profile-menu-sign-out")).toHaveText("Sign out");
+  });
+
+  test("two tabs: signing out in one, the other follows (no «Выйти» left there)", async ({ context }) => {
     await signedIn(context);
     const a = await context.newPage();
     const b = await context.newPage();
     for (const p of [a, b]) {
       await p.setViewportSize({ width: 1440, height: 900 });
-      await p.goto("/settings/account");
-      await expect(p.getByTestId("settings-menu-sign-out")).toBeVisible();
+      await p.goto("/journal");
+      await expect(p.getByTestId("sidebar-sign-out")).toBeVisible();
     }
-    await a.getByTestId("settings-menu-sign-out").click();
+    await a.getByTestId("sidebar-sign-out").click();
     await a.waitForURL((u) => u.pathname === "/login" || u.pathname === "/", { timeout: 10_000 });
-    await expect(b.getByTestId("settings-menu-sign-out")).toHaveCount(0, { timeout: 10_000 });
+    await expect(b.getByTestId("sidebar-sign-out")).toHaveCount(0, { timeout: 10_000 });
   });
 });
 
@@ -131,7 +138,7 @@ test.describe("SETTINGS 2.0 — the settings themselves", () => {
     await expect(page.locator("main").getByRole("heading", { level: 1 })).toHaveText("Settings");
     await page.reload();
     await expect(page.locator("main").getByRole("heading", { level: 1 })).toHaveText("Settings");
-    await expect(page.getByTestId("settings-menu-sign-out")).toHaveText("Sign out");
+    await expect(page.getByTestId("sidebar-sign-out")).toHaveText("Sign out");
     // the interface section no longer lists notifications and privacy as if they lived here
     await expect(page.locator("main")).not.toContainText("social");
   });
