@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui";
 import { EmptyState } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { canSeeSocialCounts, defaultSocialRepository, formatSocialCount, localProfileId } from "@/lib/social/repository";
+import presentation from "./ProfilePresentation.module.css";
 import type { SocialCounts } from "@/lib/social/types";
 
 type ListKind = "followers" | "following";
@@ -41,16 +42,16 @@ export function SocialStats({ viewerId, compact = false }: { viewerId?: string |
   const item = (kind: ListKind | "likes", Icon: typeof Users, label: string, value: number) => {
     const body = (
       <>
-        <span className="flex items-center gap-1.5 text-[11px] text-mu">
+        <span className={`${compact ? presentation.socialLabel : "flex items-center gap-1.5"} text-[11px] text-mu`}>
           <Icon size={13} className="text-vi" aria-hidden="true" />
-          {label}
+          <span>{label}</span>
         </span>
-        <span className="text-lg font-semibold tabular-nums text-tx" data-testid={`social-${kind}`}>
+        <span className={`${presentation.socialValue} text-lg font-semibold tabular-nums text-tx`} data-testid={`social-${kind}`}>
           {formatSocialCount(value, lang)}
         </span>
       </>
     );
-    const cls = compact ? "flex min-h-11 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-1 rounded-lg px-1 py-1 text-left" : "flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-xl border border-line/70 bg-s2/40 px-3 py-2 text-left";
+    const cls = compact ? presentation.socialItem : "flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-xl border border-line/70 bg-s2/40 px-3 py-2 text-left";
     if (kind === "likes") return <div className={cls}>{body}</div>;
     return (
       <button
@@ -66,7 +67,7 @@ export function SocialStats({ viewerId, compact = false }: { viewerId?: string |
 
   return (
     <section aria-label={s.title} data-testid="social-stats" className="space-y-1.5">
-      <div className="flex gap-2">
+      <div className={compact ? presentation.socialGrid : "flex gap-2"}>
         {item("followers", Users, s.followers, counts.followers)}
         {item("following", UserCheck, s.following, counts.following)}
         {item("likes", Heart, s.likes, counts.likes)}

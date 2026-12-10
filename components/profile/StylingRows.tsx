@@ -1,5 +1,6 @@
 "use client";
 
+import presentation from "./ProfilePresentation.module.css";
 import React from "react";
 import { Check, Lock } from "lucide-react";
 import { useApp } from "@/lib/context";
@@ -11,15 +12,15 @@ import { formatString } from "@/lib/i18n";
 
 const chip = (selected: boolean) =>
   cn(
-    "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi",
+    "inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi",
     selected ? "border-vi bg-vi/20 text-tx" : "border-edge bg-field text-mu hover:border-vi/60 hover:text-tx"
   );
-const lockedChip = "inline-flex min-h-[36px] shrink-0 cursor-not-allowed items-center gap-1.5 rounded-full border border-dashed border-line px-3 text-xs text-mu/80";
+const lockedChip = "inline-flex min-h-[44px] shrink-0 cursor-not-allowed items-center gap-1.5 rounded-full border border-dashed border-line px-3 text-xs text-mu/80";
 
 function Row({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-4">
-      <h3 className="w-20 shrink-0 text-xs font-semibold uppercase tracking-wide text-mu sm:pt-2.5">{title}</h3>
+    <div className={presentation.stylingRow}>
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-mu">{title}</h3>
       <div role="radiogroup" aria-label={title} className="flex flex-wrap gap-1.5">
         {children}
       </div>

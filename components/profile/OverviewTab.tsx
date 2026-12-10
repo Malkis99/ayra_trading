@@ -1,5 +1,6 @@
 "use client";
 
+import presentation from "./ProfilePresentation.module.css";
 import React from "react";
 import Link from "next/link";
 import { Award, Check, ChevronDown, Coins, Settings } from "lucide-react";
@@ -18,7 +19,7 @@ import { JournalActivity } from "./JournalActivity";
 import { OverviewPlan } from "./OverviewPlan";
 import { useProfileDisplay } from "./use-profile-display";
 
-const action = "inline-flex min-h-8 items-center rounded text-xs font-semibold text-vi hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
+const action = "inline-flex min-h-11 items-center rounded text-xs font-semibold text-vi hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
 
 /** Saved GameContext values only: no ledger reconstruction or reward producer. */
 function OverviewHeader({ onEditProfile }: { onEditProfile: () => void }) {
@@ -26,24 +27,20 @@ function OverviewHeader({ onEditProfile }: { onEditProfile: () => void }) {
   const h = dict.profile.hero, next = xpForNextLevel(gameState.level);
   const title = TITLES_CATALOG.find(t => t.id === gameState.selectedTitle) || TITLES_CATALOG[0];
   return <header className="space-y-2 rounded-xl border border-line bg-s1/70 p-3" data-testid="overview-header">
-    <div className="flex items-start justify-between gap-2">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-2">
-          <h1 className="min-w-0 break-all font-serif text-2xl font-bold leading-tight" data-testid="profile-nickname">{gameState.name}</h1>
-          <button type="button" data-testid="profile-settings" onClick={onEditProfile} aria-label={dict.profile.display.settings} title={dict.profile.display.settings} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-mu hover:bg-s2 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"><Settings size={15} aria-hidden="true" /></button>
-        </div>
-        <p className="text-xs font-semibold text-vi"><span className="sr-only">{h.rank}: </span>{titleDisplayName(dict, title.id)}</p>
-      </div>
-      {authState === "authenticated" ? <Link href="/plans" className={`${action} shrink-0 border border-line px-2`}>{gameState.plan}</Link>
-        : <span className="mt-2 shrink-0 rounded-md bg-vi/15 px-1.5 py-1 text-[10px] font-bold text-vi">{h.guest}</span>}
+    <div className={presentation.identity}>
+      <h1 className={`${presentation.name} font-serif text-2xl font-bold leading-tight`} data-testid="profile-nickname">{gameState.name}</h1>
+      <button type="button" data-testid="profile-settings" onClick={onEditProfile} aria-label={dict.profile.display.settings} title={dict.profile.display.settings} className={`${presentation.settings} grid shrink-0 place-items-center rounded-lg text-mu hover:bg-s2 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi`}><Settings size={15} aria-hidden="true" /></button>
+      {authState === "authenticated" ? <Link href="/plans" className={`${action} ${presentation.tier} shrink-0 border border-line px-2`}>{gameState.plan}</Link>
+        : <span className={`${presentation.tier} shrink-0 rounded-md bg-vi/15 px-1.5 py-1 text-[10px] font-bold text-vi`}>{h.guest}</span>}
     </div>
+    <p className="text-xs font-semibold text-vi"><span className="sr-only">{h.rank}: </span>{titleDisplayName(dict, title.id)}</p>
     {gameState.bio && <p className="whitespace-pre-line break-words text-xs text-mu" data-testid="profile-bio">{gameState.bio}</p>}
-    <div className="flex items-center gap-3">
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs"><span className="font-serif font-semibold">{formatString(h.level, { level: gameState.level })}</span><span className="tabular-nums text-mu">{formatString(h.xp, { xp: formatNumber(lang, gameState.xp), next: formatNumber(lang, next), nextLevel: gameState.level + 1 })}</span></div>
+    <div className={presentation.progress}>
+      <div className={`${presentation.xp} space-y-1`}>
+        <div className={`${presentation.xpLabels} text-xs`}><span className="font-serif font-semibold">{formatString(h.level, { level: gameState.level })}</span><span className="tabular-nums text-mu">{formatString(h.xp, { xp: formatNumber(lang, gameState.xp), next: formatNumber(lang, next), nextLevel: gameState.level + 1 })}</span></div>
         <div className="h-1.5 overflow-hidden rounded-full bg-s2" role="progressbar" aria-valuemin={0} aria-valuemax={next} aria-valuenow={gameState.xp} aria-label={formatString(h.level, { level: gameState.level })}><div className="h-full rounded-full bg-gradient-to-r from-pri to-vi" style={{ width: `${Math.min(100, Math.round(gameState.xp / next * 100))}%` }} /></div>
       </div>
-      <Link href="/profile?tab=coins" scroll={false} aria-label={dict.profile.coinsTab.balance} className={`${action} min-h-11 shrink-0 gap-1.5 rounded-lg bg-s2/60 px-2.5`}><Coins size={15} aria-hidden="true" /><span data-testid="overview-coins" className="tabular-nums">{formatNumber(lang, gameState.coins)}</span></Link>
+      <Link href="/profile?tab=coins" scroll={false} aria-label={dict.profile.coinsTab.balance} className={`${action} ${presentation.balance} gap-1.5 rounded-lg bg-s2/60 px-2.5`}><Coins size={15} aria-hidden="true" /><span data-testid="overview-coins" className="tabular-nums">{formatNumber(lang, gameState.coins)}</span></Link>
     </div>
     <SocialStats compact />
   </header>;

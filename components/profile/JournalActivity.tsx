@@ -1,5 +1,6 @@
 "use client";
 
+import presentation from "./ProfilePresentation.module.css";
 import React from "react";
 import Link from "next/link";
 import { useApp } from "@/lib/context";
@@ -37,7 +38,7 @@ export function JournalActivity({ period = "30d", testId = "profile-journal", no
       <dl className={`grid grid-cols-2 gap-2 ${compact ? "" : "sm:grid-cols-4"}`} data-testid="profile-kpi-grid">
         {cards.map(card => <div key={card.id} data-testid={`profile-metric-${card.id}`} className="min-w-0 rounded-xl border border-line/70 bg-s2/40 px-3 py-2.5">
           <dt className="break-words text-[11px] text-mu">{card.title}</dt>
-          <dd className="mt-0.5 text-lg font-semibold tabular-nums text-tx">{card.value}</dd>
+          <dd className={`${presentation.metricValue} mt-0.5 text-lg font-semibold tabular-nums text-tx`}>{card.value}</dd>
           {card.detail && (!compact || (s.closedCount > 0 && (card.id === "r" ? s.r.known < s.closedCount : card.id === "process" ? s.process.rated < s.closedCount : s.outcomes.unknown > 0))) && <p className="mt-1 text-[11px] text-mu">{card.detail}</p>}
         </div>)}
       </dl>

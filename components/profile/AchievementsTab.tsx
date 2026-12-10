@@ -1,6 +1,7 @@
 "use client";
 
 import { achievementViews } from "@/lib/journal/identity-evidence";
+import presentation from "./ProfilePresentation.module.css";
 import React from "react";
 import { Award, Lock } from "lucide-react";
 import { useApp } from "@/lib/context";
@@ -49,7 +50,7 @@ export function AchievementsTab() {
           {a2.serverSource}
         </p>
       )}
-      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 min-[1700px]:grid-cols-3">
+      <ul className={presentation.achievementGrid}>
         {sorted.map((id) => {
           const status = statusOf(id);
           const earned = isEarned(status);

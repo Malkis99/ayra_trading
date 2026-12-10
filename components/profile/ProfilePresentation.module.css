@@ -1,0 +1,24 @@
+.identity { display: grid; grid-template-columns: minmax(0, 1fr) 44px auto; align-items: start; gap: .25rem; }
+.name { min-width: 0; align-self: center; overflow-wrap: anywhere; }
+.settings { width: 44px; height: 44px; }
+.tier { align-self: center; justify-self: end; }
+.progress { display: flex; align-items: center; gap: .75rem; }
+.xp { min-width: 0; flex: 1; }
+.xpLabels { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .5rem; }
+.xpLabels > span { min-width: 0; overflow-wrap: anywhere; }
+.balance { min-width: 0; max-width: 38%; min-height: 44px; flex-shrink: 0; }
+.balance > span { min-width: 0; overflow-wrap: anywhere; }
+.socialGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.socialItem { display: flex; min-width: 0; min-height: 44px; flex-direction: column; align-items: stretch; justify-content: space-between; gap: .25rem; border-radius: .5rem; padding: .375rem .25rem; text-align: left; }
+.socialLabel { display: flex; align-items: flex-start; gap: .25rem; }
+.socialLabel svg { flex-shrink: 0; margin-top: .125rem; }
+.socialLabel > span { min-width: 0; overflow-wrap: anywhere; }
+.socialValue { min-width: 0; overflow-wrap: anywhere; }
+.metricValue { min-width: 0; max-width: 100%; overflow-wrap: anywhere; line-height: 1.35; }
+/* Intrinsic grids respond to the right pane, not the viewport containing the character. */
+.hairGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .5rem; }
+.itemGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); gap: .75rem; }
+.achievementGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; }
+.itemHeader { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.itemName { min-width: 0; overflow-wrap: anywhere; }
+.stylingRow { display: flex; flex-direction: column; gap: .5rem; }

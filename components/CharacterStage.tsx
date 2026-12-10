@@ -258,13 +258,13 @@ export function CharacterStage({ appearance, onSlotClick, selectedSlot }: Charac
             {/* Turn controls */}
             <div className="absolute inset-x-0 bottom-2 flex justify-center">
               <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/55 p-1 backdrop-blur-md">
-                <button type="button" onClick={() => turn(-TURN_STEP)} aria-label={st.rotateLeft} title={st.rotateLeft} className="grid h-9 w-9 place-items-center rounded-full text-tx transition hover:bg-pri/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
+                <button type="button" onClick={() => turn(-TURN_STEP)} aria-label={st.rotateLeft} title={st.rotateLeft} className="grid h-11 w-11 place-items-center rounded-full text-tx transition hover:bg-pri/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
                   <ChevronLeft size={18} aria-hidden="true" />
                 </button>
-                <button type="button" onClick={() => setRy(0)} aria-label={st.resetView} title={st.resetView} className="grid h-9 w-9 place-items-center rounded-full text-tx transition hover:bg-pri/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
+                <button type="button" onClick={() => setRy(0)} aria-label={st.resetView} title={st.resetView} className="grid h-11 w-11 place-items-center rounded-full text-tx transition hover:bg-pri/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
                   <RotateCcw size={15} aria-hidden="true" />
                 </button>
-                <button type="button" onClick={() => turn(TURN_STEP)} aria-label={st.rotateRight} title={st.rotateRight} className="grid h-9 w-9 place-items-center rounded-full text-tx transition hover:bg-pri/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
+                <button type="button" onClick={() => turn(TURN_STEP)} aria-label={st.rotateRight} title={st.rotateRight} className="grid h-11 w-11 place-items-center rounded-full text-tx transition hover:bg-pri/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
                   <ChevronRight size={18} aria-hidden="true" />
                 </button>
               </div>
