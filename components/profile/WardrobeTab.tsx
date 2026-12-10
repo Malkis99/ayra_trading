@@ -1,5 +1,6 @@
 "use client";
 
+import presentation from "./ProfilePresentation.module.css";
 import React, { useState } from "react";
 import { Check, Lock } from "lucide-react";
 import { useApp } from "@/lib/context";
@@ -28,7 +29,7 @@ export function WardrobeTab() {
 
   const chip = (selected: boolean) =>
     cn(
-      "inline-flex min-h-[36px] shrink-0 items-center rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi",
+      "inline-flex min-h-[44px] shrink-0 items-center rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi",
       selected ? "border-vi bg-vi/20 text-tx" : "border-edge bg-field text-mu hover:border-vi/60 hover:text-tx"
     );
 
@@ -59,7 +60,7 @@ export function WardrobeTab() {
       {items.length === 0 ? (
         <p className="rounded-2xl border border-line bg-s1/60 p-6 text-center text-sm text-mu">{w2.empty}</p>
       ) : (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1700px]:grid-cols-4">
+        <ul className={presentation.itemGrid}>
           {items.map((it) => {
             const st = itemState(it, gameState);
             const rare = it.rarity > 0;
@@ -75,7 +76,7 @@ export function WardrobeTab() {
                   st === "locked" && "opacity-60"
                 )}
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className={presentation.itemHeader}>
                   <span
                     aria-hidden="true"
                     className={cn("grid h-12 w-12 place-items-center rounded-xl border", rare ? "border-go/50" : "border-line")}
@@ -88,7 +89,7 @@ export function WardrobeTab() {
                   </span>
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-tx">{name}</p>
+                  <p className={`${presentation.itemName} text-sm font-semibold text-tx`}>{name}</p>
                   <p className="text-xs text-mu">{slotLabel(it.slot)}</p>
                 </div>
                 {st === "equipped" ? (
@@ -98,7 +99,7 @@ export function WardrobeTab() {
                       unequipSlot(it.slot);
                       showToast(formatString(dict.chronicleEvents.itemUnequipped, { name: slotLabel(it.slot) }));
                     }}
-                    className="mt-auto inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-vi/60 text-xs font-semibold text-tx transition hover:bg-vi/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"
+                    className="mt-auto inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-vi/60 text-xs font-semibold text-tx transition hover:bg-vi/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"
                   >
                     <Check size={14} aria-hidden="true" />
                     {w2.unequip}
@@ -110,12 +111,12 @@ export function WardrobeTab() {
                       equipItem(it.id);
                       showToast(formatString(dict.chronicleEvents.itemEquipped, { name }));
                     }}
-                    className="mt-auto inline-flex min-h-[40px] items-center justify-center rounded-xl bg-pri text-xs font-semibold text-white transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"
+                    className="mt-auto inline-flex min-h-[44px] items-center justify-center rounded-xl bg-pri text-xs font-semibold text-white transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"
                   >
                     {w.equipBtn}
                   </button>
                 ) : (
-                  <p className="mt-auto flex min-h-[40px] items-center justify-center rounded-xl border border-dashed border-line text-center text-xs text-mu">
+                  <p className="mt-auto flex min-h-[44px] items-center justify-center rounded-xl border border-dashed border-line text-center text-xs text-mu">
                     {formatString(w2.lockedHint, { level: it.reqLevel })}
                   </p>
                 )}

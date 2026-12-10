@@ -1,5 +1,6 @@
 "use client";
 
+import presentation from "./ProfilePresentation.module.css";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -75,7 +76,7 @@ export function StatsTab({ period = "30d", onPeriodChange }: { period?: ProfileJ
     <div className="space-y-3" data-testid="profile-journal" data-state={evidence.status} data-period={period}>
       {!s ? <p role="status" className="text-sm text-mu">{evidence.status==="loading"?j.loading:j.invalid}</p> : <>
         {!["local","cloud_confirmed"].includes(evidence.status) && <p role="status" className="text-xs text-mu">{j.incomplete}</p>}
-        <section className={section} aria-labelledby="statistics-results-title"><h2 id="statistics-results-title" className="text-sm font-semibold">{t.results}</h2><dl className="grid grid-cols-2 gap-2" data-testid="profile-kpi-grid">{cards.map(card => <div key={card.id} className="min-w-0 rounded-lg border border-line/70 bg-s2/30 p-2.5" data-testid={`profile-metric-${card.id}`}><dt className="break-words text-[11px] text-mu">{card.label}</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{card.value}</dd>{card.hint && <p className="mt-1 text-[11px] text-mu">{card.hint}</p>}</div>)}</dl>{!s.closedCount&&!s.openedCount && <p className="text-xs text-mu">{j.empty}</p>}</section>
+        <section className={section} aria-labelledby="statistics-results-title"><h2 id="statistics-results-title" className="text-sm font-semibold">{t.results}</h2><dl className="grid grid-cols-2 gap-2" data-testid="profile-kpi-grid">{cards.map(card => <div key={card.id} className="min-w-0 rounded-lg border border-line/70 bg-s2/30 p-2.5" data-testid={`profile-metric-${card.id}`}><dt className="break-words text-[11px] text-mu">{card.label}</dt><dd className={`${presentation.metricValue} mt-1 text-lg font-semibold tabular-nums`}>{card.value}</dd>{card.hint && <p className="mt-1 text-[11px] text-mu">{card.hint}</p>}</div>)}</dl>{!s.closedCount&&!s.openedCount && <p className="text-xs text-mu">{j.empty}</p>}</section>
         <section className={section} aria-labelledby="statistics-process-title"><h2 id="statistics-process-title" className="text-sm font-semibold">{t.process}</h2>
           <dl className="grid grid-cols-2 gap-2 text-xs" data-testid="profile-plan-facts">{[[j.plans,evidence.selected!.plannedDays],[j.preparation,evidence.selected!.confirmedPreparationDays],[j.reviews,evidence.selected!.completedReviewDays]].map(([label,value])=><div key={label} className="min-w-0 rounded-lg bg-s2/30 p-2"><dt className="break-words text-mu">{label}</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{value}</dd></div>)}
             <div data-testid="profile-metric-process" className="min-w-0 rounded-lg bg-s2/30 p-2"><dt className="text-mu">{j.process}</dt><dd className="mt-1 text-lg font-semibold">{s.process.avgScore===null?"—":`${s.process.avgScore}/100`}</dd><p className="text-[11px] text-mu">{s.closedCount?coverage(s.process.rated):j.noScore}</p></div>

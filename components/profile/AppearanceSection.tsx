@@ -1,5 +1,6 @@
 "use client";
 
+import presentation from "./ProfilePresentation.module.css";
 import React from "react";
 import { RotateCcw, Save } from "lucide-react";
 import { useApp } from "@/lib/context";
@@ -28,7 +29,7 @@ export function AppearanceSection({ draft, onChange, dirty, onSave, onReset }: P
 
   const swatch = (selected: boolean) =>
     cn(
-      "h-9 w-9 rounded-full border-2 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi focus-visible:ring-offset-2 focus-visible:ring-offset-ink",
+      "h-11 w-11 rounded-full border-2 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi focus-visible:ring-offset-2 focus-visible:ring-offset-ink",
       selected ? "scale-110 border-tx shadow-[0_0_0_3px_rgb(var(--c-vi)/0.55)]" : "border-transparent hover:scale-105"
     );
   const card = (selected: boolean) =>
@@ -52,7 +53,7 @@ export function AppearanceSection({ draft, onChange, dirty, onSave, onReset }: P
             type="button"
             onClick={onReset}
             disabled={!dirty}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-edge px-3 text-sm font-semibold text-tx transition hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-edge px-3 text-sm font-semibold text-tx transition hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:opacity-40"
           >
             <RotateCcw size={15} aria-hidden="true" />
             {c.reset}
@@ -61,7 +62,7 @@ export function AppearanceSection({ draft, onChange, dirty, onSave, onReset }: P
             type="button"
             onClick={onSave}
             disabled={!dirty}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-pri px-3 text-sm font-semibold text-white transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-pri px-3 text-sm font-semibold text-white transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Save size={15} aria-hidden="true" />
             {c.save}
@@ -92,7 +93,7 @@ export function AppearanceSection({ draft, onChange, dirty, onSave, onReset }: P
 
       <div>
         <h3 className={h}>{dict.avatar.hairstyleLabel}</h3>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className={presentation.hairGrid}>
           {HAIRSTYLES.map((hs) => (
             <button key={hs.id} type="button" aria-pressed={draft.hairstyle === hs.id} onClick={() => set({ hairstyle: hs.id })} className={cn(card(draft.hairstyle === hs.id), "justify-center text-center")}>
               {names[hs.id] || hs.id}
