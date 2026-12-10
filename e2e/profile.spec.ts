@@ -1,3 +1,4 @@
+import { ru } from "../lib/i18n/dictionaries/ru";
 import { test, expect, type Page } from "@playwright/test";
 import { confirmRegistration, submitRegistration } from "./helpers/auth";
 
@@ -359,14 +360,14 @@ test.describe("Profile", () => {
     await expect(section.getByRole("button", { name: /Багровый рассвет/ })).toHaveCount(0);
   });
 
-  test("overview social block: followers, following and profile likes are real zeros; lists show the empty state", async ({ page }) => {
+  test("overview social block: missing data is unknown and unsupported profile lists are explained", async ({ page }) => {
     await freshProfile(page);
     const social = page.getByTestId("social-stats");
     await expect(social).toContainText("Подписчики");
     await expect(social).toContainText("Подписки");
     await expect(social).toContainText("Лайки профиля");
-    for (const k of ["followers", "following", "likes"]) await expect(page.getByTestId(`social-${k}`)).toHaveText("0");
+    for (const k of ["followers", "following", "likes"]) await expect(page.getByTestId(`social-${k}`)).toHaveText("—");
     await social.getByRole("button", { name: /Подписчики/ }).click();
-    await expect(page.getByTestId("social-list")).toContainText("Появится вместе с Сообществом");
+    await expect(page.getByTestId("social-list")).toContainText(ru.profile.social.noServer);
   });
 });
