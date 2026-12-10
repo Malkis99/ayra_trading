@@ -15,6 +15,8 @@ if (
 
 const nextConfig = {
   reactStrictMode: true,
+  // Public build metadata, frozen into this artifact; never guess a runtime checkout.
+  env: { NEXT_PUBLIC_AYRA_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA || process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA || "" },
   eslint: { ignoreDuringBuilds: true },
   // Separate build output for the fake-Supabase e2e suite (see e2e/fake-supabase/run-app.mjs)
   distDir: process.env.AYRA_NEXT_DIST_DIR || ".next",

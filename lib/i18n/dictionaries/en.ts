@@ -1,3 +1,4 @@
+import { diagnosticsEn } from "@/lib/diagnostics/messages";
 import { reportsEn } from "@/lib/journal/reports-messages";
 import { financeEn } from "@/lib/journal/dashboard-finance-messages";
 import { dashboardEn } from "@/lib/journal/dashboard-messages";
@@ -6,6 +7,7 @@ import { riskEn } from "@/lib/journal/risk/messages";
 import { evidenceEn } from "@/lib/journal/evidence-messages";
 
 export const en: Dictionary = {
+  diagnostics: diagnosticsEn,
   risk: riskEn,
   notifications: {
     title: "Notifications", close: "Close", back: "Back", settings: "Notification settings", all: "All", unread: "Unread",

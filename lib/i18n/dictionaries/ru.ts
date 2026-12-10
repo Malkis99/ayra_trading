@@ -1,9 +1,11 @@
+import { diagnosticsRu } from "@/lib/diagnostics/messages";
 import { reportsRu } from "@/lib/journal/reports-messages";
 import { financeRu } from "@/lib/journal/dashboard-finance-messages";
 import { dashboardRu } from "@/lib/journal/dashboard-messages";
 import { riskRu } from "@/lib/journal/risk/messages";
 import { evidenceRu } from "@/lib/journal/evidence-messages";
 export const ru = {
+  diagnostics: diagnosticsRu,
   risk: riskRu,
   notifications: {
     title: "Уведомления", close: "Закрыть", back: "Назад", settings: "Настройки уведомлений", all: "Все", unread: "Непрочитанные",
@@ -5017,4 +5019,3 @@ recover: "Восстановить локальный черновик",
     dismissBtn: "Закрыть",
   },
 };
-

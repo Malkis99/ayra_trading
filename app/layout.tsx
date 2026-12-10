@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import "./fonts.css";
 import "./globals.css";
-import { Shell } from "@/components/Shell";
+import { RouteShell } from "@/components/RouteShell";
 import { Language } from "@/lib/i18n/types";
 import { getDictionary } from "@/lib/i18n";
 
@@ -66,7 +66,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="preload" href="/fonts/manrope/manrope-cyrillic.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
       <body className="font-sans antialiased tabular-nums">
-        <Shell initialLang={initialLang}>{children}</Shell>
+        <RouteShell initialLang={initialLang}>{children}</RouteShell>
       </body>
     </html>
   );

@@ -251,8 +251,10 @@ function StorageCard() {
 }
 
 function CloudSection() {
+  const { dict } = useApp();
   return (
     <>
+      <a href="/diagnostics" className="card block text-sm text-pri-l underline underline-offset-4">{dict.diagnostics.title}</a>
       <CloudSyncCard />
       <ScreenshotsCloudCard />
       <DeviceDataCard />
