@@ -979,7 +979,7 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
       'public.account_deletion_guarded(oid,text)']) f`)).rows[0];
   fx.closed ? ok("Z: the four functions of 0027 are nobody's from the API (owner only)") : fail("Z: 0027 functions reachable from the API");
 
-  for (const t of ["account_deletion", "account_deletion_reauth", "age_group_rpc", "journal_sync_rls", "journal_attachments_rls", "notifications_rls"]) {
+  for (const t of ["account_deletion", "account_deletion_reauth", "age_group_rpc", "journal_sync_rls", "journal_attachments_rls", "notifications_rls", "sync_account_lifecycle"]) {
     try { await db.exec(read(`supabase/tests/${t}.sql`)); ok(`Z: tests/${t}.sql pass on the future Production chain`); }
     catch (e) { await db.exec("ROLLBACK").catch(() => {}); fail(`Z: ${t} on the future Production chain: ${e.message}`); }
   }
@@ -1060,6 +1060,13 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
     : fail(`Z: main chain gaps: ${fullGaps.map((g) => `${g.table_name} (${g.problem})`).join("; ")}`);
   try { await full.exec(read("supabase/tests/account_deletion.sql")); ok("Z: tests/account_deletion.sql pass on the full main chain + 0027 (economy paths)"); }
   catch (e) { await full.exec("ROLLBACK").catch(() => {}); fail(`Z: account_deletion on main + 0027: ${e.message}`); }
+  await full.exec(read("supabase/migrations/0028_sync_account_lifecycle.sql"));
+  await full.exec(read("supabase/tests/sync_account_lifecycle.sql"));
+  ok("SYNC-02: full Q4 chain lifecycle/RLS/deletion tests");
+  await full.exec(read("supabase/migrations/0028_sync_account_lifecycle.down.sql"));
+  await full.exec(read("supabase/migrations/0028_sync_account_lifecycle.sql"));
+  await full.exec(read("supabase/tests/sync_account_lifecycle.sql"));
+  ok("SYNC-02: empty-environment rollback/reapply, no epoch metadata lost");
   await full.close();
 }
 

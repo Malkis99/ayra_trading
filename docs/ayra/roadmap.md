@@ -29,6 +29,7 @@
 | Функция | Состояние |
 | Диагностика двух устройств | В этой ветке: отдельная read-only страница для проверки входа, локальных источников и разрешения Journal Cloud Sync; не синхронизация GameState — [протокол](../cross-device-diagnostics.md) |
 |---|---|
+| Автоматическая межустройственная синхронизация — SYNC-02 | В этой ветке: подготовлены lifecycle/dataEpoch migration, read-only API и транзакционный barrier; Production не применено, writers ещё не подключены — [отчёт](../sync-02-account-lifecycle.md) |
 | Автоматическая межустройственная синхронизация — SYNC-01 | В этой ветке: чистые registry/command/readiness контракты и тесты; к runtime не подключены. Серверные CAS, очередь, bootstrap и rollout впереди — [отчёт](../sync-01-foundation-implementation.md) |
 | Серверная экономика (леджер, игровой день, проверка миссий) | В коде Q4.1–Q4.5 (#201–#205, #218, #220); **`NEXT_PUBLIC_AYRA_SERVER_ECONOMY` выключен в production**; выплаты требуют отдельного флага, который не установлен |
 | Пилот hosted Supabase (Q4.7) | P0–P6 пройдены; **приостановлен владельцем 2026-11-29** до финальных этапов (`docs/q4-7-hosted-pilot-plan.md`) |

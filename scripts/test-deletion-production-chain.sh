@@ -68,6 +68,8 @@ left=$(q "SELECT (SELECT count(*) FROM risk_internal.heads WHERE user_id = '$U')
   && ok "R: 12 risk writes racing the request: $refused refused by the guard, the rest committed before it; after the request every write is refused; after the deletion nothing is left in risk_internal" \
   || bad "R: begin=$(cat "$TMP/out/begin.out" "$TMP/out/begin.err" | tr '\n' ' ') refused=$refused others=$others after=$(echo "$after" | tr '\n' ' ') left=$left errs=$(cat "$TMP"/out/w*.err | grep ERROR | sort | uniq -c | tr '\n' ' ')"
 
+bash scripts/test-sync-lifecycle-postgres.sh "$DB" && ok "SYNC-02 lifecycle/RLS/barriers" || bad "SYNC-02 lifecycle/RLS/barriers"
+
 psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $DB" >/dev/null
 rm -rf "$TMP"
 [ "$FAILED" = 0 ] && echo "ALL DELETION PRODUCTION-CHAIN TESTS PASSED" || echo "SOME DELETION PRODUCTION-CHAIN TESTS FAILED"
