@@ -67,7 +67,7 @@ export function PlanChecklistSection({ plan, update, customInput, onCustomInput 
                         item.done ? "border-long/40 bg-long/10" : "border-line bg-s2/60 hover:border-edge"
                       }`}
                     >
-                      <Checkbox label={label} checked={item.done} onChange={() => handleToggleChecklist(idx)} className="flex-1" />
+                      <Checkbox label={label} checked={item.done} onChange={() => handleToggleChecklist(idx)} className="min-w-0 flex-1 [overflow-wrap:anywhere]" />
 
                       {!item.key && (
                         <button
@@ -75,7 +75,7 @@ export function PlanChecklistSection({ plan, update, customInput, onCustomInput 
                             e.stopPropagation();
                             handleDeleteChecklistItem(idx);
                           }}
-                          className="text-mu hover:text-rose-400 p-1"
+                          className="shrink-0 text-mu hover:text-rose-400 p-1"
                         >
                           <Trash2 size={13} />
                         </button>
