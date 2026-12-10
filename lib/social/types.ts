@@ -1,6 +1,6 @@
 /**
  * Social data of profiles (spec v1.2: free follows only, profile likes). Minimal model until Community (S10):
- * the local repository stores events in AppStorage, the server one comes with cloud sync (T7b).
+ * Device records only. There is currently no server social counter or profile directory.
  */
 export interface Follow {
   followerId: string;
@@ -20,11 +20,19 @@ export interface SocialCounts {
   likes: number;
 }
 
-export type SocialError = "self" | "duplicate";
+export interface SocialStorageData { schemaVersion: 1; follows: Follow[]; likes: ProfileLike[] }
+export type SocialReading = {
+  owner: string; source: "device"; authoritative: false;
+} & ({ status: "known"; counts: SocialCounts; reason: null } | {
+  status: "unknown" | "unavailable" | "error";
+  counts: null;
+  reason: "missing" | "version" | "corrupt" | "storage" | "owner" | "deleted";
+});
+export type SocialError = "self" | "duplicate" | "unavailable" | "stale" | "busy" | "corrupt";
 export type SocialResult = { ok: true } | { ok: false; error: SocialError };
 
 export interface SocialRepository {
-  getCounts(profileId: string): Promise<SocialCounts>;
+  getCounts(profileId: string): Promise<SocialReading>;
   listFollowers(profileId: string): Promise<Follow[]>;
   listFollowing(profileId: string): Promise<Follow[]>;
   /** Following yourself is impossible. */

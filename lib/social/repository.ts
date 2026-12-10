@@ -1,86 +1,89 @@
 import { AppStorage } from "@/lib/storage";
-import type { Follow, ProfileLike, SocialCounts, SocialRepository, SocialResult } from "./types";
+import { changeSocial, readSocialRaw, SOCIAL_KEY, SocialStorageError } from "@/lib/storage/social";
+import { parseSocial, socialCounts } from "./model";
+import type { SocialReading, SocialRepository, SocialResult, SocialStorageData } from "./types";
 
-const SOCIAL_STORAGE_KEY = "ayra_social_v1";
-
-interface SocialStorageData {
-  schemaVersion: 1;
-  follows: Follow[];
-  likes: ProfileLike[];
+/** A tagged device observation. A missing/corrupt record is never a known zero. */
+export function readSocialCounts(owner: string, profileId: string, key = SOCIAL_KEY): SocialReading {
+  const tag = { owner, source: "device" as const, authoritative: false as const };
+  const source = readSocialRaw(owner, key);
+  if (source.status !== "raw") return { ...tag, ...source, counts: null };
+  const parsed = parseSocial(source.raw);
+  if (parsed.status !== "known") return { ...tag, ...parsed, counts: null };
+  return { ...tag, status: "known", counts: socialCounts(parsed.data, profileId), reason: null };
 }
 
-const EMPTY: SocialStorageData = { schemaVersion: 1, follows: [], likes: [] };
+class SocialDataError extends Error { constructor(public reason: "corrupt" | "unavailable") { super(reason); } }
 
-/** Local implementation (AppStorage, current space). Starts empty: counts are 0 until real events exist. */
+/** Existing local v1 API only, bound to one owner. No server authority, profile directory or new persistence schema. */
 export class LocalSocialRepository implements SocialRepository {
-  constructor(private key = SOCIAL_STORAGE_KEY) {}
-
-  private load(): SocialStorageData {
-    if (typeof window === "undefined") return EMPTY;
-    try {
-      const raw = AppStorage.getItem(this.key);
-      if (!raw) return EMPTY;
-      const data = JSON.parse(raw) as Partial<SocialStorageData>;
-      return {
-        schemaVersion: 1,
-        follows: Array.isArray(data.follows) ? data.follows : [],
-        likes: Array.isArray(data.likes) ? data.likes : [],
-      };
-    } catch {
-      return EMPTY;
+  constructor(private key = SOCIAL_KEY, private owner = AppStorage.getActiveSpaceId()) {}
+  async getCounts(profileId: string) { return readSocialCounts(this.owner, profileId, this.key); }
+  private data() {
+    const source = readSocialRaw(this.owner, this.key);
+    if (source.status !== "raw") throw new SocialDataError("unavailable");
+    const parsed = parseSocial(source.raw);
+    if (parsed.status !== "known") throw new SocialDataError(parsed.status === "error" ? "corrupt" : "unavailable");
+    return parsed.data;
+  }
+  async listFollowers(profileId: string) {
+    const rows = this.data().follows.filter(f => f.followeeId === profileId && f.followerId !== profileId);
+    return [...new Map(rows.map(f => [f.followerId, f])).values()];
+  }
+  async listFollowing(profileId: string) {
+    const rows = this.data().follows.filter(f => f.followerId === profileId && f.followeeId !== profileId);
+    return [...new Map(rows.map(f => [f.followeeId, f])).values()];
+  }
+  private mutate<T>(create: boolean, missing: T, apply: (data: SocialStorageData) => { changed: boolean; value: T }) {
+    return changeSocial(this.owner, this.key, raw => {
+      const parsed = parseSocial(raw);
+      if (parsed.status === "unknown" && parsed.reason === "missing" && !create) return { value: missing };
+      if (parsed.status !== "known" && !(parsed.status === "unknown" && parsed.reason === "missing" && create))
+        throw new SocialDataError(parsed.status === "error" ? "corrupt" : "unavailable");
+      const data: SocialStorageData = parsed.status === "known" ? parsed.data : { schemaVersion: 1, follows: [], likes: [] };
+      const out = apply(data);
+      const next = out.changed ? JSON.stringify(data) : undefined;
+      if (next !== undefined && parseSocial(next).status !== "known") throw new SocialDataError("corrupt");
+      return { value: out.value, raw: next };
+    });
+  }
+  private async attempt(run: () => Promise<SocialResult>): Promise<SocialResult> {
+    try { return await run(); } catch (error) {
+      if (error instanceof SocialDataError || error instanceof SocialStorageError) return { ok: false, error: error.reason };
+      throw error;
     }
   }
-
-  private save(data: SocialStorageData) {
-    if (typeof window === "undefined") return;
-    AppStorage.setItem(this.key, JSON.stringify(data));
+  follow(followerId: string, followeeId: string): Promise<SocialResult> {
+    if (followerId === followeeId) return Promise.resolve({ ok: false, error: "self" });
+    return this.attempt(() => this.mutate<SocialResult>(true, { ok: false, error: "unavailable" }, data => {
+      if (data.follows.some(f => f.followerId === followerId && f.followeeId === followeeId)) return { changed: false, value: { ok: false, error: "duplicate" } };
+      data.follows.push({ followerId, followeeId, createdAt: new Date().toISOString() });
+      return { changed: true, value: { ok: true } };
+    }));
   }
-
-  async getCounts(profileId: string): Promise<SocialCounts> {
-    const d = this.load();
-    return {
-      followers: d.follows.filter((f) => f.followeeId === profileId && f.followerId !== profileId).length,
-      following: d.follows.filter((f) => f.followerId === profileId && f.followeeId !== profileId).length,
-      likes: d.likes.filter((l) => l.profileId === profileId && l.userId !== profileId).length,
-    };
+  unfollow(followerId: string, followeeId: string): Promise<void> {
+    return this.mutate(false, undefined, data => {
+      const next = data.follows.filter(f => !(f.followerId === followerId && f.followeeId === followeeId));
+      const changed = next.length !== data.follows.length; data.follows = next;
+      return { changed, value: undefined };
+    });
   }
-
-  async listFollowers(profileId: string): Promise<Follow[]> {
-    return this.load().follows.filter((f) => f.followeeId === profileId && f.followerId !== profileId);
+  likeProfile(userId: string, profileId: string): Promise<SocialResult> {
+    if (userId === profileId) return Promise.resolve({ ok: false, error: "self" });
+    return this.attempt(() => this.mutate<SocialResult>(true, { ok: false, error: "unavailable" }, data => {
+      if (data.likes.some(l => l.userId === userId && l.profileId === profileId)) return { changed: false, value: { ok: false, error: "duplicate" } };
+      data.likes.push({ userId, profileId, createdAt: new Date().toISOString() });
+      return { changed: true, value: { ok: true } };
+    }));
   }
-
-  async listFollowing(profileId: string): Promise<Follow[]> {
-    return this.load().follows.filter((f) => f.followerId === profileId && f.followeeId !== profileId);
-  }
-
-  async follow(followerId: string, followeeId: string): Promise<SocialResult> {
-    if (followerId === followeeId) return { ok: false, error: "self" };
-    const d = this.load();
-    if (d.follows.some((f) => f.followerId === followerId && f.followeeId === followeeId)) return { ok: false, error: "duplicate" };
-    this.save({ ...d, follows: [...d.follows, { followerId, followeeId, createdAt: new Date().toISOString() }] });
-    return { ok: true };
-  }
-
-  async unfollow(followerId: string, followeeId: string): Promise<void> {
-    const d = this.load();
-    this.save({ ...d, follows: d.follows.filter((f) => !(f.followerId === followerId && f.followeeId === followeeId)) });
-  }
-
-  async likeProfile(userId: string, profileId: string): Promise<SocialResult> {
-    if (userId === profileId) return { ok: false, error: "self" };
-    const d = this.load();
-    if (d.likes.some((l) => l.userId === userId && l.profileId === profileId)) return { ok: false, error: "duplicate" };
-    this.save({ ...d, likes: [...d.likes, { userId, profileId, createdAt: new Date().toISOString() }] });
-    return { ok: true };
-  }
-
-  async unlikeProfile(userId: string, profileId: string): Promise<void> {
-    const d = this.load();
-    this.save({ ...d, likes: d.likes.filter((l) => !(l.userId === userId && l.profileId === profileId)) });
+  unlikeProfile(userId: string, profileId: string): Promise<void> {
+    return this.mutate(false, undefined, data => {
+      const next = data.likes.filter(l => !(l.userId === userId && l.profileId === profileId));
+      const changed = next.length !== data.likes.length; data.likes = next;
+      return { changed, value: undefined };
+    });
   }
 }
-
-export const defaultSocialRepository: SocialRepository = new LocalSocialRepository();
 
 /** Id of the profile in the current space: the account id, or "local" for a guest on this device. */
 export function localProfileId(userId: string | null | undefined): string {
