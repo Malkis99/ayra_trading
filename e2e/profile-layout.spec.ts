@@ -99,8 +99,11 @@ test("Profile resize: desktop panes and mobile flow keep separate positions; sta
   await aside.evaluate(el => { el.scrollTop = 30; });
   await expect.poll(() => aside.evaluate(el => el.scrollTop)).toBe(30);
   await page.getByRole("tab", { name: "Coins", exact: true }).click();
+  // Complete the App Router visit before clicking back; click() alone does not await route commit.
+  await expect(page.getByRole("tabpanel")).toHaveAttribute("id", "profile-panel-coins");
   await expect.poll(() => aside.evaluate(el => el.scrollTop)).toBe(30);
   await page.getByRole("tab", { name: "Statistics", exact: true }).click();
+  await expect(page.getByRole("tabpanel")).toHaveAttribute("id", "profile-panel-stats");
   await page.getByTestId("statistics-progress").evaluate(el => { (el as HTMLDetailsElement).open = true; });
   await expect.poll(() => content.evaluate(el => el.scrollTop)).toBe(600);
   await page.setViewportSize({ width: 390, height: 900 });

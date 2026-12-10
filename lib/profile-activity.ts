@@ -27,3 +27,18 @@ export function activityWindow(records: Record<string, DailyStatRecord>, to: str
     return { date, value: (!from || date >= from) && finite(n) ? n : null };
   });
 }
+
+/** Presentation-only paging over the existing activityWindow; totals remain profileActivity's responsibility. */
+export function activityCalendarPage(records: Record<string, DailyStatRecord>, data: NonNullable<ReturnType<typeof profileActivity>>, metric: "quests" | "xp", requestedPage: number, pageSize: number) {
+  const totalDays = data.from ? Math.round((Date.parse(`${data.to}T12:00:00Z`) - Date.parse(`${data.from}T12:00:00Z`)) / 86400000) + 1 : 0;
+  const pageCount = Math.ceil(totalDays / pageSize);
+  const page = Math.max(0, Math.min(pageCount - 1, Math.floor(requestedPage)));
+  const count = Math.max(0, Math.min(pageSize, totalDays - page * pageSize));
+  const end = addDaysToKey(data.to, -page * pageSize);
+  const days = activityWindow(records, end, data.from, count, metric);
+  const maximum = Math.max(0, ...days.map(day => day.value ?? 0));
+  return { page, pageCount, totalDays, days: days.map(day => ({ ...day,
+    // Relative visual intensity within this page; never a score, target or reward rule.
+    level: day.value === null ? null : day.value === 0 ? 0 : Math.max(1, Math.ceil((day.value / maximum) * 3)),
+  })) };
+}
