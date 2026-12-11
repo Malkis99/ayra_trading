@@ -4,12 +4,12 @@
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
   min-height: 36px;
   padding: 6px 10px;
   border: 1px solid rgb(var(--c-line));
-  border-radius: 7px;
+  border-radius: 8px;
   background-color: rgb(var(--c-s2));
   color: rgb(var(--c-tx));
   font: inherit;
@@ -45,7 +45,7 @@
 .control:focus-visible,
 .action:focus-visible,
 .option:focus-visible {
-  outline: 1px solid rgb(var(--c-vi));
+  outline: 2px solid rgb(var(--c-vi));
   outline-offset: 2px;
   box-shadow: none;
 }
@@ -135,6 +135,8 @@
   .option {
     min-height: 44px;
   }
+  .action { min-width: 44px; }
+  .export > button > svg { display: none; }
   .control {
     font-size: 16px;
   }
@@ -161,4 +163,10 @@
 }
 .popup button[aria-pressed="true"] {
   background: rgb(var(--c-pri) / 0.22);
+}
+
+.floatingPanel {
+  position: fixed;
+  z-index: 25;
+  overflow: auto;
 }

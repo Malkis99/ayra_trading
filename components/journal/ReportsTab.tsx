@@ -517,7 +517,7 @@ function ReportsWorkspace({
             cloudStatus.conflicts > 0)) ||
         !online) && <p className={styles.warning}>{t.incomplete}</p>}
       <section className={styles.filterBar} data-testid="reports-filters" aria-label={t.filters}>
-        <div className={styles.filters}>
+        <div className={styles.primaryFilters}>
           <label className={styles.field}>
             {t.period}
             <ReportSelect
@@ -549,6 +549,7 @@ function ReportsWorkspace({
             <span>{t.account}</span>
             <ReportDisclosure
               className={styles.accountPicker}
+              popupSide="above"
               data-testid="reports-account-picker"
               triggerLabel={`${t.account}: ${filters.accounts.length ? filters.accounts.map((id) => names[id] || id).join(", ") : t.all}`}
               label={
@@ -600,68 +601,83 @@ function ReportsWorkspace({
               </ReportPopup>
             </ReportDisclosure>
           </div>
-          {field(
-            "instrument",
-            [
-              ...new Set(
-                trades.filter((r) => !r.deletedAt).map((r) => normalizeInstrument(r.instrument))
-              ),
-            ]
-              .sort()
-              .map((id) => ({ value: id, label: id })),
-            t.instrument
-          )}
-          {field(
-            "strategy",
-            [...new Set(trades.map((r) => r.strategyId || "unknown"))].map((id) => ({
-              value: id,
-              label: id === "unknown" ? t.noStrategy : names[id] || `${t.deleted} · ${id}`,
-            })),
-            t.strategy
-          )}
-          {field(
-            "session",
-            ["asia", "london", "newyork", "overlap", "other", "unknown"].map((id) => ({
-              value: id,
-              label: word(id),
-            })),
-            t.session
-          )}
-          {field(
-            "direction",
-            ["long", "short"].map((id) => ({ value: id, label: word(id) })),
-            t.direction
-          )}
-          {filters.period === "custom" && (
-            <>
-              {(["from", "to"] as const).map((key) => (
-                <label className={styles.field} key={key}>
-                  {t[key]}
-                  <input
-                    type="date"
-                    aria-label={t[key]}
-                    value={filters[key]}
-                    onChange={(e) => update(key, e.target.value)}
-                  />
-                </label>
-              ))}
-            </>
-          )}
+          <button
+            type="button"
+            className={`${reportActionClass} ${styles.primaryReset}`}
+            aria-label={t.reset}
+            title={t.reset}
+            onClick={() => {
+              setFilters(defaultReportFilters());
+              setSelected([]);
+              setDrill(null);
+            }}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+          </button>
         </div>
+        {filters.period === "custom" && (
+          <div className={styles.customRange}>
+            {(["from", "to"] as const).map((key) => (
+              <label className={styles.field} key={key}>
+                {t[key]}
+                <input
+                  type="date"
+                  aria-label={t[key]}
+                  value={filters[key]}
+                  onChange={(e) => update(key, e.target.value)}
+                />
+              </label>
+            ))}
+          </div>
+        )}
 
         <div className={styles.filterFooter}>
           <ReportDisclosure
             className={styles.moreFilters}
             data-testid="reports-more-filters"
+            triggerLabel={t.moreFilters}
             label={
-              <>
-                {t.moreFilters}
-                {filters.source || filters.verification || filters.search ? " •" : ""}
-              </>
+              <span>
+                {t.filtersShort}
+                {activeFilters.some(([key]) => key !== "accounts") ? " •" : ""}
+              </span>
             }
           >
-            <ReportPopup className={styles.filters}>
-              <label className={styles.field}>
+            <ReportPopup className={`${styles.filters} ${styles.secondaryFilters}`}>
+              {field(
+                "instrument",
+                [
+                  ...new Set(
+                    trades.filter((r) => !r.deletedAt).map((r) => normalizeInstrument(r.instrument))
+                  ),
+                ]
+                  .sort()
+                  .map((id) => ({ value: id, label: id })),
+                t.instrument
+              )}
+              {field(
+                "strategy",
+                [...new Set(trades.map((r) => r.strategyId || "unknown"))].map((id) => ({
+                  value: id,
+                  label: id === "unknown" ? t.noStrategy : names[id] || `${t.deleted} · ${id}`,
+                })),
+                t.strategy
+              )}
+              {field(
+                "session",
+                ["asia", "london", "newyork", "overlap", "other", "unknown"].map((id) => ({
+                  value: id,
+                  label: word(id),
+                })),
+                t.session
+              )}
+              {field(
+                "direction",
+                ["long", "short"].map((id) => ({ value: id, label: word(id) })),
+                t.direction
+              )}
+
+              <label className={`${styles.field} ${styles.filterSearch}`}>
                 {t.search}
                 <input
                   aria-label={t.search}
@@ -686,19 +702,6 @@ function ReportsWorkspace({
             </ReportPopup>
           </ReportDisclosure>
           <div className={styles.actions}>
-            <button
-              type="button"
-              className={reportActionClass}
-              aria-label={t.reset}
-              title={t.reset}
-              onClick={() => {
-                setFilters(defaultReportFilters());
-                setSelected([]);
-                setDrill(null);
-              }}
-            >
-              <RotateCcw size={14} aria-hidden="true" />
-            </button>
             <ReportSelect
               aria-label={t.unit}
               title={t.unit}

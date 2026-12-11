@@ -1,6 +1,6 @@
 .root {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 .evidenceDashboard { padding: 18px; }
@@ -323,49 +323,15 @@
   }
 }
 
-.filterBar {
-  min-width: 0;
-}
-.filterBar > .filters {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  margin: 0;
-  gap: 8px;
-}
 .filterBar .field {
   gap: 4px;
 }
-.filterFooter {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
-}
-.moreFilters {
-  flex: 1;
-  min-width: 0;
-}
-.moreFilters > div > .filters {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
+
 .accountPicker {
   position: relative;
 }
 .accountMenu {
-  position: absolute;
-  top: calc(100% + 6px);
-  z-index: 20;
-  max-width: 80vw;
-  max-height: 280px;
-  overflow: auto;
-  right: 0;
-  width: max(100%, 220px);
+  width: 100%;
 }
 .accountMenu .accounts {
   margin: 0;
@@ -376,28 +342,9 @@
   width: 16px;
   min-height: 20px;
 }
-@media (max-width: 1023px) {
-  .filterBar > .filters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
+
 @media (max-width: 767px) {
-  .filterBar > .filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .moreFilters > div > .filters {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .filterFooter {
-    flex-wrap: wrap;
-  }
-  .actions {
-    margin-left: auto;
-  }
-  .accountMenu {
-    right: 0;
-    width: max(100%, 220px);
-  }
+
   .accountMenu label {
     min-height: 44px;
   }
@@ -502,26 +449,6 @@
   }
 }
 
-.moreFilters {
-  min-width: 120px;
-}
-.filterFooter {
-  flex-wrap: wrap;
-}
-
-.moreFilters {
-  position: relative;
-}
-.moreFilters > div > .filters {
-  position: absolute;
-  left: 0;
-  top: calc(100% + 6px);
-  z-index: 25;
-  width: min(600px, calc(100vw - 32px));
-  max-height: 65vh;
-  overflow: auto;
-  margin: 0;
-}
 .accounts input {
   accent-color: rgb(var(--c-vi));
 }
@@ -565,4 +492,78 @@
 .accountMenu {
   display: grid;
   gap: 6px;
+}
+
+/* UI-03: keep the secondary panel in document flow, including low viewports. */
+.filterBar {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(120px, 1fr) 36px auto 68px auto;
+  align-items: end;
+  gap: 8px;
+}
+.primaryFilters,
+.filterFooter,
+.moreFilters,
+.actions {
+  display: contents;
+}
+.primaryReset {
+  width: 36px;
+  justify-content: center;
+  padding-inline: 0;
+}
+.moreFilters > [data-report-control] {
+  max-width: 100%;
+}
+.moreFilters > div {
+  grid-column: 1 / -1;
+  order: 2;
+}
+.secondaryFilters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  gap: 8px;
+}
+.filterSearch,
+.customRange {
+  grid-column: 1 / -1;
+}
+.customRange {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  order: 1;
+}
+@media (max-width: 1023px) {
+  .filterBar {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 44px;
+  }
+  .primaryReset {
+    width: 44px;
+  }
+  .filterFooter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-column: 1 / -1;
+    order: 2;
+    gap: 8px;
+    align-items: center;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .actions > select {
+    width: 60px;
+  }
+  .moreFilters > div {
+    order: 1;
+  }
+  .secondaryFilters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tabs button {
+    min-height: 44px;
+  }
 }
