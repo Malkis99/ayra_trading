@@ -82,15 +82,15 @@ test("signed-in top bar: coins, then the bell, then the plan chip; avatar last o
   await page.click('button:has-text("Продолжить")');
   await page.click('button:has-text("18–24 года")');
   await page.click('button:has-text("Продолжить")');
-  await page.click('button:has-text("Пропустить шаг целиком")');
+  await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
   await page.click('button:has-text("1–2 года")');
   await page.click('button:has-text("Продолжить")');
   await page.click('button:has-text("Крипто")');
   await page.click('button:has-text("Продолжить")');
   await page.click('button:has-text("Дисциплина")');
   await page.click('button:has-text("Продолжить")');
-  await page.click('button:has-text("Пропустить необязательные вопросы")');
-  await page.click('button:has-text("Пропустить шаг целиком")');
+  await page.getByRole("button", { name: "Пропустить необязательные вопросы", exact: true }).click();
+  await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
   await page.getByRole("button", { name: "Пропустить анимацию" }).click();
   await page.getByRole("button", { name: "Начать" }).click();
   await page.waitForURL((url) => url.pathname === "/", { timeout: 10000 });

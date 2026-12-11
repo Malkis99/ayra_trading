@@ -156,6 +156,8 @@ export const ru = {
   awakening: {
     back: "Назад",
     continue: "Продолжить",
+    skipStepShort: "Пропустить шаг",
+    skipRemainingShort: "Пропустить остальные",
     skipQuestion: "Пропустить",
     skipEntireStep: "Пропустить шаг целиком",
     skipOptionalQuestions: "Пропустить необязательные вопросы",

@@ -158,6 +158,8 @@ export const en: Dictionary = {
   awakening: {
     back: "Back",
     continue: "Continue",
+    skipStepShort: "Skip step",
+    skipRemainingShort: "Skip remaining",
     skipQuestion: "Skip",
     skipEntireStep: "Skip entire step",
     skipOptionalQuestions: "Skip optional questions",
