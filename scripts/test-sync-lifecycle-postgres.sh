@@ -26,7 +26,7 @@ wait_sql() {
 }
 writer() {
   mkfifo "$TMP/release"
-  { printf "%s\n" "SET application_name='sync02_writer'; BEGIN; SELECT sync_internal.lock_account('$A','test-project',$1,1,1); INSERT INTO sync_test.probe VALUES('$A',$1); SELECT 'writer_ready';"; cat "$TMP/release"; } |
+  { printf "%s\n" "SET application_name='sync02_writer'; BEGIN; SELECT sync_internal.lock_account('$A','test-project',$1,1,2); INSERT INTO sync_test.probe VALUES('$A',$1); SELECT 'writer_ready';"; cat "$TMP/release"; } |
     psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" >"$TMP/writer.out" 2>&1 &
   writer_pid=$!
   wait_sql "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='sync02_writer' AND state='idle in transaction' AND query LIKE '%writer_ready%')"
@@ -42,9 +42,9 @@ PGAPPNAME=sync02_reset psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" -c "$reset_sql" 
 wait_sql "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='sync02_reset' AND wait_event_type='Lock')"
 release_writer COMMIT
 wait "$reset_pid"
-[[ $(q "SELECT data_epoch FROM sync_internal.account_control WHERE user_id='$A'") = 1 ]]
+[[ $(q "SELECT data_epoch || ':' || control_revision FROM sync_internal.account_control WHERE user_id='$A'") = 1:2 ]]
 [[ $(q "SELECT count(*) FROM sync_test.probe WHERE epoch=0") = 1 ]]
-if q "SELECT sync_internal.lock_account('$A','test-project',0,1,1)" >"$TMP/stale.out" 2>&1; then echo 'FAIL stale epoch accepted'; exit 1; fi
+if q "SELECT sync_internal.lock_account('$A','test-project',0,1,2)" >"$TMP/stale.out" 2>&1; then echo 'FAIL stale epoch accepted'; exit 1; fi
 grep -q sync_epoch_mismatch "$TMP/stale.out"
 echo 'PASS write-before-reset: reset waits for confirmed write; timeout rolls back; old epoch rejected'
 # Reverse order: the writer starts before reset commits, waits, then checks the NEW row.
@@ -52,25 +52,29 @@ mkfifo "$TMP/release"
 { printf '%s\n' "SET application_name='sync02_reset_first'; BEGIN; SELECT pg_advisory_xact_lock_shared(public.account_deletion_lock_key('$A')); SELECT 1 FROM sync_internal.account_control WHERE user_id='$A' FOR UPDATE; UPDATE sync_internal.account_control SET lifecycle='resetting',data_epoch=2 WHERE user_id='$A'; SELECT 'reset_ready';"; cat "$TMP/release"; } |
   psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" >"$TMP/reset-first.out" 2>&1 & reset_pid=$!
 wait_sql "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='sync02_reset_first' AND state='idle in transaction' AND query LIKE '%reset_ready%')"
-PGAPPNAME=sync02_stale psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" -c "BEGIN; SELECT sync_internal.lock_account('$A','test-project',1,1,1); INSERT INTO sync_test.probe VALUES('$A',1); COMMIT;" >"$TMP/stale.out" 2>&1 & stale_pid=$!
+PGAPPNAME=sync02_stale psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" -c "BEGIN; SELECT sync_internal.lock_account('$A','test-project',1,1,2); INSERT INTO sync_test.probe VALUES('$A',1); COMMIT;" >"$TMP/stale.out" 2>&1 & stale_pid=$!
 wait_sql "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='sync02_stale' AND wait_event_type='Lock')"
 printf '%s\n' "UPDATE sync_internal.account_control SET lifecycle='active' WHERE user_id='$A'; COMMIT;" >"$TMP/release"
 wait "$reset_pid"; rm "$TMP/release"
 if wait "$stale_pid"; then echo 'FAIL stale waiting writer committed'; exit 1; fi
 grep -q sync_epoch_mismatch "$TMP/stale.out"
 [[ $(q "SELECT count(*) FROM sync_test.probe") = 1 ]]
-q "BEGIN; SELECT sync_internal.lock_account('$A','test-project',2,1,1); INSERT INTO sync_test.probe VALUES('$A',2); ROLLBACK;" >/dev/null
+q "BEGIN; SELECT sync_internal.lock_account('$A','test-project',2,1,2); INSERT INTO sync_test.probe VALUES('$A',2); ROLLBACK;" >/dev/null
 [[ $(q "SELECT count(*) FROM sync_test.probe") = 1 ]]
 echo 'PASS reset-before-write: waiting writer rejects new epoch; aborted domain transaction leaves no write'
+[[ $(q "SELECT control_revision FROM sync_internal.account_control WHERE user_id='$A'") = 4 ]]
 writer 2
 PGAPPNAME=sync02_deletion psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" -c "SET ROLE service_role; SELECT public.account_deletion_begin('$A');" >"$TMP/delete.out" 2>&1 & delete_pid=$!
 wait_sql "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='sync02_deletion' AND wait_event_type='Lock')"
 release_writer COMMIT
 wait "$delete_pid"
-if q "SELECT sync_internal.lock_account('$A','test-project',2,1,1)" >"$TMP/deleted.out" 2>&1; then echo 'FAIL writer after deletion accepted'; exit 1; fi
+[[ $(q "SELECT control_revision || ':' || lifecycle FROM sync_internal.account_control WHERE user_id='$A'") = 5:deleted ]]
+if q "SELECT sync_internal.lock_account('$A','test-project',2,1,2)" >"$TMP/deleted.out" 2>&1; then echo 'FAIL writer after deletion accepted'; exit 1; fi
 grep -q sync_account_deleted "$TMP/deleted.out"
 q "DELETE FROM auth.users WHERE id='$A'" >/dev/null
 [[ $(q 'SELECT count(*) FROM sync_internal.account_control') = 0 ]]
 [[ $(q 'SELECT count(*) FROM sync_test.probe') = 0 ]]
 [[ $(q 'SELECT count(*) FROM public.account_deletion_coverage()') = 0 ]]
 echo 'PASS deletion barrier serializes with writer; cascade removes control/probe, no coverage gaps'
+
+bash scripts/test-sync-rollback-postgres.sh

@@ -5,7 +5,7 @@
 
 ## Объём
 
-Подготовлены миграция `0028_sync_account_lifecycle.sql`, ограниченный rollback, read-only `GET /api/sync/control?protocol=1&schema=1`, строгий декодер и защита поздних ответов. Реализация опирается на принятые [архитектуру](automatic-cross-device-sync-architecture.md), [матрицу](automatic-cross-device-sync-fields.csv) и [SYNC-01](sync-01-foundation-implementation.md).
+Подготовлены миграция `0028_sync_account_lifecycle.sql`, ограниченный rollback, read-only `GET /api/sync/control?protocol=1&schema=2`, строгий декодер и защита поздних ответов. Реализация опирается на принятые [архитектуру](automatic-cross-device-sync-architecture.md), [матрицу](automatic-cross-device-sync-fields.csv) и [SYNC-01](sync-01-foundation-implementation.md).
 
 Номер 0028 проверен по актуальному main: последний migration-файл 0027; 0025 находится в `supabase/review`. Открытых PR при проверке не было. Номера соседних миграций не изменялись.
 
@@ -44,7 +44,7 @@
 - Route использует существующие `createSupabaseServerClient` и `verifiedSessionUser`; RPC идёт тем же session-клиентом, без service key. Ответ сверяется с проверенным UID и доверенным project.
 - Ответы не кешируются (`no-store`, Vary Cookie/Authorization). Недоступный RPC/схема, ошибка Auth/сети, чужой или несовместимый ответ не создают фиктивный control. Детали SQL/токены не возвращаются.
 - Декодер принимает только известные версии/состояния и полный конверт. bigint передаётся строкой, включая известный `"0"`; unknown не подменяется нулём.
-- `captureControlRead/controlReplyBelongs` сохраняют существующие auth/space generations, project, наблюдавшиеся epoch/lifecycle. A → Guest → B → A, изменившийся epoch/lifecycle и старый ответ отклоняются. Новая epoch-метаинформация не подтверждает старый доменный ACK. `deleted/resetting` не оживляются поздним active-ответом.
+- `captureControlRead/controlReplyBelongs` сохраняют существующие auth/space generations, project, серверную controlRevision вместе с epoch/lifecycle. A → Guest → B → A и старые версии отклоняются; новое состояние оценивается по монотонной revision. Новая epoch-метаинформация не подтверждает старый доменный ACK. `deleted/resetting` не оживляются поздним active-ответом.
 - Новый coordinator пока не подключён. Принятие control metadata само по себе не разрешает применение snapshot или изменение данных.
 
 ## Проверки
@@ -79,3 +79,66 @@ Down-файл отказывается работать, если environment и
 - Application production rollout требует отдельного ревью SQL/RLS/Auth/deletion, точного runbook и разрешения. Автор не является финальным независимым рецензентом.
 
 Journal/финансовые формулы/XP/Coins/награды/Prop Rules/PLAN2-W не изменялись.
+
+## Исправления после ревью 11.12.2026
+
+Исходный HEAD `2056709` имел две подтверждённые ошибки: сравнение только epoch/lifecycle не задавало порядок control-ответов, а down-файл проверял пустоту до получения конфликтующих table locks. Оба исправления остаются в SYNC-02; reset/provision/activate API и SYNC-03 не добавлены.
+
+### Версионирование control metadata — protocol 1 / schema 2
+
+- `control_revision` — PostgreSQL bigint, начальное значение устанавливает серверный BEFORE trigger. Переданное provisioner значение не является источником версии. Произвольный UPDATE revision отвергается.
+- Изменение lifecycle или epoch увеличивает revision ровно на один в той же транзакции/row lock. No-op сохраняет revision; abort откатывает состояние и revision вместе. Overflow останавливает транзакцию; нет wraparound или Number conversion.
+- `dataEpoch` — поколение данных, `controlRevision` — порядок metadata в рамках всей жизни control-строки. Reset не обнуляет revision и не удаляет control. Старый epoch отвергается даже при большей revision.
+- Wire RPC возвращает оба bigint как строки. Обязательное новое поле изменяет control schema с 1 на **2**. API/RPC/decoder отвергают прежнюю schema 1 и неизвестные версии; transport protocol SYNC-01 остаётся 1.
+- Этот migration-файл ещё не применялся в Production. Исправленный кандидат 0028 предназначен для свежего применения; уже применённый старый кандидат schema 1 нельзя считать автоматически обновлённым: для него требуется отдельный review/forward migration, без потери epoch metadata.
+- `SyncOwnerContext.controlRevision` — подтверждённая серверная revision либо `null`. Неизвестный control представляется только согласованной тройкой `epoch=null, revision=null, lifecycle=unknown`. Координатор должен устанавливать epoch/revision/lifecycle атомарно.
+- Generation/project/UID fences сохранены. Из нескольких ответов допускается только revision не старше уже установленной и наблюдавшейся при запросе. Равная revision допустима только при идентичных metadata. Поэтому идентичный replay принимается, а противоречивый — нет.
+- Новая revision разрешает `resetting → active` при неизменном epoch. Старый active не может заменить более новый migration_required. Deleted терминален независимо от более высокой revision/epoch ответа.
+
+### Существующий Account Deletion
+
+Read-time подмена active на deleted больше не используется: это дало бы два lifecycle с одной revision. Узкий owner-only BEFORE INSERT trigger на существующей `account_deletions` берёт прежний deletion lock, переводит существующий control в deleted и повышает revision **до** появления marker, в одной транзакции с ним. Старые 0027 guards сохраняются. Повтор `account_deletion_begin` не повышает revision снова. Если control отсутствует, удаление идёт прежним путём без создания control. Новая функция не является API и не стирает прогресс.
+
+RPC при обнаружении несовместимых старых metadata/marker отказывает, а не выдумывает revision. Auth/reauth, Storage erase и Q4 не заменены.
+
+### Матрица переходов для будущих привилегированных writers
+
+Это контракт предусловий, **не реализация перечисленных операций**. SQL trigger сейчас обеспечивает версии, epoch/identity invariants и терминальность; он не заменяет доменную проверку допуска перехода. API-роли по-прежнему не имеют mutation grants.
+
+| Переход | Обязательное предусловие | Epoch / revision |
+|---|---|---|
+| Нет control → migration_required / clean_start_required | Будущий server provisioner определил существующий UID и подходящий режим; отсутствие browser cache не является доказательством нового аккаунта | Серверная инициализация, revision 0 |
+| Нет control → active | Сервер доказал eligibility нового аккаунта и создал согласованный baseline без наград; не перенос локального баланса | Серверная инициализация, revision 0 |
+| migration_required → active | Серверная миграция/eligibility завершена и проверена, соблюдены существующие Q4 ограничения; не клиентское подтверждение | Epoch тот же, revision +1 |
+| migration_required → clean_start_required | Явно утверждён отдельный clean-start путь; ничего ещё не удалено | Epoch тот же, revision +1 |
+| active → migration_required | Сервер обнаружил обязательную миграцию/несовместимость, writers блокируются; не произвольное клиентское переключение | Epoch тот же, revision +1 |
+| active / migration_required / clean_start_required → resetting | Отдельное разрешение на reset, полный охват writers, блокировка старых путей, сохранность Journal согласно отдельному контракту | Epoch строго +1, revision +1 |
+| resetting → active | Все обязательные шаги reset завершены/подтверждены; crash/partial cleanup не считаются завершением | Epoch тот же, revision +1 |
+| Любое незавершённое удалением состояние → deleted | Прежний подтверждённый Account Deletion; атомарный marker + metadata | Epoch тот же, revision +1 |
+| Незавершённое состояние → то же состояние | Идентичный retry/no-op; не повторное выполнение reset/наград | Epoch/revision без изменений |
+| deleted → любое состояние | Запрещено; повторное чтение идентичных metadata допустимо без UPDATE | Не изменяются |
+
+Прочие переходы по умолчанию не должны появляться в будущих RPC без отдельного явно проверенного контракта. В частности, clean_start_required → active не является способом обойти reset, resetting → migration_required не является автоматическим recovery. Никаких новых разрешений на реальные операции эта таблица не выдаёт.
+
+Общий порядок: deletion lock → control row → domain/receipt locks; подтверждённый UID и binding из доверенного контекста. Нельзя передавать клиентскую revision в UPDATE, пересоздавать control с меньшими счётчиками, писать после отдельного preflight или использовать timestamp как порядок.
+
+### Конкурентный rollback
+
+Down-файл сначала получает DDL-lock `auth.users` (удаление FK всё равно требует parent-table lock), до захвата дочерних таблиц. Затем дожидается текущих INSERT в account_deletions через `SHARE ROW EXCLUSIVE`, чтобы удаление metadata-trigger не образовало цикл с его control lock. Затем берёт `ACCESS EXCLUSIVE` сначала на environment, затем на account_control **до** любых проверок пустоты и DROP. Locks живут до commit/abort. Provisioner обязан сначала проверить/заблокировать свой auth.users row в транзакции eligibility, затем идти environment → account_control. Это избегает обратного порядка FK-parent/child locks. Down — только согласованная maintenance-операция: на короткое время блокирует Auth, предел ожидания прежний 5 секунд; не онлайн-механизм приложения.
+
+- Provisioning первым: rollback ожидает его commit, видит данные и отказывает; epoch и схема сохранены.
+- Rollback первым: provisioning ожидает, затем получает ошибку отсутствующей схемы; успешного подтверждения сохранения нет.
+- Реальный прежний lock timeout 5 секунд: транзакция down откатывается целиком, функции/trigger/tables и данные сохраняются.
+- Пустая схема: down удаляет только свой контракт, включая metadata-trigger удаления; существующий Account Deletion остаётся.
+
+Регрессии `scripts/test-sync-rollback-postgres.sh` выполняются независимыми PostgreSQL-соединениями из прежнего обязательного db-concurrency job. Блокировки наблюдаются через pg_stat_activity/Lock; test marker только приостанавливает транзакцию после реальных LOCK TABLE, остальные down statements не подменяются. Timeout не увеличен, workflow не изменён.
+
+### Проверки исправленного HEAD
+
+- TypeScript, ESLint и production build: PASS; прежние lint warnings вне diff.
+- Целевые unit/API/scope/storage/deletion: **153/153 PASS**, 10 файлов. Покрыты все восемь запрошенных control-регрессий, schema 1 отказ и точный bigint API round-trip.
+- Migration suite: PASS на Production-shaped и полной Q4-цепочке, включая новый deletion metadata trigger, ACL, atomic revision/abort/retry и rollback/reapply.
+- Реальный PostgreSQL 16.16: PASS для write/reset barrier, обоих порядков rollback/provisioning, прежнего 5s timeout, пустой схемы, обоих порядков rollback/deletion и сохранения действующего deletion контракта.
+- Authenticated Playwright (весь account-deletion, auth-logout-race и sync-control): **35/35 PASS**, 3,9 минуты. Первая локальная попытка остановилась ДО тестов из-за одновременно запущенных Next-сборок и исчезнувшего generated type-файла. Последовательный запуск прошёл без изменения исходников, retries или timeout.
+- Production SQL/flags/reset/автоматический sync не запускались. Временные БД удалены. Полный CI и Preview на опубликованном HEAD фиксируются в PR; по AGENTS после регистрации запуска нет polling.
+- Готово к независимому ревью Claude; автор не является финальным рецензентом. Особое внимание: серверные счётчики, atomic deletion marker, schema 2 и DDL lock order. Это не разрешение на merge/Production.

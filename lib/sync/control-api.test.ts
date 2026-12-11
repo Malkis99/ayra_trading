@@ -2,20 +2,20 @@ import { describe, expect, it, vi } from "vitest";
 import { handleControlRead, syncProjectForBackend } from "./control-api";
 import { A, B } from "./fixtures.test-helper";
 const project = "test-project";
-const body = () => ({ account: A, project, dataEpoch: "0", protocolVersion: 1, schemaVersion: 1, lifecycle: "active" });
+const body = () => ({ account: A, project, dataEpoch: "0", controlRevision: "0", protocolVersion: 1, schemaVersion: 2, lifecycle: "active" });
 const deps = () => ({ project, getUser: vi.fn(async () => ({ id: A })), rpc: vi.fn(async () => ({ data: body(), error: null as unknown })) });
-const request = (query = "protocol=1&schema=1") => new Request(`http://localhost/api/sync/control?${query}`);
+const request = (query = "protocol=1&schema=2") => new Request(`http://localhost/api/sync/control?${query}`);
 describe("SYNC-02 read-only API", () => {
   it("reads only verified session UID with an RPC that takes no caller UID", async () => {
     const d = deps(); const r = await handleControlRead(request(), d);
     expect(r.status).toBe(200); expect(r.body).toEqual(body());
-    expect(d.rpc).toHaveBeenCalledTimes(1); expect(d.rpc).toHaveBeenCalledWith({ p_project: project, p_protocol: 1, p_schema: 1 });
+    expect(d.rpc).toHaveBeenCalledTimes(1); expect(d.rpc).toHaveBeenCalledWith({ p_project: project, p_protocol: 1, p_schema: 2 });
     expect(r.headers["Cache-Control"]).toBe("no-store");
   });
-  it.each(["", "protocol=1", "protocol=1&schema=1&user_id=foreign", "protocol=1&schema=1&protocol=1"])("rejects missing/extra/duplicate query %s", async (query) => {
+  it.each(["", "protocol=1", "protocol=1&schema=2&user_id=foreign", "protocol=1&schema=2&protocol=1"])("rejects missing/extra/duplicate query %s", async (query) => {
     const d=deps(); expect((await handleControlRead(request(query),d)).status).toBe(400); expect(d.rpc).not.toHaveBeenCalled();
   });
-  it.each(["protocol=2&schema=1", "protocol=1&schema=2", "protocol=01&schema=1"])("rejects incompatible clients %s", async (query) => {
+  it.each(["protocol=2&schema=2", "protocol=1&schema=1", "protocol=1&schema=3", "protocol=01&schema=2"])("rejects incompatible clients %s", async (query) => {
     const d=deps(); expect((await handleControlRead(request(query),d)).status).toBe(426); expect(d.getUser).not.toHaveBeenCalled();
   });
   it("fails closed on Guest, unconfigured server and Auth failure", async () => {
@@ -24,13 +24,17 @@ describe("SYNC-02 read-only API", () => {
     expect((await handleControlRead(request(),{...d,getUser:async()=>{throw Error("private detail");}})).body).toEqual({error:"sync_unavailable"});
     expect(d.rpc).not.toHaveBeenCalled();
   });
-  it.each([{ account:B }, { project:"wrong" }, { dataEpoch:0 }, { lifecycle:"unknown" }, { schemaVersion:2 }])("never returns foreign or malformed source %j", async (edit) => {
+  it.each([{ account:B }, { project:"wrong" }, { dataEpoch:0 }, { lifecycle:"unknown" }, { schemaVersion:3 }])("never returns foreign or malformed source %j", async (edit) => {
     const d=deps(); d.rpc.mockResolvedValue({data:{...body(),...edit} as ReturnType<typeof body>,error:null});
     expect((await handleControlRead(request(),d)).status).toBe(503);
   });
   it("does not expose SQL/schema or transport errors", async () => {
     const d=deps();d.rpc.mockResolvedValue({data:body(),error:{message:"private SQL",code:"42883"}});
     expect((await handleControlRead(request(),d)).body).toEqual({error:"sync_unavailable"});
+  });
+  it("preserves server bigint revision through the API without Number conversion", async () => {
+    const d = deps(); d.rpc.mockResolvedValue({ data: { ...body(), controlRevision: "9007199254740993" }, error: null });
+    expect((await handleControlRead(request(), d)).body).toEqual({ ...body(), controlRevision: "9007199254740993" });
   });
   it("binds the backend origin, distinct for two environments and local ports", () => {
     expect(syncProjectForBackend("https://example.supabase.co/")).toBe(syncProjectForBackend("https://example.supabase.co"));

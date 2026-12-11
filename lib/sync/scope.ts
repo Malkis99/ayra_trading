@@ -18,6 +18,8 @@ export interface SyncOwnerContext extends ScopeNow {
   confirmedUserId: string | null;
   project: string;
   dataEpoch: ServerCounter | null;
+  /** Server metadata ordering version; null until an authenticated control read. */
+  controlRevision: ServerCounter | null;
   lifecycle: AccountLifecycle;
 }
 export interface AccountSyncScope extends RequestScope {
@@ -31,7 +33,7 @@ export interface ReplyIdentity {
 }
 /** Shape/scope validation, NOT an auth verifier or server authorization decision. */
 export function captureSyncScope(now: SyncOwnerContext): AccountSyncScope | null {
-  if (!isProjectKey(now.project) || !isUserId(now.confirmedUserId) || !isServerCounter(now.dataEpoch)
+  if (!isProjectKey(now.project) || !isUserId(now.confirmedUserId) || !isServerCounter(now.dataEpoch) || !isServerCounter(now.controlRevision)
     || !generation(now.authGeneration) || !generation(now.spaceGeneration)) return null;
   const scope = requestScopeOf(now);
   if (!scope || scope.account !== now.confirmedUserId) return null;
