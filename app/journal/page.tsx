@@ -502,29 +502,26 @@ export default function JournalPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Header: one primary action */}
-      <div className="flex items-center justify-between gap-3">
+      <div data-testid="journal-header" className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-3">
         <div className="min-w-0">
           <h1 className="font-serif text-2xl font-bold text-tx md:text-3xl">{dict.journal.title}</h1>
-          <p className={activeTab === "dashboard" ? "mt-0.5 hidden sm:block text-sm text-mu" : "mt-0.5 text-sm text-mu"}>{dict.journal.subtitle}</p>
         </div>
         {!isDemoMode && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div data-testid="journal-actions" className="grid w-full grid-cols-3 items-center gap-2 sm:flex lg:w-auto sm:flex-wrap sm:justify-end">
           {/* First upload of this device's journal (signed in, sync on, never synced, with local data) */}
-          <InitialSyncButton />
-          <Button variant="secondary" onClick={() => setImportOpen(true)} data-testid="journal-import">
-            <FileUp size={18} aria-hidden="true" />
-            <span className="hidden sm:inline">{dict.journal.importExport.importBtn}</span>
-            <span className="sr-only sm:hidden">{dict.journal.importExport.importBtn}</span>
+          <div className="col-span-3 empty:hidden"><InitialSyncButton /></div>
+          <Button variant="secondary" onClick={() => setImportOpen(true)} className="min-w-0 px-2 sm:px-3" data-testid="journal-import">
+            <FileUp size={16} aria-hidden="true" className="hidden sm:block" />
+            <span>{dict.journal.importExport.importBtn}</span>
           </Button>
-          <Button variant="secondary" onClick={() => setExportOpen(true)} data-testid="journal-export">
-            <FileDown size={18} aria-hidden="true" />
-            <span className="hidden sm:inline">{dict.journal.importExport.exportBtn}</span>
-            <span className="sr-only sm:hidden">{dict.journal.importExport.exportBtn}</span>
+          <Button variant="secondary" onClick={() => setExportOpen(true)} className="min-w-0 px-2 sm:px-3" data-testid="journal-export">
+            <FileDown size={16} aria-hidden="true" className="hidden sm:block" />
+            <span>{dict.journal.importExport.exportBtn}</span>
           </Button>
-          <Button onClick={openAddTrade} className="shrink-0">
-            <Plus size={18} aria-hidden="true" />
+          <Button onClick={openAddTrade} className="min-w-0 px-2 sm:px-3">
+            <Plus size={16} aria-hidden="true" className="hidden sm:block" />
             <span className="hidden sm:inline">{dict.home.quickActions.addTrade}</span>
             <span className="sm:hidden">{dict.journal.overview.addTrade}</span>
           </Button>
@@ -547,7 +544,7 @@ export default function JournalPage() {
       )}
 
       <div className="grid grid-cols-1 gap-4 items-start">
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-3">
           <Tabs<JournalTab> items={journalTabs} value={activeTab} onChange={setActiveTab} label={dict.journal.title} idPrefix="journal" />
 
       <div role="tabpanel" id={`journal-panel-${activeTab}`} aria-labelledby={`journal-tab-${activeTab}`} tabIndex={0} className="min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">

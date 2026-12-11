@@ -64,7 +64,9 @@ for (const lang of ["ru", "en"] as const)
       await expect(page.getByRole("heading", { name: t.title, exact: true })).toHaveCount(0);
       await expect(page.getByTestId("reports-freshness")).toBeHidden();
       await expect(page.getByText(t.sample, { exact: true })).toBeHidden();
-      for (const name of [t.period, t.instrument, t.strategy, t.direction, t.session]) {
+      await expect(page.getByLabel(t.period, { exact: true })).toBeVisible();
+      await page.getByTestId("reports-more-filters").locator("[data-report-control]").click();
+      for (const name of [t.instrument, t.strategy, t.direction, t.session]) {
         await expect(page.getByLabel(name, { exact: true })).toBeVisible();
       }
       await expect(
@@ -116,7 +118,7 @@ for (const lang of ["ru", "en"] as const)
       expect(await unitSelect.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe(
         arrow.image
       );
-      expect(await unitSelect.evaluate((el) => getComputedStyle(el).opacity)).toBe("0.45");
+      await expect(unitSelect).toHaveCSS("opacity", "0.45");
       await unitSelect.evaluate((el) => ((el as HTMLSelectElement).disabled = false));
       await page.getByTestId("reports-methodology").locator("summary").click();
       await expect(page.getByTestId("reports-freshness")).toContainText(t.profileTimezone);
@@ -487,7 +489,7 @@ for (const [lang, width] of [
       period = page.getByLabel(t.period, { exact: true });
     await period.focus();
     expect(await period.evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
-    expect(await period.evaluate((el) => getComputedStyle(el).outlineWidth)).toBe("1px");
+    await expect(period).toHaveCSS("outline-width", "2px");
     if (process.env.AYRA_REPORTS_SCREENS)
       await controls.screenshot({
         path: `${process.env.AYRA_REPORTS_SCREENS}/${lang}-${width}-filters-focus.png`,
