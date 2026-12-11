@@ -1,5 +1,6 @@
 "use client";
 
+import styles from "./Awakening.module.css";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useApp } from "@/lib/context";
@@ -37,10 +38,12 @@ import {
 import { currentTabId, authTabChannel } from "@/lib/auth/tab-channel";
 import { AppStorage } from "@/lib/storage";
 import { shouldOfferProfileSelect } from "@/lib/storage/profile-transfer";
-import { ArrowLeft, ArrowRight, SkipForward, Check, Globe, Sparkles, Loader2, AlertCircle, Lock, Plus, RotateCcw, Shuffle, X } from "lucide-react";
+import { ArrowRight, SkipForward, Check, Globe, Sparkles, Loader2, AlertCircle, Lock, Plus, RotateCcw, Shuffle, X } from "lucide-react";
 import { formatString } from "@/lib/i18n";
 import { cn } from "@/components/ui/cn";
 import { deriveScene, progressOf } from "@/lib/awakening-scene";
+import { Button } from "@/components/ui";
+import { AwakeningActions } from "@/components/awakening/AwakeningActions";
 import { AwakeningHeader } from "@/components/awakening/AwakeningHeader";
 import { AwakeningStage } from "@/components/awakening/AwakeningStage";
 import { AwakeningFinale } from "@/components/awakening/AwakeningFinale";
@@ -569,8 +572,6 @@ export default function AwakeningPage() {
             <Rule ok={isLengthValid} text={dict.awakening.wow.nickname.checkLength} />
           </ul>
 
-          {allOk && <p className="text-sm font-semibold text-vi motion-safe:animate-[ayraFade_250ms_ease-out]">{dict.awakening.wow.nickname.ok}</p>}
-
           {nicknameError && (
             <div role="alert" className="flex items-center gap-2 rounded-xl border border-short/40 bg-short/10 p-3 text-sm text-short">
               <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
@@ -635,7 +636,7 @@ export default function AwakeningPage() {
       const currentApp: AvatarAppearance = gameState.profile.appearance;
       const swatch = (selected: boolean) =>
         cn(
-          "h-9 w-9 rounded-full border-2 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:opacity-50",
+          "h-11 w-11 rounded-full border-2 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:opacity-50",
           selected ? "scale-110 border-tx shadow-[0_0_0_3px_rgb(var(--c-vi)/0.6)]" : "border-transparent hover:scale-105"
         );
       const sectionTitle = "mb-2 text-xs font-semibold uppercase tracking-wide text-mu";
@@ -654,7 +655,7 @@ export default function AwakeningPage() {
                   outfit: pick(OUTFITS).id,
                 })
               }
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-edge bg-field px-3 text-sm font-semibold text-tx hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-edge bg-field px-3 text-sm font-semibold text-tx hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-50"
             >
               <Shuffle size={16} aria-hidden="true" />
               {dict.awakening.wow.appearance.random}
@@ -663,7 +664,7 @@ export default function AwakeningPage() {
               type="button"
               disabled={isReadOnly}
               onClick={() => updateAppearance({ ...DEFAULT_AVATAR_APPEARANCE })}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-edge bg-field px-3 text-sm font-semibold text-mu hover:border-vi hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-edge bg-field px-3 text-sm font-semibold text-mu hover:border-vi hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-50"
             >
               <RotateCcw size={16} aria-hidden="true" />
               {dict.awakening.wow.appearance.reset}
@@ -833,7 +834,7 @@ export default function AwakeningPage() {
                 }
               }}
               placeholder={placeholder}
-              className="h-12 min-w-0 flex-1 rounded-xl border border-edge bg-field px-4 text-sm text-tx focus:border-vi focus:outline-none focus:ring-2 focus:ring-vi/60 disabled:opacity-50"
+              className="h-12 min-w-0 flex-1 rounded-xl border border-edge bg-field px-4 text-base text-tx focus:border-vi focus:outline-none focus:ring-2 focus:ring-vi/60 disabled:opacity-50"
             />
             <button
               type="button"
@@ -849,14 +850,14 @@ export default function AwakeningPage() {
           {customItems.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {customItems.map((item) => (
-                <span key={item} className="inline-flex items-center gap-1.5 rounded-full border border-vi bg-vi/20 py-1.5 pl-3.5 pr-1.5 text-sm font-medium text-tx">
-                  <span>{item}</span>
+                <span key={item} className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-full border border-vi bg-vi/20 py-0.5 pl-3 pr-0.5 text-sm font-medium text-tx">
+                  <span className="min-w-0 break-words">{item}</span>
                   <button
                     type="button"
                     disabled={isReadOnly}
                     onClick={() => handleRemoveCustomOption(currentQuestion.id, item)}
                     aria-label={formatString(dict.awakening.wow.removeItem, { item })}
-                    className="grid h-6 w-6 place-items-center rounded-full text-mu hover:bg-white/10 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-50"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-mu hover:bg-white/10 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-50"
                   >
                     <X size={14} aria-hidden="true" />
                   </button>
@@ -899,7 +900,7 @@ export default function AwakeningPage() {
     currentQuestion && (dict.awakening.q as unknown as Record<string, { title?: string } | undefined>)[currentQuestion.id]?.title
       ? (dict.awakening.q as unknown as Record<string, { title: string }>)[currentQuestion.id].title
       : "";
-  const questionSub: string = currentQuestion ? (dict.awakening.wow.sub as Record<string, string>)[currentQuestion.id] || "" : "";
+  const questionSub: string = currentQuestion && ["language_timezone", "ageRange", "markets"].includes(currentQuestion.id) ? (dict.awakening.wow.sub as Record<string, string>)[currentQuestion.id] || "" : "";
 
   const hasAnsweredCurrent = useMemo(() => {
     if (!currentQuestion) return false;
@@ -1022,9 +1023,6 @@ export default function AwakeningPage() {
     );
   }
 
-  const skipBtn =
-    "inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-mu hover:bg-white/5 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-30";
-
   // One grid for header, content and footer: --aw-pad is the side padding, --aw-col the question column width
   return (
     <div
@@ -1055,22 +1053,22 @@ export default function AwakeningPage() {
         {step <= 4 && questionTitle ? formatString(dict.awakening.wow.stepAnnounce, { step, title: questionTitle }) : dict.awakening.finalTitle}
       </p>
 
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[45%_minmax(0,1fr)]">
-        <div className="shrink-0 px-[var(--aw-pad)] pt-3 md:h-full md:p-0">
-          <AwakeningStage
-            appearance={gameState.profile.appearance}
-            equipment={gameState.equipment}
-            scene={scene}
-            label={dict.awakening.wow.stageLabel}
-            className="h-[35dvh] md:h-full md:rounded-none md:border-y-0 md:border-l-0"
-          />
-        </div>
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[45%_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto]">
+        <div data-testid="awakening-scroll" className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] md:contents [&::-webkit-scrollbar]:hidden">
+          <div className="shrink-0 px-[var(--aw-pad)] pt-3 md:row-span-2 md:h-full md:min-h-0 md:p-0">
+            <AwakeningStage
+              appearance={gameState.profile.appearance}
+              equipment={gameState.equipment}
+              scene={scene}
+              label={dict.awakening.wow.stageLabel}
+              className={cn(styles.stage, "md:rounded-none md:border-y-0 md:border-l-0")}
+            />
+          </div>
 
-        <div className="flex min-h-0 flex-1 flex-col">
-          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[var(--aw-pad)] py-5 [scrollbar-width:none] md:py-8 [&::-webkit-scrollbar]:hidden">
+          <main className="flex flex-col px-[var(--aw-pad)] py-4 [scrollbar-width:none] md:col-start-2 md:row-start-1 md:min-h-0 md:overflow-y-auto md:py-8 [&::-webkit-scrollbar]:hidden">
             <div key={`${step}-${subStep}`} data-testid="awakening-content" className="mx-auto my-auto w-full max-w-[var(--aw-col)] motion-safe:animate-[ayraFade_300ms_ease-out]">
               {step <= 4 && currentQuestion && (
-                <div className="mb-5 space-y-2 md:mb-7">
+                <div className="mb-4 space-y-2 md:mb-6">
                   <h1 ref={titleRef} tabIndex={-1} className="font-serif text-[28px] font-bold leading-tight text-tx focus:outline-none md:text-[40px]">
                     {questionTitle}
                   </h1>
@@ -1087,58 +1085,36 @@ export default function AwakeningPage() {
             </div>
           </main>
 
-          {step <= 4 && (
-            <footer className="relative z-20 shrink-0 border-t border-line/40 bg-ink/90 px-[var(--aw-pad)] py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md">
-              <div className="mx-auto flex w-full max-w-[var(--aw-col)] items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handlePrevSubStep}
-                  disabled={!canGoBack}
-                  className="inline-flex h-12 shrink-0 items-center gap-2 rounded-xl border border-edge px-3.5 text-sm font-semibold text-tx hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:opacity-30 sm:px-4"
-                >
-                  <ArrowLeft size={16} aria-hidden="true" />
-                  <span>{dict.awakening.back}</span>
-                </button>
-
-                <div className="ml-auto flex min-w-0 items-center gap-1">
-                  {(step === 2 || step === 4) && (
-                    <button type="button" onClick={handleSkipEntireStep} disabled={isReadOnly} aria-label={dict.awakening.skipEntireStep} title={dict.awakening.skipEntireStep} className={skipBtn}>
-                      <SkipForward size={16} aria-hidden="true" />
-                      <span className="hidden lg:inline">{dict.awakening.skipEntireStep}</span>
-                    </button>
-                  )}
-                  {step === 3 && subStep >= 3 && (
-                    <button type="button" onClick={handleSkipOptionalInStep3} disabled={isReadOnly} aria-label={dict.awakening.skipOptionalQuestions} title={dict.awakening.skipOptionalQuestions} className={skipBtn}>
-                      <SkipForward size={16} aria-hidden="true" />
-                      <span className="hidden lg:inline">{dict.awakening.skipOptionalQuestions}</span>
-                    </button>
-                  )}
-                  {currentQuestion && !currentQuestion.mandatory && !hasAnsweredCurrent && (
-                    <button type="button" onClick={handleSkipSubStep} disabled={isReadOnly} className={skipBtn}>
-                      {dict.awakening.skipQuestion}
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleNextSubStep}
-                  disabled={!canGoNext || checkingNickname || isReadOnly}
-                  className="inline-flex h-12 min-w-[132px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pri to-[#6b4bb4] px-5 text-sm font-semibold text-white shadow-[0_8px_24px_-10px_rgba(163,138,209,0.8)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:cursor-not-allowed disabled:opacity-40 sm:min-w-[160px]"
-                >
-                  {checkingNickname ? (
-                    <Loader2 size={18} className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <>
-                      <span>{dict.awakening.continue}</span>
-                      <ArrowRight size={16} aria-hidden="true" />
-                    </>
-                  )}
-                </button>
-              </div>
-            </footer>
-          )}
         </div>
+        {step <= 4 && (
+          <AwakeningActions
+            backLabel={dict.awakening.back}
+            nextLabel={dict.awakening.continue}
+            backDisabled={!canGoBack}
+            nextDisabled={!canGoNext || checkingNickname || isReadOnly}
+            busy={checkingNickname}
+            onBack={handlePrevSubStep}
+            onNext={handleNextSubStep}
+          >
+            {(step === 2 || step === 4) && (
+              <Button variant="ghost" onClick={handleSkipEntireStep} disabled={isReadOnly} aria-label={dict.awakening.skipEntireStep} title={dict.awakening.skipEntireStep} className="px-2">
+                <SkipForward size={16} aria-hidden="true" />
+                {dict.awakening.skipStepShort}
+              </Button>
+            )}
+            {step === 3 && subStep >= 3 && (
+              <Button variant="ghost" onClick={handleSkipOptionalInStep3} disabled={isReadOnly} aria-label={dict.awakening.skipOptionalQuestions} title={dict.awakening.skipOptionalQuestions} className="px-2">
+                <SkipForward size={16} aria-hidden="true" />
+                {dict.awakening.skipRemainingShort}
+              </Button>
+            )}
+            {currentQuestion && !currentQuestion.mandatory && !hasAnsweredCurrent && (
+              <Button variant="ghost" onClick={handleSkipSubStep} disabled={isReadOnly} className="px-2">
+                {dict.awakening.skipQuestion}
+              </Button>
+            )}
+          </AwakeningActions>
+        )}
       </div>
     </div>
   );

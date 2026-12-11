@@ -214,7 +214,7 @@ export function AwakeningFinale({ appearance, equipment, nickname, summary, onSt
       data-testid="awakening-finale"
       data-phase={done ? "done" : at(T.summary) ? "summary" : at(T.title) ? "title" : at(T.aura) ? "aura" : at(T.flash) ? "reveal" : at(T.gather) ? "gather" : "spark"}
       className={cn(
-        "fixed inset-0 z-40 overflow-hidden bg-[#050409] text-tx transition-opacity",
+        "fixed inset-0 z-40 overflow-x-hidden overflow-y-auto bg-[#050409] text-tx transition-opacity",
         reduced ? "duration-[600ms]" : "duration-300",
         fadeIn ? "opacity-100" : "opacity-0",
         !visible && "[&_*]:[animation-play-state:paused]"
@@ -232,7 +232,7 @@ export function AwakeningFinale({ appearance, equipment, nickname, summary, onSt
       {!reduced && <GatherCanvas active={at(T.gather) && !at(T.aura)} running={visible} targetRef={heroRef} />}
 
 
-      <div className="relative mx-auto flex h-full max-w-[1280px] flex-col items-center justify-center gap-4 px-4 pb-24 pt-10 md:flex-row md:gap-16 md:px-10 md:pb-10">
+      <div className="relative mx-auto flex min-h-full max-w-[1280px] flex-col items-center justify-center gap-4 px-4 pb-6 pt-10 md:flex-row md:gap-16 md:px-10 md:pb-10">
         {/* hero */}
         <div ref={heroRef} className="relative flex h-[50dvh] shrink-0 items-center justify-center md:h-[72dvh]" style={{ aspectRatio: "100 / 230" }}>
           {/* light around the hero */}
@@ -306,7 +306,7 @@ export function AwakeningFinale({ appearance, equipment, nickname, summary, onSt
             </dl>
           )}
 
-          <div className={cn("fixed inset-x-4 bottom-5 md:relative md:inset-auto md:bottom-auto md:w-full", done ? "opacity-100" : "pointer-events-none opacity-0")}>
+          <div className={cn("relative w-full", done ? "opacity-100" : "pointer-events-none opacity-0")}>
             {done && (
               <>
               {/* soft pulse behind the button (the button itself stays still so it is easy to hit) */}
@@ -337,7 +337,7 @@ export function AwakeningFinale({ appearance, equipment, nickname, summary, onSt
         <button
           type="button"
           onClick={finish}
-          className="absolute right-4 top-4 rounded-md px-3 py-2 text-xs text-mu/80 hover:bg-white/5 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"
+          className="absolute right-4 top-4 inline-flex min-h-[44px] items-center rounded-md px-3 py-2 text-xs text-mu/80 hover:bg-white/5 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"
         >
           {f.skip}
         </button>

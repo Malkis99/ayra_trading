@@ -1,0 +1,15 @@
+.stage {
+  height: 35dvh;
+}
+
+@media (max-width: 767px) and (max-height: 600px) {
+  .stage {
+    height: 112px;
+  }
+}
+
+@media (min-width: 768px) {
+  .stage {
+    height: 100%;
+  }
+}
