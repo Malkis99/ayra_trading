@@ -147,7 +147,7 @@ for (const lang of ["ru", "en"] as const)
       await trigger.focus();
       await page.keyboard.press("Tab");
       await page.keyboard.press("Shift+Tab");
-      expect(await trigger.evaluate((el) => getComputedStyle(el).outlineWidth)).toBe("1px");
+      await expect(trigger).toHaveCSS("outline-width", "2px");
       await trigger.press("Enter");
       expect(await paint()).toEqual(beforePaint);
       expect(await trigger.boundingBox()).toEqual(beforeBox);

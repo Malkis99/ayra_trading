@@ -164,3 +164,9 @@
 .popup button[aria-pressed="true"] {
   background: rgb(var(--c-pri) / 0.22);
 }
+
+.floatingPanel {
+  position: fixed;
+  z-index: 25;
+  overflow: auto;
+}

@@ -331,14 +331,7 @@
   position: relative;
 }
 .accountMenu {
-  position: absolute;
-  top: calc(100% + 6px);
-  z-index: 20;
-  max-width: 80vw;
-  max-height: 280px;
-  overflow: auto;
-  right: 0;
-  width: max(100%, 220px);
+  width: 100%;
 }
 .accountMenu .accounts {
   margin: 0;
@@ -352,10 +345,6 @@
 
 @media (max-width: 767px) {
 
-  .accountMenu {
-    right: 0;
-    width: max(100%, 220px);
-  }
   .accountMenu label {
     min-height: 44px;
   }

@@ -549,6 +549,7 @@ function ReportsWorkspace({
             <span>{t.account}</span>
             <ReportDisclosure
               className={styles.accountPicker}
+              popupSide="above"
               data-testid="reports-account-picker"
               triggerLabel={`${t.account}: ${filters.accounts.length ? filters.accounts.map((id) => names[id] || id).join(", ") : t.all}`}
               label={
