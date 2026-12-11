@@ -55,3 +55,37 @@ Timezone/DST: Tbilisi на следующем дне, New York до/после �
 - Нет физического iPhone/Safari: WebKit — автоматизированный desktop engine с указанными viewport; поведение системной экранной клавиатуры на устройстве не сертифицировано.
 - Недельный выбор использует прежние стрелки/«Эта неделя»; отдельный week picker и новый механизм сохранения weekly-mode не вводились.
 - Справка собрана в [FAQ backlog](FAQ_MIGRATION_BACKLOG.md#ui-04--сокращения-в-plan-ruen); Help Center не активирован. Нет полного глобального UI PASS; последующие UI-этапы и BL-01 остаются отдельными.
+
+## Повторное CI-ревью UI-04 — устаревшая подпись Evidence
+
+Исходный HEAD: `9b3f2f2beab298a002008fb5fc5ecebaacd4b4ee`.
+[CI 48824246525](https://github.com/Malkis99/ayra_trading/actions/runs/48824246525), job `150121029948`: **11/13 PASS**, FAIL mock-auth 1/3 и зависимый e2e gate. Внутри shard — два FAIL RU/EN на `journal-evidence-foundation.spec.ts:84`, остальные 333 PASS. Это пропущенный при UI-04 потребитель старого presentation label, а не потеря данных или изменение расчёта.
+
+Оба сценария воспроизведены локально на исходной сборке: locator искал `planIdentity.reviewCompleted` («Нажатия “Завершить обзор”» / “Review completion actions”), тогда как PlanFactsCard уже использует `planPresentation.review`. После синхронизации значение проверяется в точном `dd` через `toHaveText("1")`, а не подстрокой всего родителя.
+
+Добавлены точные соседние assertions: 0 дней с сохранённым подтверждением подготовки, 1 день с неизвестной историей лимитов. Единица завершений здесь — день с сохранённым completion, а не число кликов или доказательство полноценного выполнения. При этом остаются прежние проверки: Self-assessment Unknown, Review 0/6, risk Unknown, 2/3 recorded opens, отсутствие future/deleted/imprecise источников, source provenance, отсутствие дополнительных XP/Coins/achievements, read-only JSON, offline/reconnect и reload. Сохранённое нажатие завершения не объявляется полноценным Review, выполнением плана либо историческим соблюдением лимитов.
+
+Проверены все `e2e` и `e2e-supabase` на старые `reviewCompleted`, `confirmedPreparation`, `unknownHistory` и буквальные прежние RU/EN подписи. Другой устаревший Plan assertion не найден. Общий словарь `planIdentity` намеренно не переименовывается: другие потребители сохраняют свои контракты.
+
+Изменения correction: только `e2e/journal-evidence-foundation.spec.ts` и этот отчёт. Исходники приложения, локализации и скриншоты остаются неизменными. Отдельные REG-TODAY-MIDNIGHT-01/REG-PROFILE-SCROLL-01 не исправляются в этом scope.
+
+Локально: TypeScript и ESLint PASS (прежние warnings), 66 Plan/Evidence unit/integration PASS. Свежая production-сборка mock-auth PASS. Изначальный широкий локальный запуск ошибочно был подключён к fake-Supabase: старые fixtures `seedGame` ожидают mock-auth и уходили на login; этот запуск прерван и не считается регрессией/результатом приложения. Полный повтор выполняется в правильном mock-auth harness. Отдельные authenticated fake-Supabase Plan conflict/reconnect, Reports two devices/offline/read-only и account picker/restored session — 3/3 PASS. Итоговые локальные E2E и ссылка нового CI дополняются после завершения проверок.
+
+### Итоги локального повторного ревью
+
+- Chromium mock-auth: **336 PASS / 2 FAIL из 338**, все 35 `journal*.spec.ts` + `plan-zone.spec.ts` выполнены, retries=0. Обе исправленные Evidence проверки PASS, так же как Plan UI/navigation/integrity/actual/daily, URL date, DST, календарь, backup/copy, черновики, Today и остальной Journal/Reports набор. Полный локальный PASS не заявляется.
+- WebKit mock-auth: **45/45 PASS** — Evidence RU/EN, daily Plan, новая навигационная матрица, backup UI/file picker. До fix в Chromium оба Evidence RU/EN RED; после синхронизации оба языка GREEN в Chromium и WebKit.
+- Authenticated fake-Supabase: **3/3 PASS**, два устройства/Plan conflict/offline/reconnect, Reports read-only и restored-session Account picker.
+- TypeScript / ESLint / production build: PASS; Plan/Evidence unit/integration **66/66 PASS**.
+
+### Отдельная задача REG-REPORTS-KEYBOARD-01 (вне correction)
+
+Два дополнительных локальных FAIL — `journal-reports-advanced.spec.ts:479`, «Reports consistency: keyboard, CSV types and eight empty sections», RU390/EN1440. После focus на Account trigger → Enter → `aria-expanded=true` → Tab не находится ожидаемый сфокусированный «Все счета» / “All accounts”. До позднейших CSV/empty-section assertions эти два сценария не доходят; остальные тесты экспорта/пустых разделов проходят.
+
+**Сравнение доказано:** отдельный чистый detached worktree main `09f47890a98bdff7f16b0435485e07d68ce2fc6e`, та же версия зависимостей, mock-auth production build, Windows/Chromium, 1 worker, retries=0: **те же 2/2 FAIL с той же ошибкой**. Целевой повтор на candidate: 2/2 FAIL. Baseline source/test не менялись, `git status --short` пуст. Это не новая регрессия correction/Plan.
+
+При этом в исходном Linux GitHub CI `48824246525`, shard mock-auth 2/3, эти оба сценария действительно **PASS**: RU в 16:27:48.976Z (2.8 s), EN в 16:27:51.391Z (2.4 s). Это подтверждено логом, а не предположением из зелёного shard. Установлено окружение-зависимое расхождение keyboard focus; его точный внутренний триггер пока не доказан. Оно не объявляется «только инфраструктурой», исправленным или пропущенным тестом.
+
+Предлагается отдельная задача: сопоставить DOM/visibility readiness и последовательность focus/blur/Tab в Windows и CI image. Сохранить реальные keyboard assertions, Account multi-select, Escape/возврат фокуса и остальные CSV/empty assertions. Не добавлять sleep/timeout/retry/force-click. В этом correction Reports controls и тесты не меняются.
+
+Логи/trace вне репозитория: `ui-04-2026-12-11/all-journal-mock-review`, `webkit-mock-review`, `authenticated-review`, `reports-focus-main`, `reports-focus-candidate`, `evidence-review-red/green`. Скриншоты UI-04 из основного отчёта остаются актуальны: приложение не менялось.
