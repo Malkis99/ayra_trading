@@ -33,6 +33,8 @@ export type DateTimePickerProps = {
   placeholder?: string;
   /** Shows "Now" next to the label. */
   showNow?: boolean;
+  /** Reference civil day for date-only calendars (for example, the profile timezone). */
+  todayDate?: string;
   clearable?: boolean;
   disabled?: boolean;
   className?: string;
@@ -58,6 +60,7 @@ export function DateTimePicker({
   optional,
   placeholder,
   showNow = true,
+  todayDate,
   clearable,
   disabled,
   className,
@@ -81,7 +84,7 @@ export function DateTimePicker({
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
   const setOpen = useCallback((next: boolean) => { setLocalOpen(next); onOpenChange?.(next); }, [onOpenChange]);
-  const nowCivil = () => parse(toLocalDateTime(new Date()))!;
+  const nowCivil = () => (mode === "date" && todayDate ? parse(todayDate) : null) ?? parse(toLocalDateTime(new Date()))!;
   const [cursor, setCursor] = useState<Date>(() => selected ?? nowCivil());
   const [timeDraft, setTimeDraft] = useState({ h: selected ? pad(selected.getUTCHours()) : "", m: selected ? pad(selected.getUTCMinutes()) : "" });
   const [timeInvalid, setTimeInvalid] = useState(false);
@@ -141,7 +144,7 @@ export function DateTimePicker({
 
   const setNow = () => {
     const instant = new Date();
-    const now = parse(toLocalDateTime(instant))!;
+    const now = mode === "date" ? nowCivil() : parse(toLocalDateTime(instant))!;
     onNow?.(instant);
     setTimeInvalid(false); onValidityChange?.(true);
     setTimeDraft({ h: pad(now.getUTCHours()), m: pad(now.getUTCMinutes()) });

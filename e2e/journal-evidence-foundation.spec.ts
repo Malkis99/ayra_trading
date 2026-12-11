@@ -12,7 +12,8 @@ for (const [lang, width] of [
     context,
   }) => {
     const d = lang === "ru" ? ru : en,
-      t = d.journal.planIdentity;
+      t = d.journal.planIdentity,
+      presentation = d.journal.planPresentation;
     await page.clock.setFixedTime(new Date("2026-12-02T03:00:00Z"));
     await seedJournalV2(page, lang);
     await page.addInitScript(() => {
@@ -81,9 +82,11 @@ for (const [lang, width] of [
     const baseline = await wealth(),
       records = await page.evaluate(() => localStorage.getItem("ayra_journal_v1"));
     const check = async () => {
-      await expect(card.getByText(t.reviewCompleted, { exact: true }).locator("..")).toContainText(
-        "1"
-      );
+      // A recorded completion action is not proof of preparation, filled Review or historical compliance.
+      const metric = (label: string) => card.getByText(label, { exact: true }).locator("..").locator("dd");
+      await expect(metric(presentation.review)).toHaveText("1");
+      await expect(metric(presentation.preparation)).toHaveText("0");
+      await expect(metric(presentation.unknownHistory)).toHaveText("1");
       await card.getByText(t.details, { exact: true }).click();
       await expect(card.getByText("2 / 3", { exact: true })).toBeVisible();
       await expect(card.getByText(t.riskUnknown, { exact: true })).toBeVisible();

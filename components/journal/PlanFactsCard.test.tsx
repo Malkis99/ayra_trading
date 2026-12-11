@@ -16,7 +16,7 @@ describe('Plan-only facts presentation',()=>{
   render(<PlanFactsCard data={data} dict={dict}/>);
   const metrics=screen.getByText(dict.journal.planIdentity.plannedDays).closest('dl')!;
   expect(within(metrics).getByText('1 / 1')).toBeTruthy();
-  for(const label of [dict.journal.planIdentity.confirmedPreparation,dict.journal.planIdentity.reviewCompleted,dict.journal.planIdentity.unknownHistory]) {
+  for(const label of [dict.journal.planPresentation.preparation,dict.journal.planPresentation.review,dict.journal.planPresentation.unknownHistory]) {
    expect(screen.getByText(label).nextElementSibling?.textContent).toBe('0');
   }
   expect(screen.getByText(dict.journal.planIdentity.riskUnknown)).toBeTruthy();

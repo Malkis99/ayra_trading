@@ -13,6 +13,7 @@ export function ReportDisclosure({
   variant = "control",
   closeOnOutside = true,
   popupSide,
+  popupMinWidth = 220,
   children,
   className,
   ...props
@@ -22,13 +23,14 @@ export function ReportDisclosure({
   variant?: "control" | "plain";
   closeOnOutside?: boolean;
   popupSide?: "above";
+  popupMinWidth?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null),
     native = useRef<HTMLDetailsElement>(null),
     panelId = useId(),
     [open, setOpen] = useState(false);
-  const placement = usePlacement(trigger, open && popupSide === "above", 220, 280, "above");
+  const placement = usePlacement(trigger, open && popupSide === "above", popupMinWidth, 280, "above");
   const close = useCallback(() => setOpen(false), []);
   useOutsideClose([ref], open && closeOnOutside && variant === "control", close);
   const triggerClass = `${ui.control} ${ui.chevron} ${variant === "plain" ? ui.plain : ""}`;

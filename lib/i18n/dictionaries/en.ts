@@ -1598,6 +1598,23 @@ export const en: Dictionary = {
   "saving": "Restoring…"
 },
     planActual: evidenceEn,
+    planPresentation: {
+  "navigation": "Plan navigation",
+  "actions": "Plan actions",
+  "factsTitle": "Plan and process",
+  "preparation": "Preparation · self-reported",
+  "review": "Review completions",
+  "unknownHistory": "Unknown limit history",
+  "currentPlan": "Current plan",
+  "limitsAndChecklist": "Limits and checklist",
+  "planBeforeTrade": "Plan before the first trade",
+  "emptyBias": "No market direction yet",
+  "emptyLevels": "No levels yet",
+  "emptyEvents": "No events yet",
+  "backupHint": "Daily and weekly plans. Trades and rewards are not transferred.",
+  "weekGoal": "Weekly goal",
+  "removeGoal": "Remove goal"
+},
     planIdentity: {
   "methodology": "How to read these figures",
   "title": "Planning, process and reflection",

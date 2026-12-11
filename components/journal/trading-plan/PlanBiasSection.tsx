@@ -57,8 +57,8 @@ export function PlanBiasSection({ plan, update }: { plan: TradingPlan; update: D
               </div>
 
               {plan.bias.length === 0 ? (
-                <p className="text-xs text-mu py-3 text-center italic">
-                  {dict.journal.tradingPlan.noBiasHint}
+                <p className="text-sm text-mu py-1">
+                  {dict.journal.planPresentation.emptyBias}
                 </p>
               ) : (
                 <div className="space-y-2.5">

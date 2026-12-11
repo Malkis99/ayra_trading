@@ -1596,6 +1596,23 @@ export const ru = {
   "saving": "Восстановление…"
 },
     planActual: evidenceRu,
+    planPresentation: {
+  "navigation": "Навигация по плану",
+  "actions": "Действия с планом",
+  "factsTitle": "План и процесс",
+  "preparation": "Подготовка · вручную",
+  "review": "Завершения обзора",
+  "unknownHistory": "История лимитов неизвестна",
+  "currentPlan": "Текущий план",
+  "limitsAndChecklist": "Лимиты и чек-лист",
+  "planBeforeTrade": "План до первой сделки",
+  "emptyBias": "Направление не задано",
+  "emptyLevels": "Уровней пока нет",
+  "emptyEvents": "Событий пока нет",
+  "backupHint": "Дневные и недельные планы. Сделки и награды не переносятся.",
+  "weekGoal": "Цель недели",
+  "removeGoal": "Удалить цель"
+},
     planIdentity: {
   "methodology": "Как читать показатели",
   "title": "План, процесс и самоанализ",
