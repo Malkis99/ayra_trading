@@ -113,6 +113,17 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     url.searchParams.delete("day");
     window.history.replaceState(window.history.state, "", url.toString());
   }, [gameState.profile?.timezone]);
+  // Bookmark changed civil days after initialization; never overwrite an incoming deep link with today.
+  const lastURLDay = useRef(dayStr);
+  useEffect(() => {
+    const changed = lastURLDay.current !== dayStr;
+    lastURLDay.current = dayStr;
+    if (!dayChosen.current || !changed) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("date") === dayStr) return;
+    url.searchParams.set("date", dayStr);
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, [dayStr]);
   const weekChosen = useRef(false);
   const [mondayStr, setMondayStr] = useState(() => mondayOfKey(getLocalDateString(new Date(), gameState.profile?.timezone)));
   useEffect(() => { if (!weekChosen.current) setMondayStr(mondayOfKey(getLocalDateString(new Date(), gameState.profile?.timezone))); }, [gameState.profile?.timezone]);
@@ -307,6 +318,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
       {/* Mode Switcher & Save Status Header */}
       <fieldset disabled={!ready} className={`${styles.workspace} min-w-0 border-0 p-0`}>
       <PlanToolbar
+        todayStr={getLocalDateString(new Date(), gameState.profile?.timezone)}
         mode={mode}
         onModeChange={async value => { if (await flushPending()) setMode(value); }}
         saveStatus={saveStatus}
@@ -320,6 +332,13 @@ function TradingPlanEditor({ scope }: { scope: string }) {
         onPrevWeek={handlePrevWeek}
         onThisWeek={handleThisWeek}
         onNextWeek={handleNextWeek}
+        actions={<>{mode === "day" && (
+          <PlanDayActions
+            onCopy={() => { if (plans.some(plan => plan.date < dayStr)) setCopyConfirm(true); else showToast(dict.journal.tradingPlan.noPreviousPlanToast); }}
+            propAccount={propAccountWithRules}
+            update={updateDayPlan}
+          />
+        )}<PlanBackupTools /></>}
       />
 
       <PlanWorkspaceNotices
@@ -336,15 +355,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
       {/* MODE 1: DAY PLAN */}
       {mode === "day" && (
         <div className="space-y-4">
-          <PlanDayActions
-            onCopy={() => { if (plans.some(plan => plan.date < dayStr)) setCopyConfirm(true); else showToast(dict.journal.tradingPlan.noPreviousPlanToast); }}
-            propAccount={propAccountWithRules}
-            update={updateDayPlan}
-          />
-
           <PlanPrepConfirm plan={dayPlan} dayStr={dayStr} gameDay={gameDay} timezone={gameState.profile?.timezone} saved={!!getTradingPlan(dayStr)} update={updateDayPlan} />
 
-          <PlanProgress variant="plan" from={dayStr} to={dayStr}/>
           <DailyPlanOverview plan={getTradingPlan(dayStr) ?? dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
 
           {/* Card Blocks Grid */}
@@ -357,12 +369,13 @@ function TradingPlanEditor({ scope }: { scope: string }) {
             <PlanNoteSection plan={dayPlan} update={updateDayPlan} />
             <PlanReviewSection plan={dayPlan} update={updateDayPlan} onComplete={handleCompleteDayReview} />
           </div>
+          <PlanProgress variant="plan" from={dayStr} to={dayStr}/>
         </div>
       )}
 
-      {mode === "week" && <PlanProgress variant="plan" from={mondayStr} to={shiftPlanDay(mondayStr, 6)}/>}
       {/* MODE 2: WEEK PLAN */}
       {mode === "week" && <WeekPlanEditor plan={weekPlanState} update={updateWeekPlan} />}
+      {mode === "week" && <PlanProgress variant="plan" from={mondayStr} to={shiftPlanDay(mondayStr, 6)}/>}
       </fieldset>
     </div>
   );

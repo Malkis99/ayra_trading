@@ -5,7 +5,6 @@ import { useApp } from "@/lib/context";
 import { Button } from "@/components/ui";
 import type { PlanDraft, PlanWriteState as PlanSaveState } from "@/lib/journal/plan-persistence";
 import type { useJournal } from "@/lib/journal/context";
-import { PlanBackupTools } from "../PlanBackupTools";
 
 type Props = {
   invalid: boolean;
@@ -25,7 +24,6 @@ export function PlanWorkspaceNotices({ invalid, saveStatus, onExportDraft, compa
   return (
     <>
       {invalid && <p role="alert" className="text-xs text-danger">{dict.journal.planWorkspace.invalidLimits}</p>}
-      <PlanBackupTools/>
       {saveStatus === 'error' && <Button size="sm" onClick={onExportDraft}>{dict.journal.planWorkspace.exportDraft}</Button>}
       {saveStatus === 'conflict' && <div className="space-y-2">
         <p role="alert" className="text-sm text-danger">{dict.journal.planWorkspace.conflict}</p>

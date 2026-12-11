@@ -65,13 +65,15 @@ export function WeekPlanEditor({ plan, update }: { plan: WeekPlan; update: WeekP
                     type="text"
                     value={goal}
                     onChange={(e) => handleUpdateWeekGoal(idx, e.target.value)}
+                    aria-label={`${dict.journal.planPresentation.weekGoal} ${idx + 1}`}
                     placeholder={dict.journal.tradingPlan.weekGoalPlaceholder}
                     className="input text-xs flex-1"
                   />
                   {plan.goals.length > 1 && (
                     <button
                       onClick={() => handleDeleteWeekGoal(idx)}
-                      className="text-mu hover:text-rose-400 p-1"
+                      aria-label={`${dict.journal.planPresentation.removeGoal} ${idx + 1}`}
+                      className="min-h-[44px] min-w-[44px] rounded text-mu hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"
                     >
                       <Trash2 size={13} />
                     </button>
@@ -83,10 +85,11 @@ export function WeekPlanEditor({ plan, update }: { plan: WeekPlan; update: WeekP
 
           {/* Week Focus */}
           <div className="space-y-1">
-            <label className="text-xs font-bold text-tx block">
+            <label htmlFor="plan-week-focus" className="text-xs font-bold text-tx block">
               {dict.journal.tradingPlan.weekFocusLabel}
             </label>
             <input
+              id="plan-week-focus"
               type="text"
               value={plan.focus || ""}
               onChange={(e) =>
@@ -99,10 +102,11 @@ export function WeekPlanEditor({ plan, update }: { plan: WeekPlan; update: WeekP
 
           {/* Week Summary */}
           <div className="space-y-1">
-            <label className="text-xs font-bold text-tx block">
+            <label htmlFor="plan-week-summary" className="text-xs font-bold text-tx block">
               {dict.journal.tradingPlan.weekSummaryLabel}
             </label>
             <textarea
+              id="plan-week-summary"
               value={plan.summary || ""}
               onChange={(e) =>
                 update((prev) => ({ ...prev, summary: e.target.value.slice(0, 500) }))

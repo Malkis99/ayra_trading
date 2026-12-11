@@ -2,26 +2,27 @@ import React from 'react';
 import type {Dictionary} from '@/lib/i18n/types';
 import type {planPeriodFacts} from '@/lib/journal/plan-facts';
 import styles from './PlanPresentation.module.css';
+import {formatPlanDate,formatPlanRange} from '@/lib/journal/plan-date-format';
 import {PlanZone} from './PlanZone';
 
 /** Plan-only presentation of the shared facts; no persistence or additional calculations. */
 export function PlanFactsCard({data,dict,lang='en'}:{data:ReturnType<typeof planPeriodFacts>;dict:Dictionary;lang?:string}) {
- const t=dict.journal.planIdentity,p=dict.journal.tradingPlan,w=dict.journal.planWorkspace;
+ const t=dict.journal.planIdentity,p=dict.journal.tradingPlan,w=dict.journal.planWorkspace,c=dict.journal.planPresentation;
  const metrics=[
   [t.plannedDays,`${data.plannedDays} / ${data.recordedDays}`],
-  [t.confirmedPreparation,data.confirmedPreparationDays],
-  [t.reviewCompleted,data.completedReviewDays],
-  [t.unknownHistory,data.unknownHistoricalDays],
+  [c.preparation,data.confirmedPreparationDays],
+  [c.review,data.completedReviewDays],
+  [c.unknownHistory,data.unknownHistoricalDays],
  ] as const;
  return <section className={styles.panel} data-testid="plan-progress" aria-label={t.title}>
-  <header><h3 className={styles.title}>{t.title}</h3><div className={styles.metadata}>
-   <span>{data.context.from} — {data.context.to}</span><PlanZone data={data} lang={lang}/>
+  <header><h3 className={styles.title}>{c.factsTitle}</h3><div className={styles.metadata}>
+   <span>{formatPlanRange(data.context.from,data.context.to,lang)}</span><PlanZone data={data} lang={lang}/>
    <span>{data.context.accounts==='all'?t.shared:t.filtered}</span>
   </div></header>
   <dl className={styles.metrics}>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
   <details className={styles.disclosure}><summary>{t.details}</summary>
    {!data.daily.length?<p className={styles.help}>{t.empty}</p>:<ul className={styles.days}>{data.daily.map(({date,facts})=><li key={date} className={styles.day}>
-    <a href={`/journal?tab=plan&date=${date}`}>{date}</a>
+    <a href={`/journal?tab=plan&date=${date}`}>{formatPlanDate(date,lang)}</a>
     <dl className={styles.facts}>
      <div><dt>{w.firstSave}</dt><dd>{facts.firstSavedAt.value??'—'} · {facts.savedBeforeFirstTrade.value===null?t.unknown:facts.savedBeforeFirstTrade.value?w.yes:w.no}</dd></div>
      <div><dt>{p.biasTitle} · {p.levelsTitle} · {p.eventsTitle}</dt><dd>{facts.sections.value?.bias??'—'} · {facts.sections.value?.levels??'—'} · {facts.sections.value?.events??'—'}</dd></div>

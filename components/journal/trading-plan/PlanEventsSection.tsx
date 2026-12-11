@@ -55,8 +55,8 @@ export function PlanEventsSection({ plan, update }: { plan: TradingPlan; update:
               </div>
 
               {plan.events.length === 0 ? (
-                <p className="text-xs text-mu py-3 text-center italic">
-                  {dict.journal.tradingPlan.noEventsHint}
+                <p className="text-sm text-mu py-1">
+                  {dict.journal.planPresentation.emptyEvents}
                 </p>
               ) : (
                 <div className="space-y-2">

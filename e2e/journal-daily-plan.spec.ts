@@ -65,12 +65,13 @@ test("date navigation flushes rapid edits, keeps dates distinct and weekly plan 
 test("copy confirms reset and copies only limits/checklist, not stale prices/events/review", async ({ page }) => {
   await seed(page); await page.goto("/journal?tab=plan");
   const before = (await journal(page)).plans.find((plan: { date: string }) => plan.date === "2026-11-29");
-  await root(page).getByRole("button", { name: ru.journal.tradingPlan.copyPrevPlanBtn, exact: true }).click();
+  await clickCopy(page);
   const confirm = page.getByRole("dialog", { name: ru.journal.planWorkspace.copyTitle });
   if (process.env.AYRA_J212_SCREENS) { fs.mkdirSync(process.env.AYRA_J212_SCREENS, { recursive: true }); await page.screenshot({ path: path.join(process.env.AYRA_J212_SCREENS, "ru-copy-confirmation.png") }); }
   await confirm.getByRole("button", { name: ru.confirmDialog.cancel, exact: true }).filter({ hasText: ru.confirmDialog.cancel }).click();
+  await expect(page.getByTestId("plan-actions").locator("[data-report-control]")).toBeFocused();
   expect((await journal(page)).plans.find((plan: { date: string }) => plan.date === "2026-11-29")).toEqual(before);
-  await root(page).getByRole("button", { name: ru.journal.tradingPlan.copyPrevPlanBtn, exact: true }).click();
+  await clickCopy(page);
   await confirm.getByRole("button", { name: ru.journal.planWorkspace.copyAction, exact: true }).click(); await saved(page);
   const after = (await journal(page)).plans.find((plan: { date: string }) => plan.date === "2026-11-29");
   expect(after.limits.maxTrades).toBe(2); expect(after.note).toBe("Current note"); expect(after.bias).toEqual(before.bias); expect(after.events).toEqual(before.events); expect(after.levels).toEqual(before.levels); expect(after.review).toEqual(before.review);
@@ -90,7 +91,7 @@ test("failed write stays unsaved, blocks date change and succeeds only after exp
   const note = root(page).getByPlaceholder(ru.journal.tradingPlan.notePlaceholder); await note.fill("Pending draft");
   await expect(status(page)).toHaveText(ru.journal.planWorkspace.error);
   await root(page).getByRole("button", { name: ru.journal.prevBtn, exact: true }).click(); await expect(note).toHaveValue("Pending draft");
-  await root(page).getByRole("button", { name: ru.journal.tradingPlan.copyPrevPlanBtn, exact: true }).click();
+  await clickCopy(page);
   await page.getByRole("dialog", { name: ru.journal.planWorkspace.copyTitle }).getByRole("button", { name: ru.journal.planWorkspace.copyAction, exact: true }).click();
   await expect(status(page)).toHaveText(ru.journal.planWorkspace.error);
   expect((await journal(page)).plans).toEqual(before);
@@ -128,3 +129,9 @@ for (const [lang, width] of [["ru", 1440], ["en", 1440], ["ru", 390], ["en", 360
     await page.screenshot({ path: path.join(process.env.AYRA_J22_SCREENS, `${lang}-${width}-risk.png`) });
   }
 });
+
+async function clickCopy(page: import("@playwright/test").Page) {
+  const trigger = root(page).getByTestId("plan-actions").locator("[data-report-control]");
+  if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
+  await root(page).getByRole("button", { name: ru.journal.tradingPlan.copyPrevPlanBtn, exact: true }).click();
+}

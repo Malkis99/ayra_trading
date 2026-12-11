@@ -1,13 +1,5 @@
 /* Local Daily/Weekly Plan presentation. No global control or finance changes. */
 .plan { min-width: 0; max-width: 100%; display: grid; gap: 14px; }
-.toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid rgb(var(--c-line)); }
-.toolbar > div { min-width: 0; }
-.toolbar > div:first-child { flex-wrap: wrap; }
-.toolbar [role="radio"] { min-height: 40px; padding-inline: 12px; font-size: 12px; }
-.toolbar [role="radiogroup"] { padding: 2px; gap: 2px; }
-.toolbar label { font-size: 11px; }
-.toolbar > div:last-child { flex: 0 1 360px; }
-.toolbar button { min-height: 36px; }
 .overview { display: grid; gap: 10px; padding: 14px; border: 1px solid rgb(var(--c-line)); border-radius: 12px; background: rgb(var(--c-s1)); }
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .metrics dt { font-size: 11px; color: rgb(var(--c-mu)); }
@@ -28,10 +20,37 @@
 @media (min-width: 1280px) { .plan [id="plan-limits"] > div:last-child { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 767px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .toolbar > div:last-child { flex-basis: 100%; width: 100%; }
   .plan :global(.input), .plan select { min-height: 44px; font-size: 16px; }
   .plan :global(.btn-ghost), .plan :global(.btn-secondary), .plan :global(.btn-primary) { min-height: 44px; }
   .plan [id="plan-limits"] [role="radio"] { min-height: 40px; }
 }
 
 .workspace { display: grid; gap: 14px; min-width: 0; }
+
+/* UI-04: date controls share one baseline; secondary actions share the existing safe popup controller. */
+.toolbar { display: grid; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid rgb(var(--c-line)); }
+.modeAndStatus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.modeAndStatus [role="radio"] { min-height: 44px; font-size: 12px; }
+.dateNavigation { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; align-items: center; gap: 8px; min-width: 0; }
+.previous { grid-column: 1; grid-row: 1; }
+.dateField, .weekRange { grid-column: 2; grid-row: 1; min-width: 0; }
+.next { grid-column: 3; grid-row: 1; }
+.previous, .next { width: 44px; min-height: 44px; padding: 0; }
+.weekRange { display: grid; place-content: center; min-height: 44px; border: 1px solid rgb(var(--c-line)); border-radius: 12px; background: rgb(var(--c-s2)); padding: 2px 6px; text-align: center; font-size: 13px; line-height: 18px; }
+.today { grid-column: 1 / 3; grid-row: 2; justify-self: start; min-height: 44px; }
+.actionsMenu { display: contents; }
+.actionsMenu > [data-report-control] { grid-column: 3; grid-row: 2; width: 44px; min-height: 44px; padding: 0; border-radius: 12px; justify-content: center; background-image: none; }
+.actionsMenu > div { grid-column: 1 / -1; }
+.actionsPanel { display: grid; gap: 12px; }
+.actionsPanel > div { justify-content: start; }
+.actionsPanel summary { min-height: 44px; }
+.actionsPanel > div > button { min-height: 44px; max-width: 100%; text-align: left; }
+.currentDetails > summary { cursor: pointer; color: rgb(var(--c-vi)); font-size: 12px; border-radius: 4px; min-height: 44px; padding-block: 12px; line-height: 20px; }
+.currentDetails[open] .metrics { margin-top: 10px; }
+.currentDetails > summary:focus-visible { outline: 2px solid rgb(var(--c-vi)); outline-offset: 2px; }
+@media (min-width: 1280px) {
+  .toolbar { grid-template-columns: minmax(0,1fr) minmax(0,560px); align-items: start; }
+  .dateNavigation { grid-template-columns: 44px minmax(176px,1fr) 44px auto 44px; }
+  .today { grid-column: 4; grid-row: 1; }
+  .actionsMenu > [data-report-control] { grid-column: 5; grid-row: 1; }
+}
