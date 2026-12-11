@@ -42,18 +42,9 @@ export function Tabs<T extends string>({ items, value, onChange, label, classNam
     setTail((prev) => (prev === next ? prev : next));
   }, [snap, items.length]);
 
-  useEffect(() => {
-    updateEdges();
-    const el = scrollRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(updateEdges);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [updateEdges, items.length]);
-
   // Keep the active tab fully visible, clear of the edge gradients (phones, or after navigation via ?tab=)
   const activeIndex = items.findIndex((i) => i.id === value);
-  useEffect(() => {
+  const revealActiveTab = useCallback(() => {
     const list = scrollRef.current;
     const tab = refs.current[activeIndex];
     if (!list || !tab || list.scrollWidth <= list.clientWidth) return;
@@ -64,13 +55,30 @@ export function Tabs<T extends string>({ items, value, onChange, label, classNam
       updateEdges();
       return;
     }
-    const pad = 32;
+    const pad = Math.min(32, Math.max(0, (list.clientWidth - tab.offsetWidth) / 2));
     const left = tab.offsetLeft - pad;
     const right = tab.offsetLeft + tab.offsetWidth + pad;
-    if (left < list.scrollLeft) list.scrollLeft = Math.max(0, left);
+    if (tab.offsetWidth > list.clientWidth) list.scrollLeft = tab.offsetLeft;
+    else if (left < list.scrollLeft) list.scrollLeft = Math.max(0, left);
     else if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth;
     updateEdges();
   }, [activeIndex, updateEdges, snap]);
+
+  useEffect(() => {
+    revealActiveTab();
+    updateEdges();
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    // Observe container and labels: rotation, split panes, translations and fonts
+    // can change which tabs fit without changing the selected tab.
+    const ro = new ResizeObserver(() => {
+      revealActiveTab();
+      updateEdges();
+    });
+    ro.observe(el);
+    refs.current.forEach((tab) => { if (tab) ro.observe(tab); });
+    return () => ro.disconnect();
+  }, [revealActiveTab, updateEdges]);
 
   const focusAt = (index: number) => {
     const next = (index + items.length) % items.length;
