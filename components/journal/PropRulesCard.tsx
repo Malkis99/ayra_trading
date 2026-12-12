@@ -106,19 +106,19 @@ export const PropRulesCard: React.FC<PropRulesCardProps> = ({
     return (
       <div className="card p-5 space-y-4 border border-dashed border-line/80">
         <div className="flex justify-between items-start flex-wrap gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
+          <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-center gap-2">
               <h4 className="font-bold text-base text-tx">
                 {account.name || dict.journal.accountsTab.mainAccountDefaultName}
               </h4>
-              <span className="badge-free text-[10px] uppercase">{account.type}</span>
+              <span className="text-xs text-mu">{dict.journal.accountsTab.typeProp}</span>
               <button
                 type="button"
                 onClick={() => onTogglePrimaryProp(account.id)}
                 aria-pressed={isPrimary}
                 aria-label={isPrimary ? dict.journal.propRules.unsetPrimary : dict.journal.propRules.makePrimary}
                 title={isPrimary ? dict.journal.propRules.unsetPrimary : dict.journal.propRules.makePrimary}
-                className={`p-1 rounded-md transition-colors ${
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-vi md:min-h-9 md:min-w-9 transition-colors ${
                   isPrimary ? "text-amber-400 hover:text-amber-300" : "text-mu hover:text-tx"
                 }`}
               >
@@ -148,7 +148,7 @@ export const PropRulesCard: React.FC<PropRulesCardProps> = ({
     <div className="card p-5 space-y-5 border border-line shadow-lg relative">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-4">
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
           <div className="flex items-center gap-2 flex-wrap">
             <h4 className="font-bold text-lg text-tx">
               {account.name || dict.journal.accountsTab.mainAccountDefaultName}
@@ -162,7 +162,7 @@ export const PropRulesCard: React.FC<PropRulesCardProps> = ({
               aria-pressed={isPrimary}
               aria-label={isPrimary ? dict.journal.propRules.unsetPrimary : dict.journal.propRules.makePrimary}
               title={isPrimary ? dict.journal.propRules.unsetPrimary : dict.journal.propRules.makePrimary}
-              className={`p-1 rounded-md transition-colors ${
+              className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-vi md:min-h-9 md:min-w-9 transition-colors ${
                 isPrimary ? "text-amber-400 hover:text-amber-300" : "text-mu hover:text-tx"
               }`}
             >
@@ -174,7 +174,7 @@ export const PropRulesCard: React.FC<PropRulesCardProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-3 text-xs text-mu pt-0.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-mu pt-0.5">
             <span>
               {dict.journal.accountsTab.startBalance}:{" "}
               <b className="text-tx">{formatCurrency(metrics?.initialBalance || 0)}</b>
@@ -195,7 +195,7 @@ export const PropRulesCard: React.FC<PropRulesCardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => onOpenRulesModal(account)}
             className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"

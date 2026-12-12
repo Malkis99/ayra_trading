@@ -21,7 +21,7 @@ for (const lang of ["ru", "en"] as const) for (const width of [320,390,768,1024,
     if(width<768)for(const choice of await choices.all())expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await page.goto('/journal?tab=accounts');
     await expect(page.getByRole('button',{name:d.journal.accountsTab.editBtn,exact:true}).first()).toBeVisible();
-    if(width<768)for(const button of await page.locator('main .btn-ghost:visible').all())expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    if(width<768)for(const button of await page.getByTestId('account-card').getByRole('button').all())expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await page.goto('/journal?tab=plan');await page.locator('#plan-review summary').click();
     const rating=page.locator('#plan-review').getByRole('button',{name:'4★',exact:true});
     await rating.focus();await expect(rating).toBeFocused();
