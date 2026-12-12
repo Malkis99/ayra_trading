@@ -4045,7 +4045,7 @@ recover: "Recover local draft",
     },
     appearanceV3: {
       title: "Appearance",
-      hint: "Changes show on the character on the left at once. Press “Save” to apply them everywhere.",
+      hint: "Preview on your character. Save your changes.",
     },
     edit: {
       back: "Back",

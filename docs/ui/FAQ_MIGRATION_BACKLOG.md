@@ -34,3 +34,8 @@
 
 - **RU.** Оценку процесса и соблюдение правил трейдер отмечает самостоятельно. Прибыль сама по себе не подтверждает дисциплину. Просмотр аналитики не начисляет награды. Итог ручного бэктеста сохраняется в заметках журнала.
 - **EN.** Traders record their own process scores and rule checks. Profit alone does not establish discipline. Viewing analytics grants no rewards. Manual backtest results are saved in journal notes.
+
+## UI-08 — предпросмотр гардероба
+
+- **RU.** Изменения видны на персонаже во время примерки. Нажмите «Сохранить», чтобы применить выбранный внешний вид.
+- **EN.** Changes appear on your character as you preview them. Select Save to apply the appearance.

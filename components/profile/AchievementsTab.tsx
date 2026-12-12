@@ -62,8 +62,8 @@ export function AchievementsTab() {
               data-id={id}
               data-status={server ? status ?? "none" : undefined}
               className={cn(
-                "flex items-start gap-3 rounded-2xl border p-4",
-                earned ? "border-go/50 bg-gradient-to-br from-go/10 to-transparent shadow-[0_0_24px_-14px_rgba(214,169,74,0.9)]" : "border-line bg-s1/50"
+                "flex min-w-0 items-start gap-3 rounded-xl border p-3",
+                earned ? "border-go/50 bg-go/10" : "border-line bg-s1/50"
               )}
             >
               <span
