@@ -86,7 +86,7 @@ for (const lang of ["ru", "en"] as const) {
     await expect(page.getByTestId("reports-active-filters")).toHaveCount(0);
     await expect(page.getByTestId("reports-metric-net")).toContainText("+3.25 R");
     await page.getByLabel(t.unit, { exact: true }).selectOption("money");
-    await expect(page.getByText(t.financeWarning, { exact: false })).toBeVisible();
+    await expect(page.getByText(d.journal.dashboardFinance.mixed, { exact: false })).toBeVisible();
     const picker = page.getByTestId("reports-account-picker");
     await picker.locator("[data-report-control]").click();
     await picker.getByRole("checkbox", { name: "Main USD · USD", exact: true }).check();
