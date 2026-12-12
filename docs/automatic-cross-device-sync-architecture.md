@@ -105,7 +105,7 @@ flowchart LR
 
 ### Серверные примитивы
 
-- **Account control:** server project/environment binding, UID, `data_epoch`, lifecycle state, принятые protocol/schema versions, migration status, head change cursor. Доступ определяется проверенной сессией, а не UID в теле запроса.
+- **Account control:** server project/environment binding, UID, `data_epoch`, монотонная серверная `control_revision`, lifecycle state, принятые protocol/schema versions, migration status, head change cursor. Доступ определяется проверенной сессией, а не UID в теле запроса.
 - **Доменные records:** owner, epoch, stable ID, schema version, server revision, payload, tombstone. GameState остаётся совместимой UI-проекцией, а не writable source of truth.
 - **Command receipt:** `(owner, epoch, operation_id)`, canonical request hash, outcome, assigned revisions/cursor. Тот же ID + то же намерение возвращает прежний результат; тот же ID + другое тело — отказ. Экономические business keys остаются уникальными независимо от transport ID.
 - **Change feed:** durable события собственного аккаунта с domain/entity/revision/tombstone. Предпочтительно метаданные и необходимость дочитать проекцию, без лишнего содержимого в уведомлении.
@@ -439,3 +439,9 @@ RU/EN, доступные status/live regions без спама, focus-visible, 
 - [PostgreSQL 16: Transaction Isolation](https://www.postgresql.org/docs/16/transaction-iso.html): Read Committed не даёт одного неизменного snapshot нескольким независимым запросам, а изменения sequence имеют особые нетранзакционные свойства. Отсюда обязательная проверка consistent cut и отсутствие предположения «serial = commit order».
 - [Supabase Postgres Changes](https://supabase.com/docs/guides/realtime/postgres-changes): фильтрация/права и ограничения DELETE отличаются от обычного чтения строк. Это дополнительная причина использовать owner-authorized durable feed/tombstones вместо доверия сырому событию удаления.
 - [Supabase Realtime Authorization](https://supabase.com/docs/guides/realtime/authorization): закрытые каналы требуют своей авторизации. Она не заменяет авторизацию доменной команды или повторное чтение серверного состояния.
+
+### Уточнение SYNC-02 после ревью (11.12.2026)
+
+Control schema 2 использует protocol 1 и обязательную серверную `controlRevision` (bigint decimal string). Она атомарно возрастает при изменении lifecycle/epoch и не сбрасывается вместе с поколением данных. Порядок control-ответов определяется этой revision, не timestamp или равенством текущего lifecycle. Равная revision с разными metadata отвергается; идентичный replay допустим. Завершение resetting → active сохраняет epoch, но повышает revision; deleted терминален. Начало прежнего Account Deletion переводит metadata и deletion marker одним commit, без read-time подмены lifecycle. Старая schema 1 получает безопасный отказ.
+
+Down-миграция получает table locks environment → account_control до проверки пустоты и удерживает их до завершения транзакции. Перед Production нужны независимое ревью и отдельное разрешение; это уточнение не включает reset/provisioning/SYNC-03. Матрица предусловий будущих переходов и concurrency-доказательства: [SYNC-02 report](sync-02-account-lifecycle.md).
