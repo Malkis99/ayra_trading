@@ -567,3 +567,10 @@
     min-height: 44px;
   }
 }
+
+/* UI-05: comparison choices are full touch targets, not only checkbox glyphs. */
+.accounts > label { min-height: 36px; border-radius: 8px; padding: 6px 8px; }
+.accounts > label:has(input:focus-visible) { outline: 2px solid rgb(var(--c-vi)); outline-offset: 2px; }
+.accounts > label input:focus-visible { outline: none; }
+.accounts > label:has(input:checked) { background: rgb(var(--c-vi) / .12); }
+@media (max-width: 767px) { .accounts > label { min-height: 44px; } }

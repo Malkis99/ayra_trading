@@ -58,7 +58,7 @@ export function PlanReviewSection({ plan, update, onComplete }: { plan: TradingP
                       onClick={() =>
                         handleUpdateReview((prev) => ({ ...prev, rating: star }))
                       }
-                      className={`w-9 h-9 rounded-xl border text-sm font-bold transition-colors ${
+                      className={`min-w-[44px] min-h-[44px] md:min-w-9 md:min-h-9 rounded-xl border text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi ${
                         reviewState.rating >= star
                           ? "bg-amber-500/20 border-amber-500 text-amber-400"
                           : "bg-s1 border-line text-mu hover:text-tx"
@@ -82,7 +82,7 @@ export function PlanReviewSection({ plan, update, onComplete }: { plan: TradingP
                     onClick={() =>
                       handleUpdateReview((prev) => ({ ...prev, followedPlan: "yes", followedPlanConfirmedAt: new Date().toISOString() }))
                     }
-                    className={`flex-1 py-1.5 px-3 rounded-lg transition-colors ${
+                    className={`flex-1 min-h-[44px] md:min-h-[36px] py-1.5 px-3 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vi ${
                       reviewState.followedPlanConfirmedAt && reviewState.followedPlan === "yes"
                         ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold"
                         : "text-mu hover:text-tx"
@@ -95,7 +95,7 @@ export function PlanReviewSection({ plan, update, onComplete }: { plan: TradingP
                     onClick={() =>
                       handleUpdateReview((prev) => ({ ...prev, followedPlan: "partly", followedPlanConfirmedAt: new Date().toISOString() }))
                     }
-                    className={`flex-1 py-1.5 px-3 rounded-lg transition-colors ${
+                    className={`flex-1 min-h-[44px] md:min-h-[36px] py-1.5 px-3 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vi ${
                       reviewState.followedPlan === "partly"
                         ? "bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold"
                         : "text-mu hover:text-tx"
@@ -108,7 +108,7 @@ export function PlanReviewSection({ plan, update, onComplete }: { plan: TradingP
                     onClick={() =>
                       handleUpdateReview((prev) => ({ ...prev, followedPlan: "no", followedPlanConfirmedAt: new Date().toISOString() }))
                     }
-                    className={`flex-1 py-1.5 px-3 rounded-lg transition-colors ${
+                    className={`flex-1 min-h-[44px] md:min-h-[36px] py-1.5 px-3 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vi ${
                       reviewState.followedPlan === "no"
                         ? "bg-rose-500/20 text-rose-400 border border-rose-500/30 font-bold"
                         : "text-mu hover:text-tx"
@@ -140,9 +140,9 @@ export function PlanReviewSection({ plan, update, onComplete }: { plan: TradingP
                             return { ...prev, emotions: nextEmos };
                           })
                         }
-                        className={`px-2.5 py-1 text-xs rounded-full border transition-colors ${
+                        className={`min-h-[44px] md:min-h-[36px] px-3 py-1 text-xs rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi ${
                           active
-                            ? "bg-acc/20 border-acc text-tx font-bold"
+                            ? "bg-vi/20 border-vi text-tx font-bold"
                             : "bg-s1 border-line text-mu hover:text-tx"
                         }`}
                       >
