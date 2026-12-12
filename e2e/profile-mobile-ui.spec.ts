@@ -32,6 +32,14 @@ for (const lang of ["ru", "en"] as const) {
       await page.evaluate(() => document.fonts.ready);
       const saved = await page.evaluate(() => ({ game: localStorage.getItem("ayra_demo_v1"), journal: localStorage.getItem("ayra_journal_v1") }));
       await fits(header);
+      for (const value of [page.getByTestId("overview-coins"), page.getByTestId("profile-metric-r").locator("dd")]) {
+        const lines = await value.evaluate(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return new Set(Array.from(range.getClientRects(), rect => rect.top)).size;
+        });
+        expect(lines).toBe(1);
+      }
       const social = ["followers", "following", "likes"].map(id => page.getByTestId(`social-${id}`));
       const boxes = await Promise.all(social.map(item => item.boundingBox()));
       expect(Math.max(...boxes.map(box => box!.y)) - Math.min(...boxes.map(box => box!.y))).toBeLessThan(1);

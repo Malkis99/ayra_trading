@@ -2,11 +2,11 @@
 .name { min-width: 0; align-self: center; overflow-wrap: anywhere; }
 .settings { width: 44px; height: 44px; }
 .tier { align-self: center; justify-self: end; }
-.progress { display: flex; align-items: center; gap: .75rem; }
-.xp { min-width: 0; flex: 1; }
+.progress { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.xp { min-width: min(100%, 10rem); flex: 1; }
 .xpLabels { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .5rem; }
 .xpLabels > span { min-width: 0; overflow-wrap: anywhere; }
-.balance { min-width: 0; max-width: 38%; min-height: 44px; flex-shrink: 0; }
+.balance { min-width: 0; max-width: 100%; min-height: 44px; flex-shrink: 0; }
 .balance > span { min-width: 0; overflow-wrap: anywhere; }
 .socialGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
 .socialItem { display: flex; min-width: 0; min-height: 44px; flex-direction: column; align-items: stretch; justify-content: space-between; gap: .25rem; border-radius: .5rem; padding: .375rem .25rem; text-align: left; }
@@ -22,3 +22,9 @@
 .itemHeader { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .5rem; }
 .itemName { min-width: 0; overflow-wrap: anywhere; }
 .stylingRow { display: flex; flex-direction: column; gap: .5rem; }
+
+/* Long formatted totals need more room than a normal two-column KPI.
+   Let the actual pane width determine when those cards stack. */
+.wideMetrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24ch), 1fr));
+}

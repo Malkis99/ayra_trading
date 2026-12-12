@@ -3,6 +3,7 @@
 import presentation from "./ProfilePresentation.module.css";
 import React from "react";
 import Link from "next/link";
+import { buttonClasses } from "@/components/ui/Button";
 import { useApp } from "@/lib/context";
 import { formatString } from "@/lib/i18n";
 import { dashboardFinance, formatFinance } from "@/lib/journal/dashboard-finance";
@@ -35,7 +36,7 @@ export function JournalActivity({ period = "30d", testId = "profile-journal", no
     </header>
     {!s ? <p className="text-sm text-mu" role="status">{evidence.status === "loading" ? t.loading : t.invalid}</p> : <>
       {incomplete && <p role="status" className="text-xs text-mu">{t.incomplete}</p>}
-      <dl className={`grid grid-cols-2 gap-2 ${compact ? "" : "sm:grid-cols-4"}`} data-testid="profile-kpi-grid">
+      <dl className={`grid gap-2 ${cards.some(card => card.value.length > 12) ? presentation.wideMetrics : compact ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4"}`} data-testid="profile-kpi-grid">
         {cards.map(card => <div key={card.id} data-testid={`profile-metric-${card.id}`} className="min-w-0 rounded-xl border border-line/70 bg-s2/40 px-3 py-2.5">
           <dt className="break-words text-[11px] text-mu">{card.title}</dt>
           <dd className={`${presentation.metricValue} mt-0.5 text-lg font-semibold tabular-nums text-tx`}>{card.value}</dd>
@@ -78,7 +79,9 @@ export function JournalActivity({ period = "30d", testId = "profile-journal", no
       </details>
       <p className="text-[11px] text-mu">{t.source}</p>
     </>}
-    <Link href="/journal?tab=reports" className="inline-block rounded text-xs font-semibold text-vi hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">{t.reports}</Link>
-    {compact && <Link href="/profile?tab=stats" scroll={false} className="ml-3 inline-block rounded text-xs font-semibold text-vi hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">{dict.profile.overviewV3.statistics}</Link>}
+    <div className="flex flex-wrap items-center gap-2">
+      <Link href="/journal?tab=reports" className={buttonClasses("secondary", "sm")}>{t.reports}</Link>
+      {compact && <Link href="/profile?tab=stats" scroll={false} className={buttonClasses("ghost", "sm")}>{dict.profile.overviewV3.statistics}</Link>}
+    </div>
   </section>;
 }
