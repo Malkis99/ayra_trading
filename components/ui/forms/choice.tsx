@@ -89,7 +89,7 @@ export function Segmented<T extends string>({
               }}
               className={cn(
                 "flex items-center justify-center gap-1.5 rounded-[9px] border text-sm font-semibold transition-colors",
-                size === "lg" ? "min-h-[48px]" : "min-h-[40px]",
+                size === "lg" ? "min-h-[48px]" : "min-h-[44px] md:min-h-[40px]",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:opacity-50",
                 selected ? SEGMENT_SELECTED[o.tone ?? "accent"] : "border-transparent text-mu hover:bg-s2 hover:text-tx"
               )}
@@ -148,7 +148,7 @@ export function ChipMultiSelect({
               disabled={disabled}
               onClick={() => toggle(o.value)}
               className={cn(
-                "inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors",
+                "inline-flex min-h-[44px] md:min-h-[40px] items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:opacity-50",
                 selected ? cn(CHIP_SELECTED[tone], "font-semibold") : "border-edge bg-field text-mu hover:border-mu/60 hover:text-tx"
               )}

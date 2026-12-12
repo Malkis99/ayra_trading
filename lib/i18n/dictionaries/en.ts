@@ -3688,7 +3688,7 @@ recover: "Recover local draft",
     title: "Community",
     subtitle: "Traders community, post feed, and guilds",
     tabHeader: "Tab: {tab}",
-    inDev: "Section under development (T11). No paid author subscriptions.",
+    inDev: "This section is in development. Paid creator subscriptions are unavailable.",
     emptyState: "Community and posts {tab}",
     tabs: {
       feed: "Feed",
