@@ -38,6 +38,7 @@ import {
   type ReportPeriod,
   type ReportRow,
 } from "@/lib/journal/reports";
+import { financeContext } from "@/lib/journal/dashboard-finance-messages";
 import { formatFinance } from "@/lib/journal/dashboard-finance";
 import type { DashboardUnit } from "@/lib/journal/dashboard";
 import { Button } from "@/components/ui";
@@ -787,11 +788,11 @@ function ReportsWorkspace({
         data-testid="reports-panel"
         data-section={section}
       >
-        {rows.length > 0 &&
+        {section !== "backtests" && section !== "process" && rows.length > 0 &&
           summary.finance.reason !== "none" &&
           summary.finance.reason !== "no-trades" && (
             <p className={styles.warning}>
-              {t.financeWarning} · {t.coverage}: {summary.finance.known}/{rows.length}
+              {financeContext(summary.finance, dict)} · {t.coverage}: {summary.finance.known}/{rows.length}
             </p>
           )}
         {!rows.length && section !== "backtests" && section !== "process" && (
@@ -825,15 +826,10 @@ function ReportsWorkspace({
                       {m.value}
                     </strong>
                   </button>
-                  <details>
-                    <summary aria-label={`${t.method} · ${word(m.id)}`}>ⓘ</summary>
-                    <p className={styles.muted}>{m.help}</p>
-                  </details>
                 </div>
               ))}
             </div>
-            <section className={styles.panel}>
-              <h3>{t.summary}</h3>
+            <ReportDisclosure className={styles.panel} label={t.summary} variant="plain" data-testid="reports-summary">
               <div className={styles.facts}>
                 {statRows.map(([key, value, items]) => (
                   <button
@@ -846,7 +842,7 @@ function ReportsWorkspace({
                   </button>
                 ))}
               </div>
-            </section>
+            </ReportDisclosure>
             <div className={styles.pairs}>
               {bars(t.daily, reportGroups(rows, accounts, "day", unit, zone), "net", (r) => r.key)}
               <ReportCurve
@@ -1011,14 +1007,11 @@ function ReportsWorkspace({
               <p className={styles.warning}>{t.compareSelect}</p>
             ) : (
               <>
-                {summary.finance.basis.currencyReason === "none" || unit === "R" ? (
-                  <div className={styles.pairs}>
-                    {bars(t.net, shownGroups, "net")}
-                    {bars(t.averageR, shownGroups, "averageR")}
-                  </div>
-                ) : (
-                  <p className={styles.warning}>{t.financeWarning}</p>
-                )}
+                <div className={styles.pairs}>
+                  {(summary.finance.basis.currencyReason === "none" || unit === "R") &&
+                    bars(t.net, shownGroups, "net")}
+                  {bars(t.averageR, shownGroups, "averageR")}
+                </div>
                 {table()}
               </>
             )}
@@ -1092,7 +1085,7 @@ function ReportsWorkspace({
         {section === "process" && <ReportsPlanActual filters={filters} now={now} names={names} dict={dict} lang={lang} demo={isDemoMode} />}
         {section === "process" && rows.length > 0 && (
           <>
-            <p className={styles.warning}>{t.processHelp}</p>
+            <p className={styles.muted}>{t.processHelp}</p>
             <div className={styles.metrics}>
               <button
                 className={styles.metric}
@@ -1147,10 +1140,10 @@ function ReportsWorkspace({
           <p className={styles.muted}>{t.sample}</p>
           <p className={styles.muted}>{t.rankingHelp}</p>
           <p className={styles.muted}>{t.methodText}</p>
-          <p className={styles.muted}>{t.exclusions}</p>
           <p className={styles.muted}>{t.durationHelp}</p>
-          <p className={styles.muted}>{t.factorHelp}</p>
-          <p className={styles.muted}>{t.ddHelp}</p>
+          {Array.from(new Set(metrics.map((metric) => metric.help))).map((help) => (
+            <p className={styles.muted} key={help}>{help}</p>
+          ))}
         </ReportDisclosure>
       </section>
       {drill && (

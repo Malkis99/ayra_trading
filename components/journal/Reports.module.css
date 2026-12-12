@@ -131,9 +131,9 @@
   gap: 8px;
   text-align: left;
   border: 1px solid rgb(var(--c-line));
-  border-radius: 10px;
+  border-radius: 12px;
   background: rgb(var(--c-s1));
-  padding: 13px;
+  padding: 12px;
 }
 .metric > span {
   font-size: 11px;
@@ -151,6 +151,7 @@
   color: rgb(var(--c-mu));
 }
 .metric > button {
+  flex: 1;
   text-align: left;
 }
 .pairs {
@@ -179,6 +180,7 @@
   color: rgb(var(--c-mu));
 }
 .fact strong {
+  overflow-wrap: anywhere;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -236,6 +238,7 @@
   white-space: nowrap;
 }
 .bar > strong {
+  overflow-wrap: anywhere;
   text-align: right;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -304,6 +307,12 @@
   }
 }
 @media (max-width: 767px) {
+  .bar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 4px 8px;
+  }
+  .bar > strong { grid-column: 2; grid-row: 1; }
+  .bar > .track { grid-column: 1 / -1; grid-row: 2; }
   .filters,
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));

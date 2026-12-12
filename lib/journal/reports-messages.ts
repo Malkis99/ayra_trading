@@ -186,7 +186,7 @@ export const reportsRu = {
   previous: "Назад",
   next: "Далее",
   processHelp:
-    "Ручные сохранённые оценки и правила, не объективная проверка брокером. Прибыль не равна дисциплине. Анализ не начисляет награды.",
+    "По ручным оценкам и отметкам правил в журнале AYRA.",
   score: "Средняя сохранённая оценка",
   checks: "Правила выполнены / оценены",
   bestGroup: "Лучший результат",
@@ -384,7 +384,7 @@ export const reportsEn: Record<keyof typeof reportsRu, string> = {
   previous: "Previous",
   next: "Next",
   processHelp:
-    "Saved manual scores and checks, not broker verification. Profit does not equal discipline. Viewing analytics grants no rewards.",
+    "Based on self-reported scores and rule checks in the AYRA journal.",
   score: "Average saved score",
   checks: "Rules passed / assessed",
   bestGroup: "Best result",
