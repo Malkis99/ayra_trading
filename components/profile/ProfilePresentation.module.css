@@ -23,8 +23,13 @@
 .itemName { min-width: 0; overflow-wrap: anywhere; }
 .stylingRow { display: flex; flex-direction: column; gap: .5rem; }
 
-/* Long formatted totals need more room than a normal two-column KPI.
-   Let the actual pane width determine when those cards stack. */
-.wideMetrics {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24ch), 1fr));
+/* Decide line breaks using the rendered value, including the unit and card padding. */
+dl.wideMetrics {
+  display: flex;
+  flex-wrap: wrap;
+}
+.wideMetrics > div {
+  flex: 1 1 max-content;
+  min-width: min(100%, 24ch);
+  max-width: 100%;
 }

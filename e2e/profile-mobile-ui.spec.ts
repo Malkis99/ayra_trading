@@ -38,7 +38,8 @@ for (const lang of ["ru", "en"] as const) {
           range.selectNodeContents(el);
           return new Set(Array.from(range.getClientRects(), rect => rect.top)).size;
         });
-        expect(lines).toBe(1);
+        expect(lines, `Numeric value must fit on one line: ${await value.textContent()}`).toBe(1);
+        expect(await value.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       }
       const social = ["followers", "following", "likes"].map(id => page.getByTestId(`social-${id}`));
       const boxes = await Promise.all(social.map(item => item.boundingBox()));
