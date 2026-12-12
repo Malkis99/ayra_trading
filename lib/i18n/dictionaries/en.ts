@@ -1192,6 +1192,7 @@ export const en: Dictionary = {
       deleteConfirmYes: "Delete",
     },
     accountsTab: {
+      empty: "No trading accounts yet",
       title: "Manage Accounts",
       addAccountBtn: "Add Account",
       mainAccountDefaultName: "Main Account",

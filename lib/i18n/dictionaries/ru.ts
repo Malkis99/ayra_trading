@@ -1190,6 +1190,7 @@ export const ru = {
       deleteConfirmYes: "Удалить",
     },
     accountsTab: {
+      empty: "Торговых счетов пока нет",
       title: "Управление счетами",
       addAccountBtn: "Добавить счёт",
       mainAccountDefaultName: "Основной счёт",
