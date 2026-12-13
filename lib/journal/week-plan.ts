@@ -1,5 +1,6 @@
-import { addDaysToKey } from "@/lib/day-key";
+import { addDaysToKey, tryAddDaysToKey } from "@/lib/day-key";
 import type { WeekPlan } from "./types";
+import { capProblem, type LimitProblem } from "./limit-problems";
 
 /**
  * PLAN2-W limits. The worst case at these limits (every list full, every text at its maximum, 4-byte characters) is
@@ -32,7 +33,7 @@ export function validWeekStart(value: unknown): value is string {
   if (typeof value !== "string" || !DATE_KEY.test(value)) return false;
   const at = Date.parse(`${value}T12:00:00Z`);
   return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === value && new Date(at).getUTCDay() === 1
-    && DATE_KEY.test(addDaysToKey(value, 6));
+    && tryAddDaysToKey(value, 6) !== null;
 }
 
 /**
@@ -78,11 +79,22 @@ export function weekPlanValidation(record: WeekPlan): string[] {
     (record.review === undefined || (object(record.review) && text(record.review.whatWorked) && text(record.review.mistakes) && text(record.review.improve))) &&
     limitsShape(record.limits);
   if (!shape) return ["weekSections"];
-  const l = record.limits;
-  if (l) {
-    const loss = l.maxLoss;
-    if ((loss && (loss.value < 0 || (loss.type === "percent" && loss.value > 100)))
-      || !count(l.maxTrades, Number.MAX_SAFE_INTEGER) || !count(l.maxTradingDays, WEEK_PLAN_LIMITS.maxTradingDays)) errors.push("weekLimits");
-  }
+  if (Object.keys(weekLimitProblems(record)).length) errors.push("weekLimits");
   return errors;
+}
+
+/**
+ * Which well-formed weekly limit is out of range, per field, so the form can say what to fix. Empty for valid limits
+ * and for a malformed shape (that week is shown protected instead of being edited).
+ */
+export function weekLimitProblems(record: WeekPlan): Partial<Record<"maxLoss" | "maxTrades" | "maxTradingDays", LimitProblem>> {
+  const l: unknown = record.limits;
+  if (l === undefined || !limitsShape(l)) return {};
+  const limits = record.limits!;
+  const out: Partial<Record<"maxLoss" | "maxTrades" | "maxTradingDays", LimitProblem>> = {};
+  const loss = capProblem(limits.maxLoss);
+  if (loss) out.maxLoss = loss;
+  if (!count(limits.maxTrades, Number.MAX_SAFE_INTEGER)) out.maxTrades = "wholeNumber";
+  if (!count(limits.maxTradingDays, WEEK_PLAN_LIMITS.maxTradingDays)) out.maxTradingDays = "tradingDays";
+  return out;
 }

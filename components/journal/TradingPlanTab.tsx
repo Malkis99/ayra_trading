@@ -8,10 +8,11 @@ import { useGame } from "@/lib/game-context";
 import { useJournal } from "@/lib/journal/context";
 import type { TradingPlan, WeekPlan } from "@/lib/journal/types";
 import { getLocalDateString } from "@/lib/date-utils";
-import { mondayOfKey } from "@/lib/day-key";
+import { mondayOfKey, tryAddDaysToKey } from "@/lib/day-key";
 import { AppStorage } from "@/lib/storage";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { shiftPlanDay } from "@/lib/journal/plan-workspace";
+import { validWeekStart } from "@/lib/journal/week-plan";
 import { ReliablePlanQueue, planDrafts, type PlanDraft, type PlanWriteState as PlanSaveState } from "@/lib/journal/plan-persistence";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import styles from "./TradingPlan.module.css";
@@ -29,6 +30,9 @@ import { PlanChecklistSection } from "./trading-plan/PlanChecklistSection";
 import { PlanNoteSection } from "./trading-plan/PlanNoteSection";
 import { PlanReviewSection, updateDayReview } from "./trading-plan/PlanReviewSection";
 import { WeekPlanEditor } from "./trading-plan/WeekPlanEditor";
+
+/** The week n days away, or the same week when that would leave the supported date range (0000-01-01 … 9999-12-31). */
+const shiftWeek = (monday: string, n: number) => { const next = tryAddDaysToKey(monday, n); return next !== null && validWeekStart(next) ? next : monday; };
 
 export const STANDARD_CHECKLIST_KEYS = [
   "bias_defined",
@@ -231,12 +235,12 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   // Day Navigation handlers
   const handlePrevDay = async () => {
     dayChosen.current = true;
-    if (await flushPending()) setDayStr(previous => shiftPlanDay(previous, -1));
+    if (await flushPending()) setDayStr(previous => tryAddDaysToKey(previous, -1) ?? previous);
   };
 
   const handleNextDay = async () => {
     dayChosen.current = true;
-    if (await flushPending()) setDayStr(previous => shiftPlanDay(previous, 1));
+    if (await flushPending()) setDayStr(previous => tryAddDaysToKey(previous, 1) ?? previous);
   };
 
   const handleTodayDay = async () => {
@@ -247,12 +251,12 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   // Week Navigation handlers
   const handlePrevWeek = async () => {
     if (!await flushPending()) return;
-    weekChosen.current = true; setMondayStr(previous => shiftPlanDay(previous, -7));
+    weekChosen.current = true; setMondayStr(previous => shiftWeek(previous, -7));
   };
 
   const handleNextWeek = async () => {
     if (!await flushPending()) return;
-    weekChosen.current = true; setMondayStr(previous => shiftPlanDay(previous, 7));
+    weekChosen.current = true; setMondayStr(previous => shiftWeek(previous, 7));
   };
 
   const handleThisWeek = async () => {
@@ -311,7 +315,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   };
 
   // A week with a damaged start date opens read-only too: the editor needs its seven days, and saving it is refused anyway.
-  const broken = planValidation(mode === 'day' ? dayPlan : weekPlanState).some(code => ['structure','bias','levels','events','checklist','review','goals','weekSections',...(mode === 'week' ? ['weekStartDate'] : [])].includes(code));
+  const broken = planValidation(mode === 'day' ? dayPlan : weekPlanState).some(code => ['structure','bias','levels','events','checklist','review','goals','weekSections',...(mode === 'week' ? ['weekStartDate'] : ['limits'])].includes(code));
   if (broken) return <section className={styles.plan} data-testid="trading-plan"><p role="alert" className="text-sm text-danger">{dict.journal.planWorkspace.invalidRecord}</p><PlanBackupTools/></section>;
   return (
     <div className={styles.plan} data-testid="trading-plan">

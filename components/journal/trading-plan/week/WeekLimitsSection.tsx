@@ -3,8 +3,9 @@
 import React from "react";
 import { useApp } from "@/lib/context";
 import { Segmented } from "@/components/ui";
-import type { WeekLimits } from "@/lib/journal/types";
-import { WEEK_PLAN_LIMITS } from "@/lib/journal/week-plan";
+import type { WeekLimits, WeekPlan } from "@/lib/journal/types";
+import { WEEK_PLAN_LIMITS, weekLimitProblems } from "@/lib/journal/week-plan";
+import { LimitHint, limitFieldProps } from "../LimitHint";
 
 const wholeNumber = (raw: string, max: number) => {
   if (!raw.trim()) return undefined;
@@ -18,6 +19,7 @@ export function WeekLimitsSection({ limits, onChange }: { limits: WeekLimits; on
   // The unit chosen while the loss field is empty lives only here: no limit is saved until a value is entered.
   const [emptyUnit, setEmptyUnit] = React.useState<"r" | "percent">("r");
   const unit = limits.maxLoss?.type ?? emptyUnit;
+  const problems = weekLimitProblems({ limits } as WeekPlan);
   return (
     <div className="space-y-3">
       <p className="text-xs text-mu">{t.limitsHint}</p>
@@ -27,6 +29,7 @@ export function WeekLimitsSection({ limits, onChange }: { limits: WeekLimits; on
           <div className="flex gap-1">
             <input
               id="week-max-loss"
+              {...limitFieldProps("week-max-loss-hint", problems.maxLoss)}
               type="number"
               min={0}
               step="any"
@@ -49,14 +52,17 @@ export function WeekLimitsSection({ limits, onChange }: { limits: WeekLimits; on
               ]}
             />
           </div>
+          <LimitHint id="week-max-loss-hint" problem={problems.maxLoss} />
         </div>
         <div className="min-w-0">
           <label htmlFor="week-max-trades" className="mb-1 block text-[11px] text-mu">{t.maxTrades}</label>
-          <input id="week-max-trades" type="number" min={0} step={1} value={limits.maxTrades ?? ""} onChange={e => onChange({ ...limits, maxTrades: wholeNumber(e.target.value, Number.MAX_SAFE_INTEGER) })} className="input w-full text-xs" />
+          <input id="week-max-trades" {...limitFieldProps("week-max-trades-hint", problems.maxTrades)} type="number" min={0} step={1} value={limits.maxTrades ?? ""} onChange={e => onChange({ ...limits, maxTrades: wholeNumber(e.target.value, Number.MAX_SAFE_INTEGER) })} className="input w-full text-xs" />
+          <LimitHint id="week-max-trades-hint" problem={problems.maxTrades} />
         </div>
         <div className="min-w-0">
           <label htmlFor="week-max-days" className="mb-1 block text-[11px] text-mu">{t.maxTradingDays}</label>
-          <input id="week-max-days" type="number" min={0} max={WEEK_PLAN_LIMITS.maxTradingDays} step={1} value={limits.maxTradingDays ?? ""} onChange={e => onChange({ ...limits, maxTradingDays: wholeNumber(e.target.value, WEEK_PLAN_LIMITS.maxTradingDays) })} className="input w-full text-xs" />
+          <input id="week-max-days" {...limitFieldProps("week-max-days-hint", problems.maxTradingDays)} type="number" min={0} max={WEEK_PLAN_LIMITS.maxTradingDays} step={1} value={limits.maxTradingDays ?? ""} onChange={e => onChange({ ...limits, maxTradingDays: wholeNumber(e.target.value, WEEK_PLAN_LIMITS.maxTradingDays) })} className="input w-full text-xs" />
+          <LimitHint id="week-max-days-hint" problem={problems.maxTradingDays} />
         </div>
       </div>
       <div>

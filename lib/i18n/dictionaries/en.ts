@@ -1645,7 +1645,8 @@ export const en: Dictionary = {
     planWorkspace: {
 cloudFailed:"Cloud save is unconfirmed: an error or blocked record. Local data is retained separately.",
 invalidRecord:"The saved plan structure is damaged or unsupported. The record has not been changed. Download a backup before recovery.",
-invalidLimits:"Check limits: finite non-negative values only; trade count must be an integer.",
+invalidLimits:"A limit has an error — fix the marked field. The plan is not saved until then.",
+limitProblems:{negative:"At least 0",percentOver100:"Percent: at most 100",wholeNumber:"Whole number from 0",tradingDays:"Whole number from 0 to 7"},
 compare:"Compare draft and saved plan",
 exportDraft:"Export draft",
 loadSaved:"Open saved · retain draft for recovery",

@@ -146,7 +146,9 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
   const todayStr = getLocalDateString(new Date(), gameState.profile?.timezone);
   const todayPlan = getTradingPlan(todayStr);
   const todayTradesCount = todayPlan ? planDayFacts(todayPlan, trades, gameState.profile?.timezone).tradesCount : 0;
-  const planMaxTrades = todayPlan?.limits?.maxTrades;
+  // Only a valid count is shown: a damaged plan value is never passed to String() (it could throw) or compared.
+  const rawPlanMaxTrades: unknown = todayPlan?.limits?.maxTrades;
+  const planMaxTrades = typeof rawPlanMaxTrades === "number" && Number.isInteger(rawPlanMaxTrades) && rawPlanMaxTrades >= 0 ? rawPlanMaxTrades : undefined;
 
   const activeStrategies = strategies.filter((s) => !s.archivedAt || s.id === initialTrade?.strategyId);
   const activeAccounts = accounts.filter((a) => !a.archivedAt || a.id === initialTrade?.accountId);

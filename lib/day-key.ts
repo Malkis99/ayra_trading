@@ -18,7 +18,7 @@ function formatterFor(timeZone: string): Intl.DateTimeFormat | null {
 
 /** Calendar date of this device's clock (the fallback when the zone is missing or unknown). */
 export function deviceDayKey(date: Date): string {
-  const y = date.getFullYear();
+  const y = String(date.getFullYear()).padStart(4, "0");
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
@@ -43,10 +43,27 @@ function utcDate(y: number, m: number, d: number): Date {
   return t;
 }
 
-/** The day `n` days after `key` (n may be negative). */
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The day `n` days after `key` (n may be negative). Keys cover 0000-01-01 … 9999-12-31: a result outside that range
+ * (toISOString would give "+010000-…" or "-000001-…", cut to a wrong 10-character key) throws a RangeError, as an
+ * invalid key already does. Callers that can reach a boundary (plan navigation) use tryAddDaysToKey.
+ */
 export function addDaysToKey(key: string, n: number): string {
   const [y, m, d] = key.split("-").map(Number);
-  return utcDate(y, m, d + n).toISOString().slice(0, 10);
+  const result = utcDate(y, m, d + n).toISOString().slice(0, 10); // RangeError for an invalid date
+  if (!DAY_KEY.test(result)) throw new RangeError("Day key outside 0000-01-01 … 9999-12-31");
+  return result;
+}
+
+/** addDaysToKey, or null when `key` is invalid or the result leaves 0000-01-01 … 9999-12-31. */
+export function tryAddDaysToKey(key: string, n: number): string | null {
+  try {
+    return addDaysToKey(key, n);
+  } catch {
+    return null;
+  }
 }
 
 /** 0 = Monday … 6 = Sunday. */

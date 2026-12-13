@@ -1,0 +1,99 @@
+import { test, expect, type Page } from "@playwright/test";
+import { ru } from "../lib/i18n/dictionaries/ru";
+import { en } from "../lib/i18n/dictionaries/en";
+
+/** Plan safety: damaged daily plans open protected, limit errors name the field, date keys stop at 9999-12-31. */
+test.use({ timezoneId: "UTC", reducedMotion: "reduce" });
+const at = "2026-12-01T08:00:00Z";
+const day = "2026-12-01";
+const plan = (edit: Record<string, unknown> = {}) => ({ date: day, bias: [], levels: [], events: [], checklist: [], createdAt: at, updatedAt: at, ...edit });
+
+async function seed(page: Page, lang: "ru" | "en", plans: unknown[]) {
+  await page.clock.setFixedTime(new Date(`${day}T12:00:00Z`));
+  await page.addInitScript(({ lang, plans }) => {
+    if (sessionStorage.getItem("ps-seed")) return;
+    sessionStorage.setItem("ps-seed", "1");
+    localStorage.clear(); localStorage.setItem("ayra_guest_dismissed", "1"); localStorage.setItem("ayra_lang", lang);
+    localStorage.setItem("ayra_demo_v1", JSON.stringify({ name: "PlanTester", onboarding: { status: "done", step: 5, answers: {} }, profile: { timezone: "UTC" } }));
+    localStorage.setItem("ayra_journal_v1", JSON.stringify({ schemaVersion: 6, accounts: [{ id: "usd", name: "Main USD", type: "personal", currency: "USD", startBalance: 10000, platform: "manual", createdAt: "2026-01-01T00:00:00Z" }], trades: [], strategies: [], plans, weekPlans: [], noTrades: [], notes: [] }));
+  }, { lang, plans });
+}
+const root = (page: Page) => page.getByTestId("trading-plan");
+const status = (page: Page) => page.getByTestId("plan-save-status");
+const stored = (page: Page) => page.evaluate((d) => JSON.parse(localStorage.getItem("ayra_journal_v1")!).plans.find((p: { date: string }) => p.date === d), day);
+async function openPlan(page: Page, query = "") {
+  await page.goto(`/journal?tab=plan${query}`);
+  await expect(root(page).locator("fieldset").first()).toBeEnabled();
+}
+
+for (const [name, edit] of [
+  ["an array risk unit", { limits: { maxRiskPerTrade: { type: ["percent"], value: 150 } } }],
+  ["a loss unit with a broken toString", { limits: { maxDailyLoss: { type: { toString: null }, value: 2 } } }],
+  ["a direction with a broken toString", { bias: [{ instrument: "EURUSD", direction: { toString: null } }] }],
+  ["a false review", { review: false }],
+  ["a non-object limits value", { limits: 0 }],
+] as const) {
+  test(`a daily plan with ${name} opens protected without errors and is not rewritten`, async ({ page }) => {
+    const broken = plan(edit);
+    const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+    await seed(page, "ru", [broken]); await page.setViewportSize({ width: 390, height: 844 });
+    for (let pass = 0; pass < 2; pass++) {
+      await page.goto("/journal?tab=plan"); // the protected view renders no editor fieldset
+      await expect(page.getByRole("alert").filter({ hasText: ru.journal.planWorkspace.invalidRecord })).toBeVisible();
+      await expect(page.locator("#plan-limits")).toHaveCount(0);
+    }
+    expect(await stored(page)).toEqual(broken);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("a damaged daily trade limit does not break the Add trade drawer", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await seed(page, "ru", [plan({ limits: { maxTrades: { toString: null } } })]); await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/journal?tab=trades");
+  await page.getByRole("button", { name: "Добавить сделку" }).first().click();
+  await expect(page.getByTestId("add-trade-drawer")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("an out-of-range daily limit names the field, is not saved with other edits and saves once fixed", async ({ page }) => {
+  const over = plan({ limits: { maxRiskPerTrade: { type: "percent", value: 150 }, maxTrades: 2 } });
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await seed(page, "ru", [over]); await page.setViewportSize({ width: 390, height: 844 });
+  await openPlan(page);
+  const risk = page.getByLabel(ru.journal.tradingPlan.maxRiskPerTrade, { exact: true }).first();
+  await expect(risk).toHaveValue("150");
+  await expect(risk).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#plan-risk-hint")).toHaveText(ru.journal.planWorkspace.limitProblems.percentOver100);
+  await expect(page.getByRole("alert").filter({ hasText: ru.journal.planWorkspace.invalidLimits })).toBeVisible();
+  await expect(page.locator("#plan-trades-hint")).toHaveCount(0); // a valid field gets no hint
+  await page.getByPlaceholder(ru.journal.tradingPlan.notePlaceholder).fill("Edited while invalid");
+  await expect(status(page)).toHaveText(ru.journal.planWorkspace.error);
+  expect(await stored(page)).toEqual(over); // never written with the invalid value
+  await risk.fill("1");
+  await expect(status(page)).toHaveText(ru.journal.planWorkspace.saved);
+  await expect(page.locator("#plan-risk-hint")).toHaveCount(0);
+  await expect(risk).not.toHaveAttribute("aria-invalid", "true");
+  expect(await stored(page)).toMatchObject({ note: "Edited while invalid", limits: { maxRiskPerTrade: { type: "percent", value: 1 }, maxTrades: 2 } });
+  expect(errors).toEqual([]);
+});
+
+test("daily limit hints are localized in English and describe a fractional trade count", async ({ page }) => {
+  await seed(page, "en", [plan({ limits: { maxDailyLoss: { type: "r", value: -1 }, maxTrades: 1.5 } })]); await page.setViewportSize({ width: 1440, height: 900 });
+  await openPlan(page);
+  await expect(page.locator("#plan-loss-hint")).toHaveText(en.journal.planWorkspace.limitProblems.negative);
+  await expect(page.locator("#plan-trades-hint")).toHaveText(en.journal.planWorkspace.limitProblems.wholeNumber);
+  await expect(page.getByLabel(en.journal.tradingPlan.maxTrades, { exact: true }).first()).toHaveAttribute("aria-describedby", "plan-trades-hint");
+});
+
+test("day navigation stops at 9999-12-31 instead of producing a broken key", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await seed(page, "en", []); await page.setViewportSize({ width: 1440, height: 900 });
+  await openPlan(page, "&date=9999-12-30");
+  const next = root(page).getByRole("button", { name: en.journal.nextBtn, exact: true });
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(next).toBeDisabled();
+  await expect(root(page).getByRole("button", { name: en.journal.prevBtn, exact: true })).toBeEnabled();
+  expect(errors).toEqual([]);
+});

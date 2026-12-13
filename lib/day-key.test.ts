@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addDaysToKey, dayKeyInZone, deviceDayKey, mondayOfKey, weekdayOfKey } from "./day-key";
+import { addDaysToKey, dayKeyInZone, deviceDayKey, mondayOfKey, tryAddDaysToKey, weekdayOfKey } from "./day-key";
 
 describe("game day key (account time zone)", () => {
   it("uses the account zone, not UTC and not the device", () => {
@@ -79,5 +79,26 @@ describe("game day key (account time zone)", () => {
     };
     for (let z = daysFromCivil(1899, 12, 1); z <= daysFromCivil(2101, 1, 31); z++) check(civil(z)); // every day in real use
     for (let z = daysFromCivil(501, 6, 1); z <= daysFromCivil(9998, 1, 1); z += 997) check(civil(z)); // sampled
+  });
+
+  it("never returns a truncated key outside 0000-01-01…9999-12-31", () => {
+    // Before: "+010000-01" and "-000001-12" (toISOString of a 5-6 digit year, cut to 10 characters).
+    expect(() => addDaysToKey("9999-12-31", 1)).toThrow(RangeError);
+    expect(() => addDaysToKey("0000-01-01", -1)).toThrow(RangeError);
+    expect(() => addDaysToKey("9999-12-25", 7)).toThrow(RangeError);
+    expect(() => mondayOfKey("0000-01-01")).toThrow(RangeError); // a Saturday: its Monday is in year -1
+    expect(addDaysToKey("9999-12-30", 1)).toBe("9999-12-31");
+    expect(addDaysToKey("0000-01-02", -1)).toBe("0000-01-01");
+    expect(tryAddDaysToKey("9999-12-31", 1)).toBeNull();
+    expect(tryAddDaysToKey("0000-01-01", -1)).toBeNull();
+    expect(tryAddDaysToKey("not-a-key", 1)).toBeNull();
+    expect(tryAddDaysToKey("2026-12-31", 1)).toBe("2027-01-01");
+  });
+
+  it("pads the device key to a four-digit year", () => {
+    const t = new Date(2026, 0, 5, 12);
+    expect(deviceDayKey(t)).toBe("2026-01-05");
+    t.setFullYear(99);
+    expect(deviceDayKey(t)).toBe("0099-01-05");
   });
 });
