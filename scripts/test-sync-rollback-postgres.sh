@@ -28,7 +28,7 @@ wait_sql() {
   for i in $(seq 1 100); do [[ $(q "$1") = t ]] && return 0; sleep 0.05; done
   echo "FAIL expected database barrier: $1"; exit 1
 }
-provision="SELECT 1 FROM auth.users WHERE id='$A' FOR KEY SHARE; INSERT INTO sync_internal.environment(project) VALUES('test-project'); INSERT INTO sync_internal.account_control(user_id,project,data_epoch,lifecycle) VALUES('$A','test-project',7,'active');"
+provision="SELECT 1 FROM auth.users WHERE id='$A' FOR KEY SHARE; INSERT INTO sync_internal.environment(project) VALUES('test-project'); INSERT INTO sync_internal.account_control(user_id,project,lifecycle) VALUES('$A','test-project','active'); SELECT 'issued:' || data_epoch || ':' || control_revision FROM sync_internal.account_control WHERE user_id='$A';"
 hold_provision() {
   mkfifo "$TMP/release"
   { printf '%s\n' "SET application_name='sync02_provision_hold'; BEGIN; $provision SELECT 'provision_ready';"; cat "$TMP/release"; } |
@@ -37,8 +37,11 @@ hold_provision() {
 }
 commit_provision() { printf '%s\n' 'COMMIT;' >"$TMP/release"; wait "$provision_pid"; rm "$TMP/release"; }
 assert_preserved() {
-  [[ $(q "SELECT data_epoch || ':' || control_revision FROM sync_internal.account_control WHERE user_id='$A'") = 7:0 ]]
-  [[ $(q "SELECT to_regprocedure('public.sync_account_control(text,integer,integer)') IS NOT NULL AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='sync_control_mark_deleting')") = t ]]
+  # The server-issued counters seen inside the provisioning transaction are exactly what survives.
+  issued=$(grep '^issued:' "$TMP/provision.out")
+  [[ -n "$issued" && $(q "SELECT 'issued:' || data_epoch || ':' || control_revision FROM sync_internal.account_control WHERE user_id='$A'") = "$issued" ]]
+  [[ $(q "SELECT to_regprocedure('public.sync_account_control(text,integer,integer)') IS NOT NULL AND to_regclass('sync_internal.data_epoch_seq') IS NOT NULL
+    AND to_regclass('sync_internal.control_revision_seq') IS NOT NULL AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='sync_control_delete_guard')") = t ]]
 }
 # Provisioning owns row-exclusive locks first. The down guard must wait, then see the committed epoch and refuse.
 setup provision_first

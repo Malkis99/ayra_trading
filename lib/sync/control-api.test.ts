@@ -3,7 +3,7 @@ import { handleControlRead, syncProjectForBackend } from "./control-api";
 import { A, B } from "./fixtures.test-helper";
 const project = "test-project";
 const body = () => ({ account: A, project, dataEpoch: "0", controlRevision: "0", protocolVersion: 1, schemaVersion: 2, lifecycle: "active" });
-const deps = () => ({ project, getUser: vi.fn(async () => ({ id: A })), rpc: vi.fn(async () => ({ data: body(), error: null as unknown })) });
+const deps = () => ({ project, getUser: vi.fn(async () => ({ id: A })), rpc: vi.fn(async () => ({ data: body() as unknown, error: null as unknown })) });
 const request = (query = "protocol=1&schema=2") => new Request(`http://localhost/api/sync/control?${query}`);
 describe("SYNC-02 read-only API", () => {
   it("reads only verified session UID with an RPC that takes no caller UID", async () => {
@@ -27,6 +27,26 @@ describe("SYNC-02 read-only API", () => {
   it.each([{ account:B }, { project:"wrong" }, { dataEpoch:0 }, { lifecycle:"unknown" }, { schemaVersion:3 }])("never returns foreign or malformed source %j", async (edit) => {
     const d=deps(); d.rpc.mockResolvedValue({data:{...body(),...edit} as ReturnType<typeof body>,error:null});
     expect((await handleControlRead(request(),d)).status).toBe(503);
+  });
+  it("reports a missing control record as not provisioned (404), distinct from an outage", async () => {
+    const d = deps(); d.rpc.mockResolvedValue({ data: null, error: { code: "55000", message: "sync_control_missing", details: null, hint: null } });
+    const r = await handleControlRead(request(), d);
+    expect(r).toMatchObject({ status: 404, body: { error: "control_not_provisioned" } });
+    expect(r.headers["Cache-Control"]).toBe("no-store");
+  });
+  it.each([
+    { code: "55000", message: "sync_environment_unconfigured" }, // server not bound: an outage, not "no record"
+    { code: "PGRST202", message: "Could not find the function public.sync_account_control" }, // migration absent
+    { code: "42501", message: "sync_control_missing" }, { code: "55000", message: "sync_control_missing: detail" },
+    { code: "55000" }, "sync_control_missing",
+  ])("keeps every other RPC failure as sync_unavailable %j", async (error) => {
+    const d = deps(); d.rpc.mockResolvedValue({ data: null, error });
+    expect(await handleControlRead(request(), d)).toMatchObject({ status: 503, body: { error: "sync_unavailable" } });
+  });
+  it("never answers not-provisioned without a verified session or a compatible client", async () => {
+    const d = deps(); d.rpc.mockResolvedValue({ data: null, error: { code: "55000", message: "sync_control_missing" } });
+    expect((await handleControlRead(request(), { ...d, getUser: async () => null })).status).toBe(401);
+    expect((await handleControlRead(request("protocol=1&schema=1"), d)).status).toBe(426);
   });
   it("does not expose SQL/schema or transport errors", async () => {
     const d=deps();d.rpc.mockResolvedValue({data:body(),error:{message:"private SQL",code:"42883"}});
