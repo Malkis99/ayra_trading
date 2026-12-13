@@ -46,15 +46,15 @@ async function onboard(page: Page, nickname: string, prefix: string) {
   await step('button:has-text("Продолжить")');
   await step('button:has-text("18–24 года")');
   await page.click('button:has-text("Продолжить")');
-  await step('button:has-text("Пропустить шаг целиком")');
+  await step('button[aria-label="Пропустить шаг целиком"]');
   await step('button:has-text("1–2 года")');
   await page.click('button:has-text("Продолжить")');
   await step('button:has-text("Крипто")');
   await page.click('button:has-text("Продолжить")');
   await step('button:has-text("Дисциплина")');
   await page.click('button:has-text("Продолжить")');
-  await step('button:has-text("Пропустить необязательные вопросы")');
-  await step('button:has-text("Пропустить шаг целиком")');
+  await step('button[aria-label="Пропустить необязательные вопросы"]');
+  await step('button[aria-label="Пропустить шаг целиком"]');
   await step('button:has-text("Начать")');
   await page.waitForURL((url) => url.pathname === "/", { timeout: 15000 });
 }

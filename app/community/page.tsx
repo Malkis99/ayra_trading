@@ -1,39 +1,23 @@
 "use client";
 
 import React, { useState } from "react";
-import { TabHeader } from "@/components/TabHeader";
+import { Tabs } from "@/components/ui";
 import { useApp } from "@/lib/context";
-import { formatString } from "@/lib/i18n";
 
 export default function CommunityPage() {
-  const [activeTab, setActiveTab] = useState(0);
+  const [activeTab, setActiveTab] = useState("feed");
   const { dict } = useApp();
-
-  const tabs = [
-    dict.community.tabs.feed,
-    dict.community.tabs.guilds,
-    dict.community.tabs.arena,
-    dict.community.tabs.myProfile,
-  ];
-
+  const items = Object.entries(dict.community.tabs).map(([id, label]) => ({ id, label }));
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="font-serif text-2xl font-bold text-tx">{dict.community.title}</h1>
-        <p className="text-xs text-mu mt-1">{dict.community.subtitle}</p>
-      </div>
-
-      <TabHeader tabs={tabs} activeTab={activeTab} onTabChange={setActiveTab} />
-
-      <div className="card">
-        <h4 className="h4">
-          {formatString(dict.community.tabHeader, { tab: tabs[activeTab] })}
-        </h4>
-        <p className="text-xs text-mu">{dict.community.inDev}</p>
-        <div className="mt-4 h-32 rounded-xl bg-s2/50 border border-line border-dashed flex items-center justify-center text-xs text-mu px-4 text-center">
-          {formatString(dict.community.emptyState, { tab: tabs[activeTab] })}
-        </div>
-      </div>
+    <div className="min-w-0 space-y-4">
+      <h1 className="font-serif text-2xl font-bold text-tx">{dict.community.title}</h1>
+      <Tabs items={items} value={activeTab} onChange={setActiveTab} label={dict.community.title} idPrefix="community" />
+      {items.map(({ id, label }) => (
+        <section key={id} role="tabpanel" id={`community-panel-${id}`} aria-labelledby={`community-tab-${id}`} hidden={activeTab !== id} tabIndex={0} className="card space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
+          <h2 className="text-base font-semibold text-tx">{label}</h2>
+          <p className="text-sm text-mu">{dict.community.inDev}</p>
+        </section>
+      ))}
     </div>
   );
 }

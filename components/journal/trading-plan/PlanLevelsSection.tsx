@@ -55,8 +55,8 @@ export function PlanLevelsSection({ plan, update }: { plan: TradingPlan; update:
               </div>
 
               {plan.levels.length === 0 ? (
-                <p className="text-xs text-mu py-3 text-center italic">
-                  {dict.journal.tradingPlan.noLevelsHint}
+                <p className="text-sm text-mu py-1">
+                  {dict.journal.planPresentation.emptyLevels}
                 </p>
               ) : (
                 <div className="space-y-2">

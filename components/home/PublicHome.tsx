@@ -4,7 +4,6 @@ import React from "react";
 import { useAuth } from "@/lib/auth/auth-context";
 import {
   CalendarMiniCard,
-  CommunityFeedCard,
   FinancialDisclaimer,
   MarketMiniCard,
   PublicWelcomeCard,
@@ -28,7 +27,6 @@ export function PublicHome() {
         <div className="space-y-4">
           <TopicOfDayCard />
           <QuestExampleCard />
-          <CommunityFeedCard />
         </div>
       </div>
       <FinancialDisclaimer />

@@ -26,7 +26,8 @@ const ReportsTab = dynamic(() => import("@/components/journal/ReportsTab").then(
 // Loaded only when opened: parsers for ~25 platforms are not needed for the everyday journal.
 const ImportWizard = dynamic(() => import("@/components/journal/ImportWizard").then((m) => m.ImportWizard), { ssr: false });
 const ExportDialog = dynamic(() => import("@/components/journal/ExportDialog").then((m) => m.ExportDialog), { ssr: false });
-import { Tabs, Segmented, Button, Input, Modal, NumberInput, Select } from "@/components/ui";
+import { Tabs, Segmented, Button, EmptyState, Input, Modal, NumberInput, Select } from "@/components/ui";
+import { formatNumber } from "@/lib/i18n";
 import type { JournalUnit } from "@/components/journal/JournalKpiStrip";
 import { initialUnit } from "@/lib/journal/preferences";
 import { TradesTable } from "@/components/journal/TradesTable";
@@ -502,29 +503,26 @@ export default function JournalPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Header: one primary action */}
-      <div className="flex items-center justify-between gap-3">
+      <div data-testid="journal-header" className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-3">
         <div className="min-w-0">
           <h1 className="font-serif text-2xl font-bold text-tx md:text-3xl">{dict.journal.title}</h1>
-          <p className={activeTab === "dashboard" ? "mt-0.5 hidden sm:block text-sm text-mu" : "mt-0.5 text-sm text-mu"}>{dict.journal.subtitle}</p>
         </div>
         {!isDemoMode && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div data-testid="journal-actions" className="grid w-full grid-cols-3 items-center gap-2 sm:flex lg:w-auto sm:flex-wrap sm:justify-end">
           {/* First upload of this device's journal (signed in, sync on, never synced, with local data) */}
-          <InitialSyncButton />
-          <Button variant="secondary" onClick={() => setImportOpen(true)} data-testid="journal-import">
-            <FileUp size={18} aria-hidden="true" />
-            <span className="hidden sm:inline">{dict.journal.importExport.importBtn}</span>
-            <span className="sr-only sm:hidden">{dict.journal.importExport.importBtn}</span>
+          <div className="col-span-3 empty:hidden"><InitialSyncButton /></div>
+          <Button variant="secondary" onClick={() => setImportOpen(true)} className="min-w-0 px-2 sm:px-3" data-testid="journal-import">
+            <FileUp size={16} aria-hidden="true" className="hidden sm:block" />
+            <span>{dict.journal.importExport.importBtn}</span>
           </Button>
-          <Button variant="secondary" onClick={() => setExportOpen(true)} data-testid="journal-export">
-            <FileDown size={18} aria-hidden="true" />
-            <span className="hidden sm:inline">{dict.journal.importExport.exportBtn}</span>
-            <span className="sr-only sm:hidden">{dict.journal.importExport.exportBtn}</span>
+          <Button variant="secondary" onClick={() => setExportOpen(true)} className="min-w-0 px-2 sm:px-3" data-testid="journal-export">
+            <FileDown size={16} aria-hidden="true" className="hidden sm:block" />
+            <span>{dict.journal.importExport.exportBtn}</span>
           </Button>
-          <Button onClick={openAddTrade} className="shrink-0">
-            <Plus size={18} aria-hidden="true" />
+          <Button onClick={openAddTrade} className="min-w-0 px-2 sm:px-3">
+            <Plus size={16} aria-hidden="true" className="hidden sm:block" />
             <span className="hidden sm:inline">{dict.home.quickActions.addTrade}</span>
             <span className="sm:hidden">{dict.journal.overview.addTrade}</span>
           </Button>
@@ -547,7 +545,7 @@ export default function JournalPage() {
       )}
 
       <div className="grid grid-cols-1 gap-4 items-start">
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-3">
           <Tabs<JournalTab> items={journalTabs} value={activeTab} onChange={setActiveTab} label={dict.journal.title} idPrefix="journal" />
 
       <div role="tabpanel" id={`journal-panel-${activeTab}`} aria-labelledby={`journal-tab-${activeTab}`} tabIndex={0} className="min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
@@ -659,16 +657,13 @@ export default function JournalPage() {
 
       {/* TAB 5: ACCOUNTS */}
       {activeTab === "accounts" && (
-        <div className="space-y-6">
-          <div className="flex justify-between items-center">
-            <h3 className="h3">{dict.journal.accountsTab.title}</h3>
-            <button
-              onClick={() => handleOpenAccountModal()}
-              className="btn text-xs py-2 px-3 flex items-center gap-1.5 font-semibold"
-            >
-              <Plus size={15} />
-              <span>{dict.journal.accountsTab.addAccountBtn}</span>
-            </button>
+        <div className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="h3">{dict.journal.accountsTab.title}</h2>
+            <Button size="sm" onClick={() => handleOpenAccountModal()}>
+              <Plus size={16} aria-hidden="true" />
+              {dict.journal.accountsTab.addAccountBtn}
+            </Button>
           </div>
 
           {accountErrorMessage && (
@@ -715,92 +710,67 @@ export default function JournalPage() {
           )}
 
           {/* All Accounts Grid */}
-          <div className="space-y-3">
-            <h4 className="h4 text-sm font-bold text-tx">{dict.journal.accountsTab.title}</h4>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-              {accounts.map((a) => {
-                const tradeCount = trades.filter((t) => t.accountId === a.id).length;
-                const isArchived = !!a.archivedAt;
+          {ready && cloudSettled && accounts.length === 0 && <EmptyState title={dict.journal.accountsTab.empty} />}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-3">
+            {accounts.map((a) => {
+              const tradeCount = trades.filter((t) => t.accountId === a.id).length;
+              const isArchived = !!a.archivedAt;
+              const labels = dict.journal.accountsTab;
+              const typeLabels = { personal: labels.typePersonal, prop: labels.typeProp, demo: labels.typeDemo };
 
-                return (
-                  <div key={a.id} className="card p-4 space-y-3 relative">
-                    <div className="flex justify-between items-start">
+              return (
+                <div key={a.id} className="card flex min-w-0 flex-col gap-3 p-4" data-testid="account-card">
+                  <header>
+                    <h3 className="text-base font-semibold text-tx [overflow-wrap:anywhere]">
+                      {a.name || labels.mainAccountDefaultName}
+                    </h3>
+                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-mu">
+                      <span>{typeLabels[a.type]} · {a.currency}</span>
+                      {a.isPrimaryProp && <span className="text-vi">{dict.journal.propRules.primaryBadge}</span>}
+                      {isArchived && <span>{labels.archivedTag}</span>}
+                    </p>
+                  </header>
+
+                  <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 text-xs text-mu">
+                    {a.startBalance != null && (
                       <div>
-                        <h4 className="font-bold text-sm text-tx">
-                          {a.name || dict.journal.accountsTab.mainAccountDefaultName}
-                        </h4>
-                        <div className="flex items-center gap-1.5 mt-1">
-                          <span className="badge-free text-[10px] uppercase">{a.type}</span>
-                          <span className="chip text-[10px]">{a.currency}</span>
-                          {a.isPrimaryProp && (
-                            <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded font-medium">
-                              {dict.journal.propRules.primaryBadge}
-                            </span>
-                          )}
-                          {isArchived && (
-                            <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] px-1.5 py-0.5 rounded font-medium">
-                              {dict.journal.accountsTab.archivedTag}
-                            </span>
-                          )}
-                        </div>
+                        <dt>{labels.startBalance}</dt>
+                        <dd className="mt-1 text-base font-semibold tabular-nums text-tx [overflow-wrap:anywhere]">
+                          {formatNumber(lang, a.startBalance, { maximumSignificantDigits: 21 })} {a.currency}
+                        </dd>
                       </div>
+                    )}
+                    <div>
+                      <dt>{dict.journal.tradesWord}</dt>
+                      <dd className="mt-1 text-base font-semibold tabular-nums text-tx">{formatNumber(lang, tradeCount)}</dd>
                     </div>
+                  </dl>
 
-                    <div className="text-xs text-mu space-y-1 border-t border-line/40 pt-2">
-                      {a.startBalance != null && (
-                        <div className="flex justify-between">
-                          <span>{dict.journal.accountsTab.startBalance}:</span>
-                          <b className="text-tx">
-                            {a.startBalance} {a.currency}
-                          </b>
-                        </div>
-                      )}
-                      <div className="flex justify-between">
-                        <span>{dict.journal.tradesWord}:</span>
-                        <b className="text-tx">{tradeCount}</b>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2 pt-1 border-t border-line/40">
-                      <button
-                        onClick={() => handleOpenAccountModal(a)}
-                        className="btn-ghost text-xs py-1 px-2.5 flex-1 flex items-center justify-center gap-1"
-                      >
-                        <Edit2 size={12} />
-                        <span>{dict.journal.accountsTab.editBtn}</span>
-                      </button>
-
-                      {a.type === "prop" && !isArchived && (
-                        <button
-                          onClick={() => setPropRulesModalAccount(a)}
-                          className="btn-ghost text-xs py-1 px-2.5 text-vi hover:text-tx flex items-center gap-1 font-semibold"
-                        >
-                          <span>{dict.journal.propRules.editBtn}</span>
-                        </button>
-                      )}
-
-                      {!isArchived && (
-                        <button
-                          onClick={() => handleArchiveAccount(a.id)}
-                          className="btn-ghost text-xs py-1 px-2.5 text-amber-400 hover:text-amber-300 flex items-center gap-1"
-                        >
-                          {dict.journal.accountsTab.archiveBtn}
-                        </button>
-                      )}
-                      {!isArchived && (
-                        <button
-                          onClick={() => handleDeleteAccountAction(a)}
-                          className="btn-ghost text-xs py-1 px-2 text-rose-400 hover:text-rose-300 flex items-center gap-1"
-                          title={dict.confirmDialog.delete}
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  <footer className="mt-auto flex flex-wrap items-center gap-1 border-t border-line pt-2">
+                    <Button size="sm" variant="secondary" onClick={() => handleOpenAccountModal(a)}>
+                      <Edit2 size={16} aria-hidden="true" />
+                      {labels.editBtn}
+                    </Button>
+                    {a.type === "prop" && !isArchived && (
+                      <Button size="sm" variant="ghost" onClick={() => setPropRulesModalAccount(a)}>
+                        {dict.journal.propRules.editBtn}
+                      </Button>
+                    )}
+                    {!isArchived && (
+                      <>
+                        <Button size="sm" variant="ghost" onClick={() => handleArchiveAccount(a.id)}>
+                          {labels.archiveBtn}
+                        </Button>
+                        <Button size="sm" variant="danger" className="ml-auto min-w-[44px]" onClick={() => handleDeleteAccountAction(a)}
+                          aria-label={dict.confirmDialog.delete} title={dict.confirmDialog.delete}>
+                          <Trash2 size={16} aria-hidden="true" />
+                        </Button>
+                      </>
+                    )}
+                  </footer>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

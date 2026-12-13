@@ -45,7 +45,7 @@ test.describe("T7a.1 Auth & Screen Routing (Mock Mode)", () => {
     await page.click("button:has-text('Продолжить')");
 
     // Step 2: Lifestyle -> Skip step
-    await page.click('button:has-text("Пропустить шаг целиком")');
+    await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
 
     // Step 3: Trading -> Skip optional
     await page.click('button:has-text("1–2 года")');
@@ -54,10 +54,10 @@ test.describe("T7a.1 Auth & Screen Routing (Mock Mode)", () => {
     await page.click('button:has-text("Продолжить")');
     await page.click('button:has-text("Дисциплина")');
     await page.click('button:has-text("Продолжить")');
-    await page.click('button:has-text("Пропустить необязательные вопросы")');
+    await page.getByRole("button", { name: "Пропустить необязательные вопросы", exact: true }).click();
 
     // Step 4: Goals -> Skip step
-    await page.click('button:has-text("Пропустить шаг целиком")');
+    await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
 
     // Step 5: Final Screen -> Click "Начать"
     const startButton = page.locator('button:has-text("Начать")');

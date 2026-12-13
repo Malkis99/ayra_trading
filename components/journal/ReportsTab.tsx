@@ -38,6 +38,7 @@ import {
   type ReportPeriod,
   type ReportRow,
 } from "@/lib/journal/reports";
+import { financeContext } from "@/lib/journal/dashboard-finance-messages";
 import { formatFinance } from "@/lib/journal/dashboard-finance";
 import type { DashboardUnit } from "@/lib/journal/dashboard";
 import { Button } from "@/components/ui";
@@ -517,7 +518,7 @@ function ReportsWorkspace({
             cloudStatus.conflicts > 0)) ||
         !online) && <p className={styles.warning}>{t.incomplete}</p>}
       <section className={styles.filterBar} data-testid="reports-filters" aria-label={t.filters}>
-        <div className={styles.filters}>
+        <div className={styles.primaryFilters}>
           <label className={styles.field}>
             {t.period}
             <ReportSelect
@@ -549,6 +550,7 @@ function ReportsWorkspace({
             <span>{t.account}</span>
             <ReportDisclosure
               className={styles.accountPicker}
+              popupSide="above"
               data-testid="reports-account-picker"
               triggerLabel={`${t.account}: ${filters.accounts.length ? filters.accounts.map((id) => names[id] || id).join(", ") : t.all}`}
               label={
@@ -600,68 +602,83 @@ function ReportsWorkspace({
               </ReportPopup>
             </ReportDisclosure>
           </div>
-          {field(
-            "instrument",
-            [
-              ...new Set(
-                trades.filter((r) => !r.deletedAt).map((r) => normalizeInstrument(r.instrument))
-              ),
-            ]
-              .sort()
-              .map((id) => ({ value: id, label: id })),
-            t.instrument
-          )}
-          {field(
-            "strategy",
-            [...new Set(trades.map((r) => r.strategyId || "unknown"))].map((id) => ({
-              value: id,
-              label: id === "unknown" ? t.noStrategy : names[id] || `${t.deleted} · ${id}`,
-            })),
-            t.strategy
-          )}
-          {field(
-            "session",
-            ["asia", "london", "newyork", "overlap", "other", "unknown"].map((id) => ({
-              value: id,
-              label: word(id),
-            })),
-            t.session
-          )}
-          {field(
-            "direction",
-            ["long", "short"].map((id) => ({ value: id, label: word(id) })),
-            t.direction
-          )}
-          {filters.period === "custom" && (
-            <>
-              {(["from", "to"] as const).map((key) => (
-                <label className={styles.field} key={key}>
-                  {t[key]}
-                  <input
-                    type="date"
-                    aria-label={t[key]}
-                    value={filters[key]}
-                    onChange={(e) => update(key, e.target.value)}
-                  />
-                </label>
-              ))}
-            </>
-          )}
+          <button
+            type="button"
+            className={`${reportActionClass} ${styles.primaryReset}`}
+            aria-label={t.reset}
+            title={t.reset}
+            onClick={() => {
+              setFilters(defaultReportFilters());
+              setSelected([]);
+              setDrill(null);
+            }}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+          </button>
         </div>
+        {filters.period === "custom" && (
+          <div className={styles.customRange}>
+            {(["from", "to"] as const).map((key) => (
+              <label className={styles.field} key={key}>
+                {t[key]}
+                <input
+                  type="date"
+                  aria-label={t[key]}
+                  value={filters[key]}
+                  onChange={(e) => update(key, e.target.value)}
+                />
+              </label>
+            ))}
+          </div>
+        )}
 
         <div className={styles.filterFooter}>
           <ReportDisclosure
             className={styles.moreFilters}
             data-testid="reports-more-filters"
+            triggerLabel={t.moreFilters}
             label={
-              <>
-                {t.moreFilters}
-                {filters.source || filters.verification || filters.search ? " •" : ""}
-              </>
+              <span>
+                {t.filtersShort}
+                {activeFilters.some(([key]) => key !== "accounts") ? " •" : ""}
+              </span>
             }
           >
-            <ReportPopup className={styles.filters}>
-              <label className={styles.field}>
+            <ReportPopup className={`${styles.filters} ${styles.secondaryFilters}`}>
+              {field(
+                "instrument",
+                [
+                  ...new Set(
+                    trades.filter((r) => !r.deletedAt).map((r) => normalizeInstrument(r.instrument))
+                  ),
+                ]
+                  .sort()
+                  .map((id) => ({ value: id, label: id })),
+                t.instrument
+              )}
+              {field(
+                "strategy",
+                [...new Set(trades.map((r) => r.strategyId || "unknown"))].map((id) => ({
+                  value: id,
+                  label: id === "unknown" ? t.noStrategy : names[id] || `${t.deleted} · ${id}`,
+                })),
+                t.strategy
+              )}
+              {field(
+                "session",
+                ["asia", "london", "newyork", "overlap", "other", "unknown"].map((id) => ({
+                  value: id,
+                  label: word(id),
+                })),
+                t.session
+              )}
+              {field(
+                "direction",
+                ["long", "short"].map((id) => ({ value: id, label: word(id) })),
+                t.direction
+              )}
+
+              <label className={`${styles.field} ${styles.filterSearch}`}>
                 {t.search}
                 <input
                   aria-label={t.search}
@@ -686,19 +703,6 @@ function ReportsWorkspace({
             </ReportPopup>
           </ReportDisclosure>
           <div className={styles.actions}>
-            <button
-              type="button"
-              className={reportActionClass}
-              aria-label={t.reset}
-              title={t.reset}
-              onClick={() => {
-                setFilters(defaultReportFilters());
-                setSelected([]);
-                setDrill(null);
-              }}
-            >
-              <RotateCcw size={14} aria-hidden="true" />
-            </button>
             <ReportSelect
               aria-label={t.unit}
               title={t.unit}
@@ -784,11 +788,11 @@ function ReportsWorkspace({
         data-testid="reports-panel"
         data-section={section}
       >
-        {rows.length > 0 &&
+        {section !== "backtests" && section !== "process" && rows.length > 0 &&
           summary.finance.reason !== "none" &&
           summary.finance.reason !== "no-trades" && (
             <p className={styles.warning}>
-              {t.financeWarning} · {t.coverage}: {summary.finance.known}/{rows.length}
+              {financeContext(summary.finance, dict)} · {t.coverage}: {summary.finance.known}/{rows.length}
             </p>
           )}
         {!rows.length && section !== "backtests" && section !== "process" && (
@@ -822,15 +826,10 @@ function ReportsWorkspace({
                       {m.value}
                     </strong>
                   </button>
-                  <details>
-                    <summary aria-label={`${t.method} · ${word(m.id)}`}>ⓘ</summary>
-                    <p className={styles.muted}>{m.help}</p>
-                  </details>
                 </div>
               ))}
             </div>
-            <section className={styles.panel}>
-              <h3>{t.summary}</h3>
+            <ReportDisclosure className={styles.panel} label={t.summary} variant="plain" data-testid="reports-summary">
               <div className={styles.facts}>
                 {statRows.map(([key, value, items]) => (
                   <button
@@ -843,7 +842,7 @@ function ReportsWorkspace({
                   </button>
                 ))}
               </div>
-            </section>
+            </ReportDisclosure>
             <div className={styles.pairs}>
               {bars(t.daily, reportGroups(rows, accounts, "day", unit, zone), "net", (r) => r.key)}
               <ReportCurve
@@ -1008,14 +1007,11 @@ function ReportsWorkspace({
               <p className={styles.warning}>{t.compareSelect}</p>
             ) : (
               <>
-                {summary.finance.basis.currencyReason === "none" || unit === "R" ? (
-                  <div className={styles.pairs}>
-                    {bars(t.net, shownGroups, "net")}
-                    {bars(t.averageR, shownGroups, "averageR")}
-                  </div>
-                ) : (
-                  <p className={styles.warning}>{t.financeWarning}</p>
-                )}
+                <div className={styles.pairs}>
+                  {(summary.finance.basis.currencyReason === "none" || unit === "R") &&
+                    bars(t.net, shownGroups, "net")}
+                  {bars(t.averageR, shownGroups, "averageR")}
+                </div>
                 {table()}
               </>
             )}
@@ -1089,7 +1085,7 @@ function ReportsWorkspace({
         {section === "process" && <ReportsPlanActual filters={filters} now={now} names={names} dict={dict} lang={lang} demo={isDemoMode} />}
         {section === "process" && rows.length > 0 && (
           <>
-            <p className={styles.warning}>{t.processHelp}</p>
+            <p className={styles.muted}>{t.processHelp}</p>
             <div className={styles.metrics}>
               <button
                 className={styles.metric}
@@ -1144,10 +1140,10 @@ function ReportsWorkspace({
           <p className={styles.muted}>{t.sample}</p>
           <p className={styles.muted}>{t.rankingHelp}</p>
           <p className={styles.muted}>{t.methodText}</p>
-          <p className={styles.muted}>{t.exclusions}</p>
           <p className={styles.muted}>{t.durationHelp}</p>
-          <p className={styles.muted}>{t.factorHelp}</p>
-          <p className={styles.muted}>{t.ddHelp}</p>
+          {Array.from(new Set(metrics.map((metric) => metric.help))).map((help) => (
+            <p className={styles.muted} key={help}>{help}</p>
+          ))}
         </ReportDisclosure>
       </section>
       {drill && (

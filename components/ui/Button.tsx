@@ -12,9 +12,9 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  // md keeps a 44px tap target; sm is for dense desktop toolbars only.
+  // Compact controls retain mobile touch targets; desktop toolbars may be dense.
   md: "min-h-[44px] px-4 text-sm",
-  sm: "min-h-[36px] px-3 text-xs",
+  sm: "min-h-[44px] md:min-h-[36px] px-3 text-xs",
 };
 
 export function buttonClasses(variant: ButtonVariant = "primary", size: ButtonSize = "md", className?: string) {

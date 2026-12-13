@@ -627,8 +627,8 @@ Message: ${errorDetails.sanitizedMessage}${
                 id={`auth-tab-${m}`}
                 aria-selected={mode === m}
                 onClick={() => switchMode(m)}
-                className={`h-10 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi ${
-                  mode === m ? "bg-pri text-white" : "text-mu hover:text-tx"
+                className={`min-h-11 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi ${
+                  mode === m ? "bg-pri text-white" : "text-mu hover:bg-s2 hover:text-tx"
                 }`}
               >
                 {m === "signIn" ? auth.tabSignIn : auth.tabSignUp}
@@ -751,9 +751,14 @@ Message: ${errorDetails.sanitizedMessage}${
                 {formatString(auth.lockedFor, { seconds: lockLeft })}
               </p>
             )}
-            <p data-testid="old-account-hint" className="rounded-xl border border-line/60 bg-s1/60 p-3 text-[11px] leading-snug text-mu">
-              {emailOpen ? auth.oldAccountHint : auth.oldAccountHintClosed}
-            </p>
+            <details className="rounded-xl border border-line bg-s1/60">
+              <summary className="min-h-11 cursor-pointer rounded-xl px-3 py-3 text-sm font-semibold text-tx hover:bg-s2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vi">
+                {auth.signInHelp}
+              </summary>
+              <p data-testid="old-account-hint" className="px-3 pb-3 text-xs leading-relaxed text-mu">
+                {emailOpen ? auth.oldAccountHint : auth.oldAccountHintClosed}
+              </p>
+            </details>
           </form>
         )}
 

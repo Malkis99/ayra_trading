@@ -26,15 +26,15 @@ async function onboardWithCustomLook(page: Page) {
 
   await page.click('button:has-text("18–24 года")');
   await page.click('button:has-text("Продолжить")');
-  await page.click('button:has-text("Пропустить шаг целиком")');
+  await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
   await page.click('button:has-text("1–2 года")');
   await page.click('button:has-text("Продолжить")');
   await page.click('button:has-text("Крипто")');
   await page.click('button:has-text("Продолжить")');
   await page.click('button:has-text("Дисциплина")');
   await page.click('button:has-text("Продолжить")');
-  await page.click('button:has-text("Пропустить необязательные вопросы")');
-  await page.click('button:has-text("Пропустить шаг целиком")');
+  await page.getByRole("button", { name: "Пропустить необязательные вопросы", exact: true }).click();
+  await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
 
   // Finale shows the same character
   await expect(page.locator("[data-character]").first()).toHaveAttribute("data-character", CUSTOM);

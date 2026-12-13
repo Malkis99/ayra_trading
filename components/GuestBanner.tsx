@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useApp } from "@/lib/context";
 import { AppStorage } from "@/lib/storage";
-import { Cloud, X, LogIn } from "lucide-react";
+import { Button, Card, buttonClasses } from "@/components/ui";
+import { X, LogIn } from "lucide-react";
 
 export function GuestBanner() {
   const { isGuest } = useAuth();
@@ -36,34 +37,18 @@ export function GuestBanner() {
   };
 
   return (
-    <div className="relative mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-violet/30 bg-violet/10 p-4 text-tx shadow-lg backdrop-blur-md">
-      <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet/20 text-violet-glow border border-violet/30">
-          <Cloud className="h-5 w-5" />
-        </div>
-        <div>
-          <h4 className="text-sm font-semibold text-tx">{guestBanner.title}</h4>
-          <p className="text-xs text-tx-muted">{guestBanner.text}</p>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-        <Link
-          href="/login"
-          className="flex items-center gap-1.5 rounded-xl bg-violet px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-glow"
-        >
-          <LogIn className="h-3.5 w-3.5" />
-          <span>{guestBanner.actionBtn}</span>
+    <Card className="mb-4 flex flex-wrap items-center justify-between gap-2" data-testid="guest-banner">
+      <p className="min-w-0 text-sm text-mu">{guestBanner.text}</p>
+      <div className="flex flex-wrap items-center gap-1">
+        <Link href="/login" className={buttonClasses("primary", "sm")}>
+          <LogIn size={16} aria-hidden="true" />
+          {guestBanner.actionBtn}
         </Link>
-        <button
-          onClick={handleDismiss}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-white/10 hover:text-tx transition cursor-pointer"
-          title={guestBanner.dismissBtn}
-          aria-label={guestBanner.dismissBtn}
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <Button size="sm" variant="ghost" className="min-w-[44px]" onClick={handleDismiss}
+          title={guestBanner.dismissBtn} aria-label={guestBanner.dismissBtn}>
+          <X size={16} aria-hidden="true" />
+        </Button>
       </div>
-    </div>
+    </Card>
   );
 }

@@ -64,7 +64,6 @@ export function MarketEconomy() {
         <span className="rounded-md bg-vi/10 p-2 text-vi"><Landmark size={20} aria-hidden="true" /></span>
         <div>
           <h2 className="font-serif text-xl font-bold text-tx">{t.title}</h2>
-          <p className="mt-1 text-sm text-mu">{t.intro}</p>
         </div>
       </header>
       {status === "loading" && <p role="status" className="text-sm text-mu">{t.loading}</p>}

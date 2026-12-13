@@ -1,7 +1,7 @@
 "use client";
 import React, { useCallback, useId, useRef, useState } from "react";
 import { Download } from "lucide-react";
-import { useOutsideClose } from "@/components/ui/forms/popover";
+import { useOutsideClose, usePlacement } from "@/components/ui/forms/popover";
 import ui from "./ReportsUI.module.css";
 
 export function ReportSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
@@ -12,6 +12,8 @@ export function ReportDisclosure({
   triggerLabel,
   variant = "control",
   closeOnOutside = true,
+  popupSide,
+  popupMinWidth = 220,
   children,
   className,
   ...props
@@ -20,12 +22,15 @@ export function ReportDisclosure({
   triggerLabel?: string;
   variant?: "control" | "plain";
   closeOnOutside?: boolean;
+  popupSide?: "above";
+  popupMinWidth?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null),
     native = useRef<HTMLDetailsElement>(null),
     panelId = useId(),
     [open, setOpen] = useState(false);
+  const placement = usePlacement(trigger, open && popupSide === "above", popupMinWidth, 280, "above");
   const close = useCallback(() => setOpen(false), []);
   useOutsideClose([ref], open && closeOnOutside && variant === "control", close);
   const triggerClass = `${ui.control} ${ui.chevron} ${variant === "plain" ? ui.plain : ""}`;
@@ -83,7 +88,12 @@ export function ReportDisclosure({
       >
         {label}
       </button>
-      <div id={panelId} hidden={!open}>
+      <div
+        id={panelId}
+        hidden={!open}
+        className={popupSide ? ui.floatingPanel : undefined}
+        style={popupSide ? placement ?? { visibility: "hidden" } : undefined}
+      >
         {children}
       </div>
     </div>

@@ -25,7 +25,7 @@ async function signInAndOnboard(page: Page, email: string, nick: string) {
   await page.waitForURL((u) => u.pathname === "/awakening", { timeout: 10000 });
   await page.locator('input[placeholder="A-Z a-z 0-9 _ . -"]').fill(nick);
   for (const s of ["Продолжить", "Продолжить", "Продолжить", "18–24 года", "Продолжить", "Пропустить шаг целиком", "1–2 года", "Продолжить", "Крипто", "Продолжить", "Дисциплина", "Продолжить", "Пропустить необязательные вопросы", "Пропустить шаг целиком"])
-    await page.click(`button:has-text("${s}")`);
+    await (s.startsWith("Пропустить ") ? page.getByRole("button", { name: s, exact: true }) : page.locator(`button:has-text("${s}")`)).click();
   await page.getByRole("button", { name: "Пропустить анимацию" }).click();
   await page.getByRole("button", { name: "Начать" }).click();
   await page.waitForURL((u) => u.pathname === "/");
@@ -249,7 +249,7 @@ test.describe("Profile", () => {
     await page.getByRole("button", { name: "Назад" }).click();
     await nick.fill("Draft_Two");
     for (const s of ["Продолжить", "Продолжить", "Продолжить", "18–24 года", "Продолжить", "Пропустить шаг целиком", "1–2 года", "Продолжить", "Крипто", "Продолжить", "Дисциплина", "Продолжить", "Пропустить необязательные вопросы", "Пропустить шаг целиком"])
-      await page.click(`button:has-text("${s}")`);
+      await (s.startsWith("Пропустить ") ? page.getByRole("button", { name: s, exact: true }) : page.locator(`button:has-text("${s}")`)).click();
     await page.getByRole("button", { name: "Пропустить анимацию" }).click();
     await page.getByRole("button", { name: "Начать" }).click();
     await page.waitForURL((u) => u.pathname === "/");

@@ -85,6 +85,24 @@ describe("Reports read-only account workspace", () => {
     expect(screen.getByTestId("reports-metric-trades").textContent).toContain("2");
     expect(screen.getByTestId("reports-metric-net").textContent).toContain("+3.00 R");
   });
+  it.each([[ru, "ru"], [en, "en"]] as const)("keeps primary controls available and secondary filters read-only (%s)", (dict, lang) => {
+    const t = dict.journal.reports2;
+    render(<ReportsTab trades={[trade("AAA", 100), trade("BBB", 200)]} accounts={[account]} unit="R" dict={dict} lang={lang} onOpenTrade={vi.fn()} />);
+    const more = screen.getByRole("button", { name: t.moreFilters });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByLabelText(t.instrument).closest("[hidden]")).not.toBeNull();
+    expect(screen.getByLabelText(t.period).closest("[hidden]")).toBeNull();
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByLabelText(t.instrument).closest("[hidden]")).toBeNull();
+    fireEvent.change(screen.getByLabelText(t.instrument), { target: { value: "AAA" } });
+    fireEvent.keyDown(screen.getByLabelText(t.instrument), { key: "Escape" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("reports-active-filters").textContent).toContain("AAA");
+    expect(screen.getByTestId("reports-metric-net").textContent).toContain("+1.00 R");
+    fireEvent.click(screen.getByRole("button", { name: t.reset }));
+    expect(screen.getByTestId("reports-metric-net").textContent).toContain("+3.00 R");
+  });
   it("retains intersected filters between sections and clears them on A → B → Guest → A", () => {
     const open = vi.fn(),
       props = {

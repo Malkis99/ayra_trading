@@ -24,17 +24,17 @@ export async function completeOnboarding(page: Page, nickname: string, opts: { a
   await page.click('button:has-text("Продолжить")');
   await page.click(`button:has-text("${opts.age ?? "18–24 года"}")`);
   await page.click('button:has-text("Продолжить")');
-  await page.click('button:has-text("Пропустить шаг целиком")');
+  await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
   await page.click('button:has-text("1–2 года")');
   await page.click('button:has-text("Продолжить")');
   await page.click('button:has-text("Крипто")');
   await page.click('button:has-text("Продолжить")');
   await page.click('button:has-text("Дисциплина")');
   await page.click('button:has-text("Продолжить")');
-  await page.click('button:has-text("Пропустить необязательные вопросы")');
+  await page.getByRole("button", { name: "Пропустить необязательные вопросы", exact: true }).click();
   // step 4 opens on its first question (the trading goal)
   if (opts.atStep4) await opts.atStep4();
-  await page.click('button:has-text("Пропустить шаг целиком")');
+  await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
   await page.click('button:has-text("Начать")');
   const after = opts.after ?? "home";
   if (after === "home") await page.waitForURL((url) => url.pathname === "/", { timeout: 15000 });

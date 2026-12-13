@@ -41,6 +41,7 @@ test('Plan backup adds only new dates, retains conflicts/tombstones and never aw
  await seed(page);await page.goto('/journal?tab=plan');const before=migrateJournalData(await records(page));
  // the starting XP/Coins are read once the game state has loaded, not before (it used to read the seed: undefined)
  await expect.poll(async()=>(await wealthOf(page)).slice(0,2).map(v=>typeof v)).toEqual(['number','number']);const wealth=await wealthOf(page);
+ await page.getByTestId('plan-actions').getByRole('button',{name:ru.journal.planPresentation.actions,exact:true}).click();
  await page.getByText(ru.journal.planBackup.title,{exact:true}).click();const p=before.plans[0],backup={app:'ayra',kind:'planBackup',version:1,exportedAt:date+'T12:00:00Z',plans:[{...p,note:'Do not overwrite'},{...p,date:'2026-11-30'},{...p,date:'2026-11-29',deletedAt:p.updatedAt}],weekPlans:[]};
  await page.getByLabel(ru.journal.planBackup.import).setInputFiles({name:'plans.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))});
  await expect(page.getByText(ru.journal.planBackup.conflict,{exact:false})).toBeVisible();await page.getByRole('button',{name:ru.journal.planBackup.restore,exact:true}).click();await expect(page.getByText(ru.journal.planBackup.saved,{exact:true})).toBeVisible();

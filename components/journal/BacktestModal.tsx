@@ -16,7 +16,7 @@ import {
   type BacktestError,
 } from "@/lib/journal/backtest";
 import { deviceDayKey } from "@/lib/day-key";
-import { Modal } from "@/components/ui";
+import { Button, Modal } from "@/components/ui";
 
 interface Props {
   isOpen: boolean;
@@ -127,7 +127,7 @@ export function BacktestModal({ isOpen, onClose, initialNote }: Props) {
 
   if (!isOpen) return null;
   const sum = [int(form.wins), int(form.losses), int(form.breakeven)].reduce((n, x) => n + (Number.isFinite(x) ? x : 0), 0);
-  const field = "input w-full text-sm";
+  const field = "input min-w-0 w-full max-w-full text-sm";
   const label = "mb-1 block text-xs font-semibold text-mu";
   const err = (e: BacktestError) =>
     show(e) && (
@@ -142,6 +142,7 @@ export function BacktestModal({ isOpen, onClose, initialNote }: Props) {
       isOpen={isOpen}
       onClose={onClose}
       size="lg"
+      fullOnMobile
       closeLabel={dict.journal.addTradeModal.closeLabel}
       data-testid="backtest-modal"
       title={
@@ -152,34 +153,21 @@ export function BacktestModal({ isOpen, onClose, initialNote }: Props) {
       }
       subtitle={t.intro}
       footer={
-        <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          {initialNote ? (
-            confirmDelete ? (
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-tx">{t.deleteConfirm}</span>
-                <button type="button" onClick={remove} className="btn-ghost min-h-[40px] px-3 text-xs text-rose-300" data-testid="backtest-delete-yes">
-                  {t.deleteYes}
-                </button>
-                <button type="button" onClick={() => setConfirmDelete(false)} className="btn-ghost min-h-[40px] px-3 text-xs">
-                  {t.cancel}
-                </button>
-              </div>
-            ) : (
-              <button type="button" onClick={() => setConfirmDelete(true)} className="btn-ghost flex min-h-[40px] items-center gap-1 px-3 text-xs text-rose-300" data-testid="backtest-delete">
-                <Trash2 size={14} aria-hidden="true" />
-                {t.delete}
-              </button>
-            )
+        <div className="flex w-full flex-wrap items-center gap-2">
+          {initialNote && (confirmDelete ? (
+            <div className="flex w-full flex-wrap items-center gap-2 text-sm" role="group" aria-label={t.deleteConfirm}>
+              <span className="basis-full text-tx">{t.deleteConfirm}</span>
+              <Button size="sm" variant="danger" onClick={remove} data-testid="backtest-delete-yes">{t.deleteYes}</Button>
+              <Button size="sm" variant="secondary" onClick={() => setConfirmDelete(false)}>{t.cancel}</Button>
+            </div>
           ) : (
-            <div />
-          )}
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="btn-ghost min-h-[40px] px-4 text-xs">
-              {t.cancel}
-            </button>
-            <button type="button" onClick={save} className="btn-primary min-h-[40px] px-5 text-xs font-semibold" data-testid="backtest-save">
-              {t.save}
-            </button>
+            <Button size="sm" variant="danger" onClick={() => setConfirmDelete(true)} data-testid="backtest-delete">
+              <Trash2 size={16} aria-hidden="true" />{t.delete}
+            </Button>
+          ))}
+          <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
+            <Button size="sm" variant="secondary" onClick={onClose}>{t.cancel}</Button>
+            <Button size="sm" onClick={save} data-testid="backtest-save">{t.save}</Button>
           </div>
         </div>
       }

@@ -10,6 +10,7 @@ export const reportsRu = {
   process: "Процесс и поведение",
   filters: "Фильтры отчётов",
   moreFilters: "Ещё фильтры",
+  filtersShort: "Фильтры",
   exportShort: "Экспорт",
   exportBacktests: "Результаты бэктестов CSV",
   emptyFiltered: "В выбранном периоде и фильтрах нет подходящих закрытых сделок.",
@@ -185,7 +186,7 @@ export const reportsRu = {
   previous: "Назад",
   next: "Далее",
   processHelp:
-    "Ручные сохранённые оценки и правила, не объективная проверка брокером. Прибыль не равна дисциплине. Анализ не начисляет награды.",
+    "По ручным оценкам и отметкам правил в журнале AYRA.",
   score: "Средняя сохранённая оценка",
   checks: "Правила выполнены / оценены",
   bestGroup: "Лучший результат",
@@ -207,6 +208,7 @@ export const reportsEn: Record<keyof typeof reportsRu, string> = {
   process: "Process & behaviour",
   filters: "Report filters",
   moreFilters: "More filters",
+  filtersShort: "Filters",
   exportShort: "Export",
   exportBacktests: "Backtest results CSV",
   emptyFiltered: "No closed trades match the selected period and filters.",
@@ -382,7 +384,7 @@ export const reportsEn: Record<keyof typeof reportsRu, string> = {
   previous: "Previous",
   next: "Next",
   processHelp:
-    "Saved manual scores and checks, not broker verification. Profit does not equal discipline. Viewing analytics grants no rewards.",
+    "Based on self-reported scores and rule checks in the AYRA journal.",
   score: "Average saved score",
   checks: "Rules passed / assessed",
   bestGroup: "Best result",

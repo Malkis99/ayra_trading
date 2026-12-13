@@ -10,12 +10,12 @@ import { Plus, CheckSquare, BarChart2, X, Sparkles, Compass, Shield } from "luci
 import { calculatePropMetrics, resolvePrimaryPropAccount } from "@/lib/journal/prop";
 import { formatString, getPlural, formatNumber } from "@/lib/i18n";
 import { Character } from "@/components/Character";
+import { buttonClasses } from "@/components/ui";
 import { GuestBanner } from "@/components/GuestBanner";
 import { xpForNextLevel, ChronicleEntry } from "@/lib/game";
 import { PublicHome } from "@/components/home/PublicHome";
 import {
   CalendarMiniCard,
-  CommunityFeedCard,
   FinancialDisclaimer,
   MarketMiniCard,
   TopicOfDayCard,
@@ -258,7 +258,7 @@ export default function HomePage() {
       {/* Welcome Banner */}
       <div className="card bg-gradient-to-r from-s1 via-[#1c1b28] to-s1">
         <div className="text-xs text-mu">{greeting || dict.home.greetings.afternoon}</div>
-        <h1 className="font-serif text-2xl font-bold text-tx md:text-3xl mt-1">
+        <h1 className="font-serif text-2xl font-bold text-tx md:text-3xl mt-1 [overflow-wrap:anywhere]">
           {formatString((gameState.history || []).length === 0 ? dict.home.titleFirst : dict.home.title, { name: gameState.name })}
         </h1>
 
@@ -718,25 +718,12 @@ export default function HomePage() {
           <MarketMiniCard />
           <CalendarMiniCard />
           <TopicOfDayCard />
-          <CommunityFeedCard />
 
-          {/* AI Brief */}
-          <div className="card space-y-2">
-            <h4 className="h4">{dict.home.aiBrief.title}</h4>
-            {gameState.plan === "Free" ? (
-              <>
-                <p className="text-xs text-mu">{dict.home.aiBrief.freeText}</p>
-                <Link
-                  href="/plans"
-                  className="text-xs font-semibold text-go hover:underline block pt-1"
-                >
-                  {dict.home.aiBrief.viewPlans}
-                </Link>
-              </>
-            ) : (
-              <p className="text-xs text-mu">{dict.home.aiBrief.paidText}</p>
-            )}
-          </div>
+          {gameState.plan === "Free" && (
+            <Link href="/plans" className={buttonClasses("secondary", "sm", "w-full")}>
+              {dict.home.aiBrief.viewPlans}
+            </Link>
+          )}
 
           {/* Chronicle Block */}
           <div className="card space-y-2">

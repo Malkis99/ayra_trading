@@ -51,6 +51,7 @@ for (const zone of ["America/New_York", "Asia/Tbilisi"]) {
       await expect(meta).toContainText(`${t.matches}: ${expected}`);
       await expect(meta).not.toContainText(/(?:Asia|America|Europe)\/[A-Za-z_]+/);
       const before = await page.evaluate(() => localStorage.getItem("ayra_journal_v1"));
+      await page.getByTestId("reports-more-filters").locator("[data-report-control]").click();
       await page.getByLabel(t.instrument, { exact: true }).selectOption("ZONE1");
       await expect(page.getByTestId("reports-metric-net")).toContainText("+1.00 R");
       await page.getByLabel(t.instrument, { exact: true }).selectOption("");

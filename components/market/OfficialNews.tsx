@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { ChevronRight, RotateCw, ShieldCheck } from "lucide-react";
 import { useApp } from "@/lib/context";
-import { cn } from "@/components/ui";
+import { buttonClasses, cn } from "@/components/ui";
 import { levelOf } from "@/lib/market/feeds/calendar-view";
 import { feed, type NewsItem } from "@/lib/market/feeds/today";
 import { useMarketNews } from "@/lib/market/feeds/use-market-news";
@@ -47,7 +47,7 @@ export function OfficialNews() {
               type="button"
               aria-pressed={on}
               onClick={() => toggle(l)}
-              className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", on ? TONE[level] : "border-line text-mu hover:border-vi/50 hover:text-tx")}
+              className={cn("inline-flex items-center gap-1.5 min-h-[44px] rounded-xl border px-3 py-1 text-xs md:min-h-9 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", on ? TONE[level] : "border-line text-mu hover:border-vi/50 hover:text-tx")}
               data-testid={`official-news-level-${level}`}
             >
               <span aria-hidden="true" className={cn("inline-block h-2 w-2 rounded-full", DOT[level], !on && "opacity-50")} />
@@ -56,7 +56,7 @@ export function OfficialNews() {
           );
         })}
       </div>
-      <p className="text-[11px] text-mu">{t.howFiltered}</p>
+      <a href="/help" className={buttonClasses("ghost", "sm")}>{t.howFiltered}</a>
 
       <div className="overflow-hidden rounded-xl border border-line bg-s1">
         {state.status === "loading" && <p className="px-4 py-10 text-center text-xs text-mu">{own.loading}</p>}

@@ -1,10 +1,13 @@
 "use client";
 
 import React from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { Button, DateTimePicker, Segmented } from "@/components/ui";
 import type { PlanWriteState as PlanSaveState } from "@/lib/journal/plan-persistence";
+import { shiftPlanDay } from "@/lib/journal/plan-workspace";
+import { formatPlanRange } from "@/lib/journal/plan-date-format";
+import { ReportDisclosure, ReportPopup } from "../ReportsUI";
 import styles from "../TradingPlan.module.css";
 
 type Props = {
@@ -13,6 +16,7 @@ type Props = {
   saveStatus: PlanSaveState;
   onRetry: () => void;
   dayStr: string;
+  todayStr?: string;
   onPickDay: (value: string) => void;
   onPrevDay: () => void;
   onTodayDay: () => void;
@@ -21,83 +25,49 @@ type Props = {
   onPrevWeek: () => void;
   onThisWeek: () => void;
   onNextWeek: () => void;
+  actions?: React.ReactNode;
 };
 
-/** Day/week switch, save status and the date or week navigator. */
-export function PlanToolbar({ mode, onModeChange, saveStatus, onRetry, dayStr, onPickDay, onPrevDay, onTodayDay, onNextDay, mondayStr, onPrevWeek, onThisWeek, onNextWeek }: Props) {
-  const { dict } = useApp();
+/** One presentation for day/week navigation; callbacks retain the existing flush/date contracts. */
+export function PlanToolbar({ mode, onModeChange, saveStatus, onRetry, dayStr, todayStr, onPickDay, onPrevDay, onTodayDay, onNextDay, mondayStr, onPrevWeek, onThisWeek, onNextWeek, actions }: Props) {
+  const { dict, lang } = useApp(), p = dict.journal.planPresentation;
   return (
-      <div className={styles.toolbar}>
-        <div className="flex items-center gap-2">
-          <Segmented name={dict.journal.tradingPlan.dayTab} value={mode} onChange={onModeChange} options={[
-            { value: "day" as const, label: dict.journal.tradingPlan.dayTab, tone: "accent" },
-            { value: "week" as const, label: dict.journal.tradingPlan.weekTab, tone: "accent" },
-          ]} />
-          <span role="status" aria-live="polite" className={saveStatus === "error" ? "text-danger text-xs" : "text-mu text-xs"} data-testid="plan-save-status">{dict.journal.planWorkspace[saveStatus]}</span>
-          {saveStatus === "error" && <Button size="sm" variant="secondary" onClick={onRetry}>{dict.journal.planWorkspace.retry}</Button>}
-        </div>
-
-        {/* Date Selector */}
+    <div className={styles.toolbar} data-testid="plan-toolbar">
+      <div className={styles.modeAndStatus}>
+        <Segmented name={dict.journal.tradingPlan.dayTab} value={mode} onChange={onModeChange} options={[
+          { value: "day" as const, label: dict.journal.tradingPlan.dayTab, tone: "accent" },
+          { value: "week" as const, label: dict.journal.tradingPlan.weekTab, tone: "accent" },
+        ]} />
+        <span role="status" aria-live="polite" className={saveStatus === "error" ? "text-danger text-xs" : "text-mu text-xs"} data-testid="plan-save-status">{dict.journal.planWorkspace[saveStatus]}</span>
+        {saveStatus === "error" && <Button size="sm" variant="secondary" onClick={onRetry}>{dict.journal.planWorkspace.retry}</Button>}
+      </div>
+      <div className={styles.dateNavigation} role="group" aria-label={p.navigation}>
+        <Button variant="secondary" className={styles.previous} onClick={mode === "day" ? onPrevDay : onPrevWeek} title={dict.journal.prevBtn} aria-label={dict.journal.prevBtn}>
+          <ChevronLeft size={16} aria-hidden="true" />
+        </Button>
         {mode === "day" ? (
-          <div className="flex items-center gap-1.5 self-start sm:self-auto text-xs">
-            <button
-              onClick={onPrevDay}
-              className="btn-ghost p-1.5 text-mu hover:text-tx"
-              title={dict.journal.prevBtn}
-              aria-label={dict.journal.prevBtn}
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <button
-              onClick={onTodayDay}
-              className="btn-secondary py-1 px-2.5 text-xs font-semibold"
-            >
-              {dict.journal.today}
-            </button>
-            <DateTimePicker
-              mode="date"
-              showNow={false}
-              value={dayStr}
-              onChange={value => { if (value) onPickDay(value); }}
-              className="min-w-0 flex-1 sm:w-48"
-              label={dict.journal.planWorkspace.date}
-            />
-            <button
-              onClick={onNextDay}
-              className="btn-ghost p-1.5 text-mu hover:text-tx"
-              title={dict.journal.nextBtn}
-              aria-label={dict.journal.nextBtn}
-            >
-              <ChevronRight size={16} />
-            </button>
+          <div className={styles.dateField}>
+            <label htmlFor="plan-date" className="sr-only">{dict.journal.planWorkspace.date}</label>
+            <DateTimePicker id="plan-date" data-testid="plan-date" mode="date" showNow={false} todayDate={todayStr} value={dayStr} onChange={value => { if (value) onPickDay(value); }} />
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 self-start sm:self-auto text-xs">
-            <button
-              aria-label={dict.journal.prevBtn}
-              onClick={onPrevWeek}
-              className="btn-ghost p-1.5 text-mu hover:text-tx"
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <button
-              onClick={onThisWeek}
-              className="btn-secondary py-1 px-2.5 text-xs font-semibold"
-            >
-              {dict.journal.tradingPlan.thisWeek}
-            </button>
-            <span className="text-xs font-bold text-tx px-2">
-              {mondayStr}
-            </span>
-            <button
-              aria-label={dict.journal.nextBtn}
-              onClick={onNextWeek}
-              className="btn-ghost p-1.5 text-mu hover:text-tx"
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
+          <time dateTime={mondayStr} data-testid="plan-week-range" className={styles.weekRange}>{formatPlanRange(mondayStr, shiftPlanDay(mondayStr, 6), lang)}</time>
         )}
+        <Button variant="secondary" className={styles.next} onClick={mode === "day" ? onNextDay : onNextWeek} title={dict.journal.nextBtn} aria-label={dict.journal.nextBtn}>
+          <ChevronRight size={16} aria-hidden="true" />
+        </Button>
+        <Button variant="secondary" className={styles.today} onClick={mode === "day" ? onTodayDay : onThisWeek}>
+          {mode === "day" ? dict.journal.today : dict.journal.tradingPlan.thisWeek}
+        </Button>
+        {actions && <ReportDisclosure className={styles.actionsMenu} popupSide="above" popupMinWidth={360} triggerLabel={p.actions} title={p.actions} label={<MoreHorizontal size={18} aria-hidden="true" />} data-testid="plan-actions" onClickCapture={event => {
+          // The confirmation dialog must restore focus to the visible trigger, not a closed menu item.
+          if (event.target instanceof Element && event.target.closest("[data-plan-dialog-action]")) {
+            event.currentTarget.querySelector<HTMLButtonElement>("[data-report-control]")?.focus();
+          }
+        }}>
+          <ReportPopup className={styles.actionsPanel}>{actions}</ReportPopup>
+        </ReportDisclosure>}
       </div>
+    </div>
   );
 }

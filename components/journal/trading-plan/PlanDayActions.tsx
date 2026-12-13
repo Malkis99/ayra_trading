@@ -28,10 +28,11 @@ export function PlanDayActions({ onCopy, propAccount, update }: { onCopy: () => 
   return (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
+              data-plan-dialog-action="true"
               onClick={onCopy}
               className="btn-ghost text-xs py-1.5 px-3 flex items-center gap-1.5 text-acc hover:text-tx border border-line rounded-xl"
             >
-              <Copy size={14} />
+              <Copy size={16} aria-hidden="true" />
               <span>{dict.journal.tradingPlan.copyPrevPlanBtn}</span>
             </button>
 
@@ -51,7 +52,7 @@ export function PlanDayActions({ onCopy, propAccount, update }: { onCopy: () => 
                 }}
                 className="btn-ghost text-xs py-1.5 px-3 flex items-center gap-1.5 text-vi hover:text-tx border border-vi/30 bg-vi/10 rounded-xl font-medium"
               >
-                <Sparkles size={14} />
+                <Sparkles size={16} aria-hidden="true" />
                 <span>{dict.journal.propRules.applyLimitsBtn}</span>
               </button>
             )}

@@ -26,7 +26,7 @@ test.describe("Awakening Onboarding E2E Tests", () => {
     await page.click('button:has-text("Продолжить")');
 
     // Step 2: Lifestyle -> Skip step
-    await page.click('button:has-text("Пропустить шаг целиком")');
+    await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
 
     // Step 3: Trading Profile
     // Q1: Experience
@@ -42,10 +42,10 @@ test.describe("Awakening Onboarding E2E Tests", () => {
     await page.click('button:has-text("Продолжить")');
 
     // Skip remaining optional questions in step 3
-    await page.click('button:has-text("Пропустить необязательные вопросы")');
+    await page.getByRole("button", { name: "Пропустить необязательные вопросы", exact: true }).click();
 
     // Step 4: Goals -> Skip step
-    await page.click('button:has-text("Пропустить шаг целиком")');
+    await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
 
     // Step 5: awakening finale -> skip the animation -> "Начать"
     await expect(page.getByTestId("awakening-finale")).toBeVisible();
@@ -175,15 +175,15 @@ test.describe("Awakening Onboarding E2E Tests", () => {
     await page.click('button:has-text("Продолжить")');
     await page.click('button:has-text("18–24 года")');
     await page.click('button:has-text("Продолжить")');
-    await page.click('button:has-text("Пропустить шаг целиком")');
+    await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
     await page.click('button:has-text("1–2 года")');
     await page.click('button:has-text("Продолжить")');
     await page.click('button:has-text("Крипто")');
     await page.click('button:has-text("Продолжить")');
     await page.click('button:has-text("Дисциплина")');
     await page.click('button:has-text("Продолжить")');
-    await page.click('button:has-text("Пропустить необязательные вопросы")');
-    await page.click('button:has-text("Пропустить шаг целиком")');
+    await page.getByRole("button", { name: "Пропустить необязательные вопросы", exact: true }).click();
+    await page.getByRole("button", { name: "Пропустить шаг целиком", exact: true }).click();
 
     const finale = page.getByTestId("awakening-finale");
     await expect(finale).toBeVisible();

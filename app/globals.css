@@ -67,6 +67,14 @@ html[data-market-fullscreen] main { z-index: 95; }
   select.input option { background-color: rgb(var(--c-s1)); color: rgb(var(--c-tx)); }
   textarea.input { @apply min-h-[88px] leading-relaxed; }
   .btn-ghost { @apply rounded-md border border-line bg-transparent px-3 py-2 text-sm transition-colors hover:border-vi hover:bg-s2; }
+  /* UI-05: legacy actions follow the existing Button geometry and keyboard focus. */
+  .btn, .btn-primary, .btn-secondary, .btn-danger, .btn-ghost {
+    @apply inline-flex min-h-[36px] items-center justify-center gap-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi focus-visible:ring-offset-2 focus-visible:ring-offset-ink;
+  }
+  .btn svg, .btn-primary svg, .btn-secondary svg, .btn-danger svg, .btn-ghost svg { @apply h-4 w-4 shrink-0; }
+  @media (max-width: 767px) {
+    .btn, .btn-primary, .btn-secondary, .btn-danger, .btn-ghost { min-height: 44px; min-width: 44px; }
+  }
   .xp { @apply h-[5px] overflow-hidden rounded bg-white/10; }
   .xp > i { @apply block h-full rounded; }
   .tabs { @apply mb-4 flex gap-5 overflow-x-auto border-b border-line; scrollbar-width: none; }

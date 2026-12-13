@@ -52,12 +52,11 @@ for (const [lang, width] of [
           await trigger.focus();
           await page.keyboard.press("Tab");
           await page.keyboard.press("Shift+Tab");
-          expect(await trigger.evaluate((el) => getComputedStyle(el).outline)).toBe(
-            await period.evaluate((el) => {
-              el.focus();
-              return getComputedStyle(el).outline;
-            })
-          );
+          await expect(trigger).toHaveCSS("outline-width", "2px");
+          await expect(trigger).toHaveCSS("outline-color", "rgb(163, 138, 209)");
+          const outline = await trigger.evaluate((el) => getComputedStyle(el).outline);
+          await period.focus();
+          await expect(period).toHaveCSS("outline", outline);
           await trigger.focus();
           await trigger.press("Enter");
           await expect(account.locator("[data-report-control]")).toHaveAttribute(

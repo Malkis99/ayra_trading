@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
+import { buttonClasses } from "@/components/ui";
 import { useApp } from "@/lib/context";
 import type { SettingsSection } from "@/lib/settings/sections";
 import { SettingsMenu, SettingsSectionList } from "@/components/settings/SettingsNav";
@@ -21,7 +22,6 @@ export function SettingsShell({ section, index = false }: { section: SettingsSec
       {/* Title: always on desktop; on a phone only on the list screen */}
       <div className={index ? "" : "hidden md:block"}>
         <h1 className="font-serif text-2xl font-bold text-tx">{dict.settings.title}</h1>
-        <p className="mt-1 text-xs text-mu">{dict.settings.subtitle}</p>
       </div>
 
       {index && (
@@ -38,7 +38,7 @@ export function SettingsShell({ section, index = false }: { section: SettingsSec
         </aside>
         <section aria-labelledby="settings-section-title" className="min-w-0 space-y-4" data-testid={`settings-section-${section}`}>
           {/* Phone: back to the list */}
-          <Link href="/settings" className="inline-flex items-center gap-1 text-xs font-semibold text-mu hover:text-tx md:hidden" data-testid="settings-back">
+          <Link href="/settings" className={buttonClasses("ghost", "sm", "md:hidden")} data-testid="settings-back">
             <ChevronLeft size={16} aria-hidden="true" />
             <span>{t.back}</span>
           </Link>
@@ -46,7 +46,6 @@ export function SettingsShell({ section, index = false }: { section: SettingsSec
             <h2 id="settings-section-title" className="font-serif text-xl font-bold text-tx">
               {t[section].title}
             </h2>
-            <p className="mt-0.5 text-xs text-mu">{t[section].description}</p>
           </div>
           <SettingsSectionContent section={section} />
         </section>

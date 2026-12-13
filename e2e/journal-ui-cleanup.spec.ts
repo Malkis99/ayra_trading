@@ -71,6 +71,7 @@ for (const [lang, width] of [["ru",1440],["en",1024],["ru",390],["en",360]] as c
   expect(await page.evaluate(() => localStorage.getItem("ayra_journal_v1"))).toBe(before);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.goto("/journal?tab=plan"); await expect(page.getByTestId("today-panel")).toHaveCount(0);
+  await page.getByTestId("plan-actions").getByRole("button",{name:dict.journal.planPresentation.actions,exact:true}).click();
   await expect(page.getByTestId("trading-plan").getByRole("button",{name:dict.journal.tradingPlan.copyPrevPlanBtn,exact:true})).toBeVisible(); await shot(page,`${lang}-${width}-plan`);
   if (width === 1440) { await page.goto("/journal"); await shot(page,"ru-1440-dashboard"); }
 });

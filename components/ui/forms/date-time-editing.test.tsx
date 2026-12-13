@@ -35,3 +35,17 @@ it("does not steal focus from a time field when the opening animation frame runs
   for (const frame of frames) frame(0);
   expect(document.activeElement).toBe(minutes); expect(minutes.value).toBe("9");
 });
+
+it("ignores a date-only reference in datetime mode and preserves the actual Now instant", () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date("2026-03-08T07:30:15Z"));
+    const onChange = vi.fn(), onNow = vi.fn();
+    render(<DateTimePicker label="Opened" value="2026-11-20T09:05" todayDate="2026-03-07" onChange={onChange} onNow={onNow} />);
+    fireEvent.click(screen.getByRole("button", { name: "Сейчас" }));
+    expect(onNow).toHaveBeenCalledWith(new Date("2026-03-08T07:30:15Z"));
+    const instant = new Date();
+    const key = `${instant.getFullYear()}-${String(instant.getMonth()+1).padStart(2,"0")}-${String(instant.getDate()).padStart(2,"0")}T${String(instant.getHours()).padStart(2,"0")}:${String(instant.getMinutes()).padStart(2,"0")}`;
+    expect(onChange).toHaveBeenCalledWith(key);
+  } finally { vi.useRealTimers(); }
+});

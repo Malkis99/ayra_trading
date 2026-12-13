@@ -75,7 +75,6 @@ export default function MarketPage() {
     <div className="space-y-4">
       <div>
         <h1 className="font-serif text-2xl font-bold text-tx">{t.title}</h1>
-        <p className="mt-1 text-xs text-mu">{t.subtitle}</p>
       </div>
 
       <p className="flex items-start gap-2 rounded-md border border-line bg-s1 px-3 py-2 text-xs text-mu" data-testid="market-disclaimer">

@@ -9,7 +9,7 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 type Placement = { top?: number; bottom?: number; left: number; width: number; maxHeight: number };
 
 /** Fixed position under (or above, if there is no room) the anchor; follows scroll and resize. */
-function usePlacement(anchor: React.RefObject<HTMLElement>, open: boolean, minWidth: number, preferredHeight: number) {
+export function usePlacement(anchor: React.RefObject<HTMLElement>, open: boolean, minWidth: number, preferredHeight: number, preferredSide: "auto" | "above" = "auto") {
   const [placement, setPlacement] = useState<Placement | null>(null);
   const update = useCallback(() => {
     const el = anchor.current;
@@ -21,12 +21,15 @@ function usePlacement(anchor: React.RefObject<HTMLElement>, open: boolean, minWi
     const left = Math.min(Math.max(8, r.left), vw - width - 8);
     const below = vh - r.bottom - 8;
     const above = r.top - 8;
-    if (below >= Math.min(preferredHeight, 240) || below >= above) {
+    if (preferredSide === "above" && above >= 160) {
+      // Leave room for the fixed AYRA header when opening above compact report controls.
+      setPlacement({ bottom: vh - r.top + 6, left, width, maxHeight: Math.min(preferredHeight, above - 64) });
+    } else if (below >= Math.min(preferredHeight, 240) || below >= above) {
       setPlacement({ top: r.bottom + 6, left, width, maxHeight: Math.max(160, Math.min(preferredHeight, below - 6)) });
     } else {
       setPlacement({ bottom: vh - r.top + 6, left, width, maxHeight: Math.max(160, Math.min(preferredHeight, above - 6)) });
     }
-  }, [anchor, minWidth, preferredHeight]);
+  }, [anchor, minWidth, preferredHeight, preferredSide]);
 
   useIsoLayoutEffect(() => {
     if (!open) return;

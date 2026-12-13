@@ -28,7 +28,7 @@ test.describe("NEW USER ACCEPTANCE — the first day ends", () => {
 
     // Home of a new account: the first-day greeting, the missions with their real reward, a row leads to its form
     await page.goto("/");
-    await expect(page.getByText("QuestTrader, твой путь начинается")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "QuestTrader", exact: true })).toBeVisible();
     const risk = page.getByRole("button", { name: /Контроль риска/ });
     await expect(risk).toContainText("+40 XP · +10 Coins");
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/d-05-home-new-390.png`, fullPage: true });
