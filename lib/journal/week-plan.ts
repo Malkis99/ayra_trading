@@ -22,8 +22,18 @@ export const WEEK_PLAN_LIMITS = {
   maxTradingDays: 7,
 } as const;
 
-/** The seven calendar days of a week as YYYY-MM-DD keys (date arithmetic on keys, no device time zone). */
-export const weekDays = (weekStartDate: string) => Array.from({ length: 7 }, (_, i) => addDaysToKey(weekStartDate, i));
+/** A real calendar date in YYYY-MM-DD form that falls on a Monday. A damaged record may hold any value here. */
+export function validWeekStart(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const at = Date.parse(`${value}T12:00:00Z`);
+  return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === value && new Date(at).getUTCDay() === 1;
+}
+
+/**
+ * The seven calendar days of a week as YYYY-MM-DD keys (date arithmetic on keys, no device time zone).
+ * An invalid week start gives no days instead of throwing, so a damaged record cannot break validation or the page.
+ */
+export const weekDays = (weekStartDate: unknown): string[] => (validWeekStart(weekStartDate) ? Array.from({ length: 7 }, (_, i) => addDaysToKey(weekStartDate, i)) : []);
 
 /** Trades store instruments UPPERCASE without spaces; the week list uses the same form. */
 export const normalizeWeekInstrument = (value: string) => value.toUpperCase().replace(/\s+/g, "").slice(0, WEEK_PLAN_LIMITS.instrument);
@@ -41,7 +51,8 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
  */
 export function weekPlanValidation(record: WeekPlan): string[] {
   const errors: string[] = [];
-  const days = new Set(typeof record.weekStartDate === "string" ? weekDays(record.weekStartDate) : []);
+  // Without a valid week start no event day can be checked: any event then makes the shape unreadable.
+  const days = new Set(weekDays(record.weekStartDate));
   const shape =
     strings(record.priorities) &&
     strings(record.instruments) &&

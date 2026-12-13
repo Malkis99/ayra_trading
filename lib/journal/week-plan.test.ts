@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WeekPlan } from "./types";
-import { WEEK_PLAN_LIMITS, normalizeWeekInstrument, weekDays, weekPlanValidation } from "./week-plan";
+import { WEEK_PLAN_LIMITS, normalizeWeekInstrument, validWeekStart, weekDays, weekPlanValidation } from "./week-plan";
 import { isPlanRecord, planValidation } from "./plan-validation";
 import { mergePlan, PlanConflict } from "./plan-persistence";
 import { additionsForRestore, parsePlanBackup, planBackup } from "./plan-backup";
@@ -45,6 +45,26 @@ describe("week validation", () => {
     expect(weekPlanValidation({ ...full, events: [{ id: "x", date: "2026-12-09", time: "25:00", text: "bad time" }] })).toContain("weekSections");
     expect(weekPlanValidation({ ...full, tasks: [{ id: "k", text: "t" } as never] })).toContain("weekSections");
     expect(weekPlanValidation({ ...full, instruments: [1 as never] })).toContain("weekSections");
+  });
+
+  it("rejects a damaged week start without throwing: malformed string, impossible date, not a Monday", () => {
+    for (const weekStartDate of ["not-a-date", "2026-1-07", "2026-02-30", "2026-13-01", "2026-12-09", "", 20261207 as never, null as never]) {
+      const damaged = { ...full, weekStartDate };
+      expect(validWeekStart(weekStartDate)).toBe(false);
+      expect(weekDays(weekStartDate)).toEqual([]);
+      expect(() => planValidation(damaged)).not.toThrow();
+      expect(planValidation(damaged)).toContain("weekStartDate");
+      // Its events cannot be placed in a week, so the record is reported as unreadable instead of being edited.
+      expect(weekPlanValidation(damaged)).toContain("weekSections");
+      expect(weekPlanValidation({ ...damaged, events: undefined })).toEqual([]);
+      expect(isPlanRecord(damaged, "week")).toBe(false);
+    }
+    expect(validWeekStart("2026-12-07")).toBe(true);
+  });
+
+  it("refuses a backup with a damaged week start as invalid, not with an exception from date arithmetic", () => {
+    const file = JSON.parse(JSON.stringify(planBackup({ plans: [], weekPlans: [{ ...full, weekStartDate: "2026-02-30" }] }, new Date(at))));
+    expect(() => parsePlanBackup(file)).toThrow("Invalid record");
   });
 
   it("marks an out-of-range limit as weekLimits, keeping the record editable", () => {

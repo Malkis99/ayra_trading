@@ -135,6 +135,48 @@ test("two tabs editing different week sections keep both changes", async ({ page
   expect(await week(page, "2026-12-07")).toMatchObject({ goals: ["Shared"], tasks: [{ text: "From tab A" }], review: { improve: "From tab B" } });
 });
 
+test("the weekly loss unit can be chosen before the value; nothing is saved until a value is entered", async ({ page }) => {
+  const d = ru;
+  await seed(page, "ru"); await page.setViewportSize({ width: 390, height: 900 });
+  await openWeek(page, d);
+  await open(page, "week-limits");
+  const loss = page.locator("#week-max-loss"), percent = page.getByRole("radio", { name: "%" });
+  await expect(loss).toHaveValue("");
+  await percent.click();
+  await expect(percent).toBeChecked();
+  // Choosing the unit alone creates no limit and no week record.
+  expect(await week(page, "2026-12-07")).toBeUndefined();
+  await loss.fill("2.5");
+  await expect(percent).toBeChecked();
+  await expect(status(page)).toHaveText(d.journal.planWorkspace.saved);
+  expect((await week(page, "2026-12-07")).limits).toEqual({ maxLoss: { type: "percent", value: 2.5 } });
+  // Clearing the value removes the limit but keeps the chosen unit for the next value.
+  await loss.fill("");
+  await expect(status(page)).toHaveText(d.journal.planWorkspace.saved);
+  expect((await week(page, "2026-12-07")).limits?.maxLoss).toBeUndefined();
+  await expect(percent).toBeChecked();
+  await loss.fill("3");
+  await expect(status(page)).toHaveText(d.journal.planWorkspace.saved);
+
+  await page.reload(); await openWeek(page, d);
+  await expect(page.getByTestId("week-limits")).toHaveAttribute("open", "");
+  await expect(loss).toHaveValue("3");
+  await expect(percent).toBeChecked();
+  expect((await week(page, "2026-12-07")).limits).toEqual({ maxLoss: { type: "percent", value: 3 } });
+});
+
+test("weeks with a damaged start date do not break the page and survive edits of another week", async ({ page }) => {
+  const damaged = ["not-a-date", "2026-02-30", "2026-12-09"].map(weekStartDate => ({ weekStartDate, goals: ["Kept"], events: [{ id: "e", date: "2026-12-10", text: "x" }], createdAt: at, updatedAt: at }));
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await seed(page, "en", [legacy, ...damaged]); await page.setViewportSize({ width: 1440, height: 900 });
+  await openWeek(page, en);
+  await page.getByLabel(formatString(en.journal.weekPlan.goal, { n: 1 }), { exact: true }).fill("Valid week");
+  await expect(status(page)).toHaveText(en.journal.planWorkspace.saved);
+  const stored = (await journal(page)).weekPlans;
+  for (const record of damaged) expect(stored.find((w: { weekStartDate: string }) => w.weekStartDate === record.weekStartDate)).toMatchObject(record);
+  expect(errors).toEqual([]);
+});
+
 test("a week with a malformed section shows the protected record message and is not overwritten", async ({ page }) => {
   const broken = { weekStartDate: "2026-12-07", goals: [], tasks: "not a list", createdAt: at, updatedAt: at };
   await seed(page, "ru", [broken]); await page.setViewportSize({ width: 360, height: 800 });

@@ -310,7 +310,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     setRecoverable(rows => rows.filter(item => item.id !== row.id));
   };
 
-  const broken = planValidation(mode === 'day' ? dayPlan : weekPlanState).some(code => ['structure','bias','levels','events','checklist','review','goals','weekSections'].includes(code));
+  // A week with a damaged start date opens read-only too: the editor needs its seven days, and saving it is refused anyway.
+  const broken = planValidation(mode === 'day' ? dayPlan : weekPlanState).some(code => ['structure','bias','levels','events','checklist','review','goals','weekSections',...(mode === 'week' ? ['weekStartDate'] : [])].includes(code));
   if (broken) return <section className={styles.plan} data-testid="trading-plan"><p role="alert" className="text-sm text-danger">{dict.journal.planWorkspace.invalidRecord}</p><PlanBackupTools/></section>;
   return (
     <div className={styles.plan} data-testid="trading-plan">

@@ -1,6 +1,6 @@
 import type {TradingPlan,WeekPlan} from './types';
 import type {PlanRecord} from './plan-persistence';
-import {weekPlanValidation} from './week-plan';
+import {validWeekStart,weekPlanValidation} from './week-plan';
 export function validPlanDate(value:unknown):value is string {
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
  const at=Date.parse(value+'T12:00:00Z');return Number.isFinite(at)&&new Date(at).toISOString().slice(0,10)===value;
@@ -20,7 +20,7 @@ export function planValidation(record:PlanRecord):string[] {
   if(l&&!obj(l))errors.push('limits');
   if(l){for(const key of ['maxRiskPerTrade','maxDailyLoss']as const){const cap=l[key];if(cap&&(!obj(cap)||!['r','percent'].includes(String(cap.type))||typeof cap.value!=='number'||!Number.isFinite(cap.value)||cap.value<0||cap.type==='percent'&&cap.value>100))errors.push(key);}
    if(l.maxTrades!==undefined&&(typeof l.maxTrades!=='number'||!Number.isInteger(l.maxTrades)||l.maxTrades<0))errors.push('maxTrades');}
- }else{if(!validPlanDate(record.weekStartDate)||new Date(record.weekStartDate+'T12:00Z').getUTCDay()!==1)errors.push('weekStartDate');if(!Array.isArray(record.goals)||record.goals.some(item=>typeof item!=='string'))errors.push('goals');errors.push(...weekPlanValidation(record as WeekPlan));}
+ }else{if(!validWeekStart(record.weekStartDate))errors.push('weekStartDate');if(!Array.isArray(record.goals)||record.goals.some(item=>typeof item!=='string'))errors.push('goals');errors.push(...weekPlanValidation(record as WeekPlan));}
  for(const key of ['createdAt','updatedAt']as const)if(typeof record[key]!=='string'||!Number.isFinite(Date.parse(record[key]!)))errors.push(key);
  return errors;
 }

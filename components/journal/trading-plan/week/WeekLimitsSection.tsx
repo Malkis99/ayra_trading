@@ -15,6 +15,9 @@ const wholeNumber = (raw: string, max: number) => {
 /** Personal weekly limits and a note. Independent of Prop Rules; nothing here is checked against a broker. */
 export function WeekLimitsSection({ limits, onChange }: { limits: WeekLimits; onChange: (limits: WeekLimits) => void }) {
   const { dict } = useApp(), t = dict.journal.weekPlan;
+  // The unit chosen while the loss field is empty lives only here: no limit is saved until a value is entered.
+  const [emptyUnit, setEmptyUnit] = React.useState<"r" | "percent">("r");
+  const unit = limits.maxLoss?.type ?? emptyUnit;
   return (
     <div className="space-y-3">
       <p className="text-xs text-mu">{t.limitsHint}</p>
@@ -30,14 +33,15 @@ export function WeekLimitsSection({ limits, onChange }: { limits: WeekLimits; on
               value={limits.maxLoss?.value ?? ""}
               onChange={e => {
                 const value = e.target.value ? parseFloat(e.target.value) : undefined;
-                onChange({ ...limits, maxLoss: value != null && Number.isFinite(value) ? { type: limits.maxLoss?.type ?? "r", value } : undefined });
+                if (value == null || !Number.isFinite(value)) setEmptyUnit(unit);
+                onChange({ ...limits, maxLoss: value != null && Number.isFinite(value) ? { type: unit, value } : undefined });
               }}
               className="input min-w-0 flex-1 text-xs"
             />
             <Segmented<"r" | "percent">
               name={t.maxLoss}
-              value={limits.maxLoss?.type ?? "r"}
-              onChange={type => onChange({ ...limits, maxLoss: limits.maxLoss ? { ...limits.maxLoss, type } : undefined })}
+              value={unit}
+              onChange={type => (limits.maxLoss ? onChange({ ...limits, maxLoss: { ...limits.maxLoss, type } }) : setEmptyUnit(type))}
               className="w-28 flex-none"
               options={[
                 { value: "r", label: "R", tone: "neutral" },
