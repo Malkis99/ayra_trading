@@ -69,11 +69,10 @@ export function ChartViewSettings({ open, onClose, value, onChange }: { open: bo
           </div>
         )}
         <div data-testid="market-chart-view-drawing">
-          <Toggle label={t.drawing} description={t.drawingHint} checked={value.drawing} onChange={(drawing) => set({ drawing })} />
+          <Toggle label={t.drawing} checked={value.drawing} onChange={(drawing) => set({ drawing })} />
         </div>
         <fieldset className="space-y-1.5" data-testid="market-chart-view-clock">
           <legend className="text-sm font-medium text-tx">{t.clock}</legend>
-          <p className="text-xs text-mu">{t.clockHint}</p>
           <div role="radiogroup" aria-label={t.clock} className="grid gap-1.5">
             {CLOCK_PLACES.map((place) => (
               <button
@@ -83,7 +82,7 @@ export function ChartViewSettings({ open, onClose, value, onChange }: { open: bo
                 aria-checked={value.clock === place}
                 onClick={() => set({ clock: place })}
                 className={cn(
-                  "flex items-center gap-2 rounded-md border px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi",
+                  "flex min-h-[44px] items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi",
                   value.clock === place ? "border-vi/70 bg-pri/25 text-tx" : "border-line text-mu hover:text-tx"
                 )}
                 data-testid={`market-chart-view-clock-${place}`}

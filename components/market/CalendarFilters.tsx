@@ -21,7 +21,7 @@ const LEVEL_TONE: Record<Importance, { dot: string; on: string }> = {
   low: { dot: "bg-mu", on: "border-mu/70 bg-mu/15 text-tx" },
 };
 
-const chip = "rounded-full border px-2.5 py-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
+const chip = "min-h-[44px] rounded-xl border px-2 py-1 md:min-h-9 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
 const chipOff = "border-line text-mu hover:border-vi/50 hover:text-tx";
 
 /**
@@ -38,14 +38,14 @@ export function CalendarFilters({ prefs, onChange }: { prefs: CalendarNewsPrefs;
   const summary = `${prefs.importance.map((i) => t.levels[i]).join(", ")} · ${prefs.countries.map((c) => t.countryNames[c]).join(", ")}`;
 
   return (
-    <div className="rounded-xl border border-line bg-s1 p-3" data-testid="market-calendar-filters">
-      <div className="grid gap-3 md:grid-cols-[auto_minmax(0,1fr)] md:gap-6">
+    <div className="rounded-xl border border-line bg-s1 p-2 md:p-3" data-testid="market-calendar-filters">
+      <div className="grid gap-2 md:grid-cols-[auto_minmax(0,1fr)] md:gap-6">
         <fieldset className="min-w-0 space-y-1.5" data-testid="market-calendar-importance">
           <legend className="sr-only">{t.importance}</legend>
           <div className="flex h-5 items-center text-[11px] font-semibold uppercase tracking-wide text-mu" aria-hidden="true">
             {t.importance}
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="grid grid-cols-3 gap-1 md:flex md:flex-wrap md:gap-1.5">
             {IMPORTANCE.map((i) => {
               const on = prefs.importance.includes(i);
               const last = on && prefs.importance.length === 1;
@@ -56,7 +56,7 @@ export function CalendarFilters({ prefs, onChange }: { prefs: CalendarNewsPrefs;
                   aria-pressed={on}
                   title={last ? t.lastStays : undefined}
                   onClick={() => onChange({ ...prefs, importance: toggleIn(prefs.importance, i, IMPORTANCE) })}
-                  className={cn(chip, "inline-flex items-center gap-1.5", on ? LEVEL_TONE[i].on : chipOff)}
+                  className={cn(chip, "inline-flex items-center justify-center gap-1 px-1 md:px-3", on ? LEVEL_TONE[i].on : chipOff)}
                   data-testid={`market-calendar-importance-${i}`}
                   data-level={i}
                 >
@@ -135,7 +135,7 @@ export function CalendarFilters({ prefs, onChange }: { prefs: CalendarNewsPrefs;
         </fieldset>
       </div>
 
-      <p className="mt-2.5 border-t border-line/60 pt-2 text-[11px] leading-snug text-mu" data-testid="market-calendar-summary">
+      <p className="mt-2 border-t border-line/60 pt-2 text-[11px] leading-snug text-mu" data-testid="market-calendar-summary">
         <span className="font-semibold text-tx">{t.chosen}</span> {summary}
       </p>
     </div>
