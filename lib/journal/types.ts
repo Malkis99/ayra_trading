@@ -411,12 +411,52 @@ export interface TradingPlan extends SyncMeta {
   updatedAt: string; // ISO String
 }
 
+/** An event the person marks for the week (no calendar import). `date` is a day of that week. */
+export interface WeekEventItem {
+  id: string;
+  date: string; // YYYY-MM-DD within the week
+  time?: string; // HH:MM, optional
+  text: string;
+}
+
+/** A small weekly task with its own completion mark. */
+export interface WeekTaskItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+/** Personal weekly limits: the person's own guide, never prop-firm rules or broker limits. */
+export interface WeekLimits {
+  maxLoss?: RiskLimit;
+  maxTrades?: number;
+  maxTradingDays?: number; // 1-7
+  note?: string;
+}
+
+/** End-of-week reflection; `WeekPlan.summary` stays the overall result. */
+export interface WeekReview {
+  whatWorked?: string;
+  mistakes?: string;
+  improve?: string;
+}
+
+/**
+ * PLAN2-W: every field after `summary` is optional and additive, so weeks saved before it open and save unchanged.
+ * Limits are in lib/journal/week-plan.ts (WEEK_PLAN_LIMITS).
+ */
 export interface WeekPlan extends SyncMeta {
   planRevision?: string;
   weekStartDate: string; // YYYY-MM-DD (Monday)
-  goals: string[]; // Max 3, each max 120 chars
-  focus?: string; // Strategy ID or custom text
-  summary?: string; // Max 500 chars
+  goals: string[]; // each max 120 chars
+  focus?: string; // Main focus, custom text (legacy values may hold a strategy ID)
+  summary?: string; // Max 500 chars, overall result of the week
+  priorities?: string[];
+  instruments?: string[]; // UPPERCASE without spaces
+  events?: WeekEventItem[];
+  limits?: WeekLimits;
+  tasks?: WeekTaskItem[];
+  review?: WeekReview;
   createdAt: string; // ISO String
   updatedAt: string; // ISO String
 }
