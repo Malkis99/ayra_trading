@@ -1,12 +1,13 @@
-"use client";
-
+import { cookies } from "next/headers";
 import Link from "next/link";
-import { Card, buttonClasses } from "@/components/ui";
-import { useApp } from "@/lib/context";
+import { Card } from "@/components/ui/Card";
+import { buttonClasses } from "@/components/ui/Button";
+import { getDictionary } from "@/lib/i18n";
 
 export default function NotFound() {
-  const { dict } = useApp();
-  const t = dict.notFoundPage;
+  // The root fallback is loaded for other routes, including read-only diagnostics.
+  const lang = cookies().get("NEXT_LOCALE")?.value === "en" ? "en" : "ru";
+  const t = getDictionary(lang).notFoundPage;
 
   return (
     <Card as="section" className="mx-auto my-6 max-w-xl space-y-3 text-center">
