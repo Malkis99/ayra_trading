@@ -36,7 +36,7 @@ export function SettingsMenu({ active }: { active: SettingsSection }) {
             href={settingsHref(s)}
             aria-current={current ? "page" : undefined}
             className={cn(
-              "flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi",
+              "flex min-h-[44px] items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi",
               current ? "bg-pri/30 font-semibold text-tx" : "text-mu hover:bg-s2/60 hover:text-tx"
             )}
           >

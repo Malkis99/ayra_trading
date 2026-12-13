@@ -77,7 +77,7 @@ test.describe("Settings by sections", () => {
 
     // unknown section: the usual «not found» page (Next streams it with status 200, like other not-found pages inside a layout)
     await page.goto("/settings/nothing-here");
-    await expect(page.getByText("This page could not be found")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "404 · Страница не найдена", exact: true })).toBeVisible();
     await expect(page.getByTestId("settings-menu")).toHaveCount(0);
   });
 
