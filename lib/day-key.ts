@@ -33,17 +33,26 @@ export function dayKeyInZone(date: Date, timeZone?: string | null): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+/**
+ * UTC midnight of a calendar date. setUTCFullYear keeps years 0–99 literal; Date.UTC would map them to 1900–1999.
+ * Identical to Date.UTC for every year from 100 on.
+ */
+function utcDate(y: number, m: number, d: number): Date {
+  const t = new Date(0);
+  t.setUTCFullYear(y, m - 1, d);
+  return t;
+}
+
 /** The day `n` days after `key` (n may be negative). */
 export function addDaysToKey(key: string, n: number): string {
   const [y, m, d] = key.split("-").map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d + n));
-  return t.toISOString().slice(0, 10);
+  return utcDate(y, m, d + n).toISOString().slice(0, 10);
 }
 
 /** 0 = Monday … 6 = Sunday. */
 export function weekdayOfKey(key: string): number {
   const [y, m, d] = key.split("-").map(Number);
-  return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+  return (utcDate(y, m, d).getUTCDay() + 6) % 7;
 }
 
 /** Monday of the week that contains `key`. */

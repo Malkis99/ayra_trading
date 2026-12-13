@@ -36,4 +36,48 @@ describe("game day key (account time zone)", () => {
     expect(mondayOfKey("2026-11-15")).toBe("2026-11-09");
     expect(mondayOfKey("2026-11-16")).toBe("2026-11-16");
   });
+
+  // Independent proleptic Gregorian arithmetic (days since 1970-01-01), no Date involved.
+  const daysFromCivil = (y: number, m: number, d: number) => {
+    y -= m <= 2 ? 1 : 0;
+    const era = Math.floor(y / 400), yoe = y - era * 400, doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+    return era * 146097 + yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy - 719468;
+  };
+  const civil = (z: number) => {
+    z += 719468;
+    const era = Math.floor(z / 146097), doe = z - era * 146097;
+    const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+    const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100)), mp = Math.floor((5 * doy + 2) / 153);
+    const d = doy - Math.floor((153 * mp + 2) / 5) + 1, m = mp + (mp < 10 ? 3 : -9), y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+    return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  };
+  const keyDays = (key: string) => { const [y, m, d] = key.split("-").map(Number); return daysFromCivil(y, m, d); };
+
+  it("keeps years 0000-0099 literal (Date.UTC maps them to 1900-1999), across year ends and leap days", () => {
+    expect(addDaysToKey("0099-01-05", 0)).toBe("0099-01-05");
+    expect(addDaysToKey("0099-01-05", 6)).toBe("0099-01-11");
+    expect(addDaysToKey("0099-12-31", 1)).toBe("0100-01-01");
+    expect(addDaysToKey("0004-02-28", 1)).toBe("0004-02-29"); // leap year
+    expect(addDaysToKey("0100-02-28", 1)).toBe("0100-03-01"); // century, not leap
+    expect(addDaysToKey("0400-02-28", 1)).toBe("0400-02-29"); // every 400 years: leap
+    for (let z = daysFromCivil(0, 1, 1); z <= daysFromCivil(120, 12, 31); z++) {
+      const key = civil(z);
+      expect(addDaysToKey(key, 0)).toBe(key);
+      expect(addDaysToKey(key, 1)).toBe(civil(z + 1));
+      expect(addDaysToKey(key, 7)).toBe(civil(z + 7));
+      expect(weekdayOfKey(key)).toBe(((z + 3) % 7 + 7) % 7); // 1970-01-01 was a Thursday
+    }
+  });
+
+  it("is unchanged for years 100-9999: the same keys as the previous Date.UTC arithmetic", () => {
+    const previousAdd = (key: string, n: number) => { const [y, m, d] = key.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+    const previousWeekday = (key: string) => { const [y, m, d] = key.split("-").map(Number); return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; };
+    const check = (key: string) => {
+      for (const n of [-400, -8, -7, -1, 0, 1, 6, 7, 366]) expect(addDaysToKey(key, n)).toBe(previousAdd(key, n));
+      expect(weekdayOfKey(key)).toBe(previousWeekday(key));
+      expect(mondayOfKey(key)).toBe(civil(keyDays(key) - previousWeekday(key)));
+    };
+    for (let z = daysFromCivil(1899, 12, 1); z <= daysFromCivil(2101, 1, 31); z++) check(civil(z)); // every day in real use
+    for (let z = daysFromCivil(501, 6, 1); z <= daysFromCivil(9998, 1, 1); z += 997) check(civil(z)); // sampled
+  });
 });

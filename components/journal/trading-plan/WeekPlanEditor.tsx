@@ -1,122 +1,95 @@
 "use client";
 
 import React from "react";
-import { Plus, Trash2 } from "lucide-react";
 import { useApp } from "@/lib/context";
+import { formatString } from "@/lib/i18n";
 import type { WeekPlan } from "@/lib/journal/types";
+import { WEEK_PLAN_LIMITS } from "@/lib/journal/week-plan";
 import type { WeekPlanUpdate } from "./types";
+import { WeekSection } from "./week/WeekSection";
+import { WeekTextList } from "./week/WeekTextList";
+import { WeekInstruments } from "./week/WeekInstruments";
+import { WeekEvents } from "./week/WeekEvents";
+import { WeekLimitsSection } from "./week/WeekLimitsSection";
+import { WeekTasks } from "./week/WeekTasks";
+import { WeekReviewSection } from "./week/WeekReviewSection";
 
-/** Week plan: up to 3 goals, focus and summary. */
-export function WeekPlanEditor({ plan, update }: { plan: WeekPlan; update: WeekPlanUpdate }) {
-  const { dict } = useApp();
-  const handleAddWeekGoal = () => {
-    if (plan.goals.length >= 3) return;
-    update((prev) => ({
-      ...prev,
-      goals: [...prev.goals, ""],
-    }));
-  };
+const filled = (value: unknown) => typeof value === "string" ? value.trim().length > 0 : value !== undefined && value !== null;
 
-  const handleUpdateWeekGoal = (index: number, val: string) => {
-    update((prev) => {
-      const nextGoals = [...prev.goals];
-      nextGoals[index] = val.slice(0, 120);
-      return { ...prev, goals: nextGoals };
-    });
-  };
-
-  const handleDeleteWeekGoal = (index: number) => {
-    update((prev) => ({
-      ...prev,
-      goals: prev.goals.filter((_, i) => i !== index),
-    }));
-  };
-
+/**
+ * Week plan (PLAN2-W): goals, priorities, instruments, events, personal limits, tasks and review. Every section is
+ * optional; weeks saved before PLAN2-W keep goals, focus and summary exactly as they were.
+ */
+export function WeekPlanEditor({ plan, update, todayStr }: { plan: WeekPlan; update: WeekPlanUpdate; todayStr: string }) {
+  const { dict } = useApp(), t = dict.journal.weekPlan, tp = dict.journal.tradingPlan;
+  const priorities = plan.priorities ?? [], instruments = plan.instruments ?? [], events = plan.events ?? [], tasks = plan.tasks ?? [];
+  const limits = plan.limits ?? {}, review = plan.review ?? {};
+  const countOf = (n: number, max: number) => (n ? formatString(t.count, { n, max }) : t.empty);
+  const limitsFilled = [limits.maxLoss, limits.maxTrades, limits.maxTradingDays, limits.note].some(filled);
+  const reviewFilled = [review.whatWorked, review.mistakes, review.improve, plan.summary].some(filled);
   return (
-        <div className="card p-5 space-y-4 border border-line">
-          <div className="flex justify-between items-center border-b border-line pb-3">
-            <h4 className="font-serif font-bold text-base text-tx">
-              {dict.journal.tradingPlan.weekPlanTitle}
-            </h4>
-          </div>
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2" data-testid="week-plan">
+      <WeekSection id="week-goals" title={t.goals} hint={t.goalsHint} meta={countOf(plan.goals.length, WEEK_PLAN_LIMITS.goals)} defaultOpen>
+        <WeekTextList
+          items={plan.goals}
+          onChange={goals => update(prev => ({ ...prev, goals }))}
+          limit={WEEK_PLAN_LIMITS.goals}
+          maxLength={WEEK_PLAN_LIMITS.rowText}
+          itemLabel={t.goal}
+          removeLabel={t.removeGoal}
+          addLabel={t.addGoal}
+          placeholder={tp.weekGoalPlaceholder}
+          emptyText={t.empty}
+          limitText={t.limitReached}
+        />
+      </WeekSection>
 
-          {/* Week Goals (Up to 3) */}
-          <div className="space-y-2">
-            <div className="flex justify-between items-center">
-              <label className="text-xs font-bold text-tx">
-                {dict.journal.tradingPlan.weekGoalsUpTo3}
-              </label>
-              {plan.goals.length < 3 && (
-                <button
-                  onClick={handleAddWeekGoal}
-                  className="btn-ghost text-xs py-1 px-2.5 flex items-center gap-1 font-medium text-acc"
-                >
-                  <Plus size={13} />
-                  <span>{dict.journal.addBtn}</span>
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              {plan.goals.map((goal, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-mu w-5">{idx + 1}.</span>
-                  <input
-                    type="text"
-                    value={goal}
-                    onChange={(e) => handleUpdateWeekGoal(idx, e.target.value)}
-                    aria-label={`${dict.journal.planPresentation.weekGoal} ${idx + 1}`}
-                    placeholder={dict.journal.tradingPlan.weekGoalPlaceholder}
-                    className="input text-xs flex-1"
-                  />
-                  {plan.goals.length > 1 && (
-                    <button
-                      onClick={() => handleDeleteWeekGoal(idx)}
-                      aria-label={`${dict.journal.planPresentation.removeGoal} ${idx + 1}`}
-                      className="min-h-[44px] min-w-[44px] rounded text-mu hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Week Focus */}
-          <div className="space-y-1">
-            <label htmlFor="plan-week-focus" className="text-xs font-bold text-tx block">
-              {dict.journal.tradingPlan.weekFocusLabel}
-            </label>
-            <input
-              id="plan-week-focus"
-              type="text"
-              value={plan.focus || ""}
-              onChange={(e) =>
-                update((prev) => ({ ...prev, focus: e.target.value.slice(0, 200) }))
-              }
-              placeholder={dict.journal.tradingPlan.weekFocusPlaceholder}
-              className="input text-xs w-full"
-            />
-          </div>
-
-          {/* Week Summary */}
-          <div className="space-y-1">
-            <label htmlFor="plan-week-summary" className="text-xs font-bold text-tx block">
-              {dict.journal.tradingPlan.weekSummaryLabel}
-            </label>
-            <textarea
-              id="plan-week-summary"
-              value={plan.summary || ""}
-              onChange={(e) =>
-                update((prev) => ({ ...prev, summary: e.target.value.slice(0, 500) }))
-              }
-              maxLength={500}
-              rows={4}
-              placeholder={dict.journal.tradingPlan.weekSummaryPlaceholder}
-              className="input text-xs w-full"
-            />
-          </div>
+      <WeekSection id="week-priorities" title={t.priorities} hint={t.prioritiesHint} meta={priorities.length ? countOf(priorities.length, WEEK_PLAN_LIMITS.priorities) : undefined} defaultOpen={filled(plan.focus) || priorities.length > 0}>
+        <div>
+          <label htmlFor="plan-week-focus" className="mb-1 block text-xs font-semibold text-mu">{t.mainFocus}</label>
+          <input
+            id="plan-week-focus"
+            type="text"
+            value={plan.focus || ""}
+            maxLength={WEEK_PLAN_LIMITS.focus}
+            onChange={e => update(prev => ({ ...prev, focus: e.target.value.slice(0, WEEK_PLAN_LIMITS.focus) }))}
+            placeholder={tp.weekFocusPlaceholder}
+            className="input w-full text-xs"
+          />
         </div>
+        <WeekTextList
+          items={priorities}
+          onChange={next => update(prev => ({ ...prev, priorities: next }))}
+          limit={WEEK_PLAN_LIMITS.priorities}
+          maxLength={WEEK_PLAN_LIMITS.rowText}
+          itemLabel={t.priority}
+          removeLabel={t.removePriority}
+          addLabel={t.addPriority}
+          placeholder={t.priorityPlaceholder}
+          emptyText=""
+          limitText={t.limitReached}
+        />
+      </WeekSection>
+
+      <WeekSection id="week-instruments" title={t.instruments} hint={t.instrumentsHint} meta={countOf(instruments.length, WEEK_PLAN_LIMITS.instruments)} defaultOpen={instruments.length > 0}>
+        <WeekInstruments items={instruments} onChange={next => update(prev => ({ ...prev, instruments: next }))} />
+      </WeekSection>
+
+      <WeekSection id="week-events" title={t.events} hint={t.eventsHint} meta={countOf(events.length, WEEK_PLAN_LIMITS.events)} defaultOpen={events.length > 0}>
+        <WeekEvents weekStartDate={plan.weekStartDate} todayStr={todayStr} items={events} onChange={next => update(prev => ({ ...prev, events: next }))} />
+      </WeekSection>
+
+      <WeekSection id="week-limits" title={t.limits} hint={t.limitsShort} defaultOpen={limitsFilled}>
+        <WeekLimitsSection limits={limits} onChange={next => update(prev => ({ ...prev, limits: next }))} />
+      </WeekSection>
+
+      <WeekSection id="week-tasks" title={t.tasks} hint={t.tasksHint} meta={tasks.length ? formatString(t.tasksDone, { done: tasks.filter(task => task.done).length, total: tasks.length }) : t.empty} defaultOpen={tasks.length > 0}>
+        <WeekTasks items={tasks} onChange={next => update(prev => ({ ...prev, tasks: next }))} />
+      </WeekSection>
+
+      <WeekSection id="week-review" title={t.review} hint={t.reviewHint} defaultOpen={reviewFilled} className="lg:col-span-2">
+        <WeekReviewSection plan={plan} update={update} />
+      </WeekSection>
+    </div>
   );
 }
