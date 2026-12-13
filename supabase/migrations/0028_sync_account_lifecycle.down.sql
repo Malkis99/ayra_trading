@@ -32,5 +32,6 @@ DROP FUNCTION IF EXISTS sync_internal.control_invariants();
 DROP FUNCTION IF EXISTS sync_internal.control_delete_guard();
 DROP FUNCTION IF EXISTS sync_internal.refuse_truncate();
 DROP FUNCTION IF EXISTS sync_internal.immutable_environment();
+DROP FUNCTION IF EXISTS sync_internal.require_read_committed();
 DROP SCHEMA IF EXISTS sync_internal;
 COMMIT;

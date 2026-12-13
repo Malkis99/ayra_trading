@@ -22,7 +22,7 @@ CREATE TEMP TABLE seen(k text PRIMARY KEY, v bigint NOT NULL);
 SELECT pg_temp.check_true((SELECT bool_and(NOT has_function_privilege(r,f,'EXECUTE'))
   FROM unnest(ARRAY['anon','authenticated','service_role']) r,
        unnest(ARRAY['sync_internal.control_invariants()','sync_internal.control_delete_guard()','sync_internal.refuse_truncate()',
-                    'sync_internal.lock_account(uuid,text,bigint,integer,integer)']) f),'internal helpers not API callable');
+                    'sync_internal.lock_account(uuid,text,bigint,integer,integer)','sync_internal.require_read_committed()']) f),'internal helpers not API callable');
 SELECT pg_temp.check_true((SELECT bool_and(NOT has_function_privilege(r,'public.sync_account_control(text,integer,integer)','EXECUTE'))
   FROM unnest(ARRAY['anon','service_role']) r),'read RPC only for authenticated');
 SELECT pg_temp.check_true((SELECT bool_and(NOT has_sequence_privilege(r,s,'USAGE') AND NOT has_sequence_privilege(r,s,'UPDATE'))

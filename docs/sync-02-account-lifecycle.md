@@ -26,6 +26,29 @@
 | I8 | Revision однозначно определяет metadata | Выданные revisions чётные (INCREMENT 2), выведенная revision deleted нечётная: они никогда не совпадают. Пара (lifecycle, epoch) меняется ⇒ новая revision; no-op её не меняет; abort откатывает состояние (значение sequence просто пропускается) |
 | I9 | Reset выдаёт новый epoch | Вход в `resetting` из другого состояния — epoch из sequence (строго выше любого выданного); в остальных переходах epoch неизменен |
 | I10 | Identity неизменна | `user_id`, `project`, `schema_version` нельзя изменить |
+| I11 | Барьер и lifecycle работают только в READ COMMITTED | `sync_internal.require_read_committed()` первым действием в `lock_account`, `sync_account_control` и trigger `control_invariants`. Иной уровень → `sync_isolation_unsupported` (SQLSTATE `0A000`) до любой блокировки, чтения и записи |
+
+## Поддерживаемая изоляция
+
+**Поддерживается только READ COMMITTED** (уровень PostgreSQL по умолчанию; PostgREST/Supabase RPC по умолчанию выполняются в нём).
+
+Почему: барьер упорядочивает работу advisory- и row-блокировками, а затем должен прочитать то, что зафиксировал держатель блокировки (маркер удаления, новый epoch). В READ COMMITTED каждый оператор функции получает новый snapshot. В REPEATABLE READ и SERIALIZABLE snapshot фиксируется первым запросом транзакции: блокировка лишь упорядочивает выполнение, но не обновляет snapshot. Воспроизведено на PostgreSQL 16: транзакция A (REPEATABLE READ) берёт snapshot; B создаёт маркер удаления и фиксирует; A вызывает `lock_account` со старым epoch, и прежний код **разрешал запись**.
+
+Решение — fail-closed контракт, а не скрытое изменение уровня. Уровень уже начатой транзакции изменить нельзя, поэтому helper отказывает сам, до блокировок. Это относится к:
+- `sync_internal.lock_account` — барьер записи;
+- trigger `control_invariants` — любой INSERT/UPDATE `account_control` (provisioning, reset, смена lifecycle): guard 0027 со старым snapshot не увидел бы маркер;
+- `public.sync_account_control` — чтение: старый snapshot мог бы отдать active после подтверждённого удаления.
+
+Каскадное удаление (`DELETE auth.users`) не ограничено: удалить данные можно при любом уровне.
+
+### Требования к будущим SYNC-03 writers
+
+1. Транзакция — READ COMMITTED. Не выполнять `SET TRANSACTION ISOLATION LEVEL …` выше; не вызывать барьер из транзакций REPEATABLE READ/SERIALIZABLE.
+2. Первым sync-действием транзакции вызвать `lock_account` (он берёт shared deletion lock и `FOR UPDATE` строки). Никаких доменных чтений для принятия решений до него.
+3. Доменная запись, receipt и cursor — в той же транзакции, после `lock_account`. ACK — только после commit.
+4. `sync_isolation_unsupported`, `sync_epoch_mismatch`, `sync_account_deleted`, `sync_lifecycle_blocked` — окончательный отказ этой транзакции; повтор только новой транзакцией после нового чтения control.
+
+Гарантии барьера в READ COMMITTED: запись не фиксируется после подтверждённого маркера удаления, со старым epoch после подтверждённого reset или при lifecycle ≠ active. Удаление и reset, начавшиеся во время записи, ждут её commit.
 
 Гарантия I2 — «монотонность для любой записи одного UID». Старый клиент с epoch E и revision R не может снова получить право записи: любая пересозданная запись имеет epoch > E, а ответ — revision > R. Это защищает и от DELETE+INSERT ошибочного provisioner, и от редкого пересоздания auth-пользователя с тем же UUID.
 
@@ -125,10 +148,12 @@ Down отказывается работать, если environment или acco
 | Все unit-тесты | 290 файлов, **2997 PASS**, 1 skipped |
 | Целевые unit (`lib/sync`, economy-scope, account-deletion handler, source-scanner, storage-access) | 10 файлов, **161/161 PASS** |
 | PGlite migration suite (`node scripts/test-migrations.mjs`): Production-shaped и полная Q4 цепочка, down → up | ALL PASS |
-| Реальный PostgreSQL: `scripts/test-deletion-production-chain.sh` → `test-sync-lifecycle-postgres.sh` → `test-sync-reads-postgres.sh` → `test-sync-rollback-postgres.sh` | **20/20 PASS**, включая account deletion/reauth, risk race, coverage |
+| Реальный PostgreSQL: `scripts/test-deletion-production-chain.sh` → `test-sync-lifecycle-postgres.sh` → `test-sync-reads-postgres.sh` → `test-sync-isolation-postgres.sh` → `test-sync-rollback-postgres.sh` (обязательный CI job `db-concurrency`) | **27/27 PASS**, включая account deletion/reauth, risk race, coverage |
+| Изоляция, две сессии (`test-sync-isolation-postgres.sh`) | REPEATABLE READ со старым snapshot после удаления — отказ без записи; SERIALIZABLE — отказ; READ COMMITTED после подтверждённого удаления — `sync_account_deleted`; READ COMMITTED после подтверждённого reset — `sync_epoch_mismatch`, новый epoch пишет; lifecycle UPDATE и read в RR/SERIALIZABLE — отказ; штатная запись active — commit; каскад удаляет всё. Порядки write/delete, write/reset и rollback — в lifecycle- и rollback-harness |
 | Обновление с pre-release кандидата, `TRUNCATE auth.users CASCADE`, каскад в REPEATABLE READ | PASS (ручная проверка) |
 
 RED → GREEN:
+- Изоляция (13.12, после второго аудита): на HEAD `030a24d` новый двухсессионный тест падает — `FAIL stale REPEATABLE READ writer committed after deletion`, probe-запись зафиксирована. С `require_read_committed` — PASS.
 - Новый SQL-тест на старой миграции: переданный `data_epoch` принят (`expected "sync_epoch_server_only", got <NULL>`). На новой — PASS.
 - Новый concurrency-тест чтения на старой миграции: `canceling statement due to statement timeout … while locking tuple … FOR SHARE`. На новой — PASS.
 - Новый unit-тест API на старом `control-api.ts`: «missing control → 404» падает (было 503). На новом — PASS.
@@ -143,6 +168,7 @@ Playwright `e2e-supabase` (sync-control, account-deletion, auth-logout-race) л�
 - Формат ошибки PostgREST для `RAISE … ERRCODE '55000'` (`code`/`message`) взят из документации PostgREST и supabase-js; на живом проекте не проверен.
 - Права sequences и default privileges Supabase для схемы `sync_internal` проверены только на stub-ролях.
 - 0028 требует 0023/0024/0027. Применение в Production — отдельное решение владельца с runbook.
+- Уровень изоляции RPC: предполагается READ COMMITTED по умолчанию PostgREST/Supabase. Если проект настроит иной `default_transaction_isolation`, чтение и барьер будут отказывать (`sync_isolation_unsupported` → API 503), а не пропускать запись. На живом проекте не проверено.
 
 ## Ограничения и зависимости
 
@@ -156,3 +182,4 @@ Playwright `e2e-supabase` (sync-control, account-deletion, auth-logout-race) л�
 - 10.12: первая версия (`2056709`).
 - 11.12: исправления ревью (`8a6f68d`): серверная `control_revision`, schema 2, порядок DDL-locks в down.
 - 13.12: hardening по независимому аудиту: глобальные серверные счётчики, запрет DELETE/TRUNCATE, `deleted` только из маркера удаления (trigger на `account_deletions` удалён), чтение без блокировки строки, отдельный код `control_not_provisioned`, исправлена проверка обновления (EXECUTE не устанавливает FOUND).
+- 13.12 (второй аудит): барьер, чтение и lifecycle-trigger требуют READ COMMITTED и отказывают иначе (stale snapshot в REPEATABLE READ разрешал запись после удаления); двухсессионные регрессии в обязательном CI.

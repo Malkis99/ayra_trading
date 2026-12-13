@@ -87,4 +87,5 @@ q "DELETE FROM auth.users WHERE id='$A'" >/dev/null
 echo 'PASS deletion barrier serializes with writer; cascade removes control/probe, no coverage gaps'
 
 bash scripts/test-sync-reads-postgres.sh "$DB"
+bash scripts/test-sync-isolation-postgres.sh "$DB"
 bash scripts/test-sync-rollback-postgres.sh

@@ -111,11 +111,26 @@ DROP TRIGGER IF EXISTS sync_control_no_truncate ON sync_internal.account_control
 CREATE TRIGGER sync_control_no_truncate BEFORE TRUNCATE ON sync_internal.account_control
   FOR EACH STATEMENT EXECUTE FUNCTION sync_internal.refuse_truncate();
 
+-- Supported isolation: READ COMMITTED only. The barrier orders work with advisory/row locks and then needs a FRESH
+-- snapshot to see what the lock holder committed (the deletion marker, a new epoch). REPEATABLE READ and SERIALIZABLE
+-- keep the snapshot taken at the transaction's first query, so after waiting they would still read the old marker
+-- state and admit a write. The level of a started transaction cannot be changed, so the helpers refuse it (fail
+-- closed) before taking any lock or reading anything. Every barrier/lifecycle entry point calls this first.
+CREATE OR REPLACE FUNCTION sync_internal.require_read_committed() RETURNS void
+LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'sync_isolation_unsupported' USING ERRCODE = '0A000',
+      DETAIL = pg_catalog.current_setting('transaction_isolation');
+  END IF;
+END $$;
+
 -- Future privileged lifecycle callers MUST first take deletion lock shared, then control FOR UPDATE.
 -- This is an invariant, not a reset API: there is no reset/provision/activate RPC in this migration.
 -- SECURITY DEFINER only so that the counters stay unreachable to every role but the owner.
 CREATE OR REPLACE FUNCTION sync_internal.control_invariants() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN
+  -- Lifecycle changes rely on 0027's guard seeing a committed deletion marker: same isolation contract.
+  PERFORM sync_internal.require_read_committed();
   IF TG_OP = 'INSERT' THEN
     -- Never accept a caller-assigned epoch or ordering version, even from a privileged provisioner.
     IF NEW.data_epoch IS NOT NULL THEN
@@ -199,6 +214,7 @@ CREATE OR REPLACE FUNCTION sync_internal.lock_account(p_user uuid, p_project tex
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE c sync_internal.account_control;
 BEGIN
+  PERFORM sync_internal.require_read_committed(); -- before any lock or read: a stale snapshot never admits a write
   IF p_user IS NULL THEN RAISE EXCEPTION 'sync_no_user' USING ERRCODE = '42501'; END IF;
   PERFORM sync_internal.check_environment(p_project, p_protocol, p_schema);
   PERFORM pg_catalog.pg_advisory_xact_lock_shared(public.account_deletion_lock_key(p_user));
@@ -222,6 +238,7 @@ DECLARE
   u uuid := auth.uid();
   v_project text; v_epoch bigint; v_revision bigint; v_schema integer; v_lifecycle text; v_deleting boolean;
 BEGIN
+  PERFORM sync_internal.require_read_committed(); -- a stale snapshot could still report active after a deletion
   IF u IS NULL THEN RAISE EXCEPTION 'sync_no_user' USING ERRCODE = '42501'; END IF;
   PERFORM sync_internal.check_environment(p_project, p_protocol, p_schema);
   PERFORM pg_catalog.pg_advisory_xact_lock_shared(public.account_deletion_lock_key(u));
@@ -245,6 +262,7 @@ BEGIN
     'protocolVersion',1,'schemaVersion',v_schema,'controlRevision',v_revision::text,'lifecycle',v_lifecycle);
 END $$;
 REVOKE ALL ON FUNCTION sync_internal.immutable_environment() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION sync_internal.require_read_committed() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION sync_internal.refuse_truncate() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION sync_internal.control_invariants() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION sync_internal.control_delete_guard() FROM PUBLIC, anon, authenticated, service_role;
