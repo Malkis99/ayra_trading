@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { ru } from "../lib/i18n/dictionaries/ru";
 
 async function freshVisitor(page: Page, seedGuest = false) {
   await page.addInitScript((seed) => {
@@ -14,6 +15,14 @@ async function freshVisitor(page: Page, seedGuest = false) {
   }, seedGuest);
 }
 
+async function expectNoCommunityCard(page: Page) {
+  const main = page.locator("main");
+  const { communityTitle, communityEmpty, communityLink } = ru.publicHome;
+  await expect(main.getByRole("heading", { name: communityTitle, exact: true })).toHaveCount(0);
+  await expect(main.getByText(communityEmpty, { exact: true })).toHaveCount(0);
+  await expect(main.getByRole("link", { name: communityLink, exact: true })).toHaveCount(0);
+}
+
 test.describe("Home for visitors who are not signed in", () => {
   test("shows shared blocks and a sign-in card, but no personal data", async ({ page }) => {
     await freshVisitor(page, true);
@@ -24,7 +33,7 @@ test.describe("Home for visitors who are not signed in", () => {
     await expect(main).toContainText("Войди в аккаунт, чтобы видеть свой прогресс");
     await expect(main).toContainText("Тема дня");
     await expect(main).toContainText("Пример задания");
-    await expect(main).toContainText("Скоро здесь появятся посты трейдеров");
+    await expectNoCommunityCard(page);
     await expect(main).toContainText("Не является финансовой рекомендацией");
 
     // No personal data anywhere on the page (local guest profile stays hidden)
@@ -39,6 +48,7 @@ test.describe("Home for visitors who are not signed in", () => {
     await page.getByRole("button", { name: "Продолжить без входа" }).click();
     await expect(page.locator("body")).toContainText("GuestZed");
     await expect(page.locator("main")).toContainText("Твой персонаж");
+    await expectNoCommunityCard(page);
     // Shared blocks are rendered once, not duplicated
     await expect(page.locator("main h4", { hasText: "Тема дня" })).toHaveCount(1);
   });

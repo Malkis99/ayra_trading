@@ -81,7 +81,7 @@ export function MarketWatchlist({ onOpenChart, priorities }: { onOpenChart: (id:
     return next;
   });
   const clearFilters = () => { setQuery(""); setCategory("all"); setPinnedOnly(false); queryInput.current?.focus(); };
-  const iconButton = "grid h-11 w-9 sm:w-11 shrink-0 place-items-center rounded-md text-mu hover:bg-s2 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-30 disabled:hover:bg-transparent";
+  const iconButton = "grid h-11 w-11 shrink-0 place-items-center rounded-md text-mu hover:bg-s2 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:opacity-30 disabled:hover:bg-transparent";
 
   return <><section ref={root} className="card min-w-0 space-y-3" data-testid="market-watchlist" aria-labelledby="market-watchlist-title">
     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -150,7 +150,7 @@ export function MarketWatchlist({ onOpenChart, priorities }: { onOpenChart: (id:
                 <button type="button" className="min-h-[36px] rounded text-mu focus-visible:ring-2 focus-visible:ring-vi" aria-label={`${p.useCloud}: ${name}`} data-testid={`watchlist-pin-cloud-${id}`} onClick={() => void priorities.controller?.resolve(id, false).catch(priorities.failed)}>{p.useCloud}</button>
               </div>}
             </div>
-            <div className="flex items-center">
+            <div className="flex flex-wrap items-center">
               <button type="button" disabled={!canPin || state === "conflict" || state === "error"} aria-pressed={pinned(id)} aria-describedby={priorityIssue ? "watchlist-priority-help" : undefined}
                 className={`${iconButton} ${pinned(id) ? "bg-pri/20 !text-vi" : ""}`} aria-label={`${pinned(id) ? p.unpin : p.pin}: ${name}`} data-testid={`watchlist-pin-${id}`}
                 onClick={() => { if (pinnedOnly && pinned(id)) focusAfter.current = {}; void priorities.controller?.enqueue(id).catch(priorities.failed); }}><Pin size={16} aria-hidden="true" /></button>

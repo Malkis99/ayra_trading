@@ -3,7 +3,7 @@
 import React from "react";
 import { Logo } from "@/components/brand/Logo";
 import Link from "next/link";
-import { BookOpen, LogIn, MessageSquare, ShieldAlert, Target } from "lucide-react";
+import { BookOpen, LogIn, ShieldAlert, Target } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { formatString, formatNumber } from "@/lib/i18n";
 import { Sparkline } from "@/components/Sparkline";
@@ -124,24 +124,6 @@ export function QuestExampleCard() {
         </span>
       </div>
       <p className="text-[11px] text-mu">{dict.publicHome.questHint}</p>
-    </div>
-  );
-}
-
-export function CommunityFeedCard() {
-  const { dict } = useApp();
-  return (
-    <div className="card space-y-2">
-      <h4 className="h4 flex items-center gap-2">
-        <MessageSquare size={16} className="text-vi" aria-hidden="true" />
-        <span>{dict.publicHome.communityTitle}</span>
-      </h4>
-      <div className="rounded-xl border border-dashed border-line p-4 text-center text-xs text-mu">
-        {dict.publicHome.communityEmpty}
-      </div>
-      <Link href="/community" className="inline-block text-xs font-semibold text-vi hover:underline">
-        {dict.publicHome.communityLink}
-      </Link>
     </div>
   );
 }

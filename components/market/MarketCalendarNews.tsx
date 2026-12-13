@@ -133,14 +133,14 @@ export function MarketCalendar() {
 
   return (
     <section className="space-y-3" data-testid="market-calendar" data-view={view} aria-label={t.title}>
-      <div className="inline-flex rounded-lg border border-line bg-s1 p-0.5 text-xs font-semibold" role="group" aria-label={t.title} data-testid="market-calendar-views">
+      <div className="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-s1 p-1 text-xs font-semibold" role="group" aria-label={t.title} data-testid="market-calendar-views">
         {CALENDAR_VIEWS.map((v) => (
           <button
             key={v}
             type="button"
             aria-pressed={view === v}
             onClick={() => setView(v)}
-            className={cn("rounded-md px-3 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", view === v ? "bg-pri/40 text-tx" : "text-mu hover:text-tx")}
+            className={cn("min-h-[44px] rounded-md px-3 py-1.5 md:min-h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", view === v ? "bg-pri text-white" : "text-mu hover:bg-s2 hover:text-tx")}
             data-testid={`market-calendar-view-${v}`}
           >
             {t.views[v]}
@@ -204,14 +204,14 @@ export function MarketNews() {
   if (!view) return <section className="min-h-[480px]" data-testid="market-news-tab" aria-busy="true" />;
   return (
     <div className="space-y-3" data-testid="market-news-tab" data-view={view}>
-      <div className="inline-flex rounded-lg border border-line bg-s1 p-0.5 text-xs font-semibold" role="group" aria-label={dict.market.news.title} data-testid="market-news-views">
+      <div className="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-s1 p-1 text-xs font-semibold" role="group" aria-label={dict.market.news.title} data-testid="market-news-views">
         {NEWS_VIEWS.map((v) => (
           <button
             key={v}
             type="button"
             aria-pressed={view === v}
             onClick={() => setView(v)}
-            className={cn("rounded-md px-3 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", view === v ? "bg-pri/40 text-tx" : "text-mu hover:text-tx")}
+            className={cn("min-h-[44px] rounded-md px-3 py-1.5 md:min-h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", view === v ? "bg-pri text-white" : "text-mu hover:bg-s2 hover:text-tx")}
             data-testid={`market-news-view-${v}`}
           >
             {dict.market.news.views[v]}
