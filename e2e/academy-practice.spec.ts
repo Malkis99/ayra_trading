@@ -41,7 +41,7 @@ test("RU 1440: from the Practice tab to a set; a wrong number names the typical 
   const catalog = page.getByTestId("academy-practice");
   await expect(catalog.getByRole("heading", { level: 2 })).toHaveCount(6);
   await expect(catalog.getByTestId("academy-practice-row")).toHaveCount(12);
-  await expect(catalog).toContainText("Последний результат и незавершённая попытка сохраняются на этом устройстве");
+  await expect(catalog).toContainText("Незавершённая попытка и последний результат хранятся на этом устройстве.");
   if (shots) await page.screenshot({ path: `${shots}/practice-catalog-ru-1440.png` });
   await catalog.getByRole("link", { name: "Начать практику по теме «Риск на сделку, размер позиции и соотношение риска к прибыли»" }).click();
 

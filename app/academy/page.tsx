@@ -39,7 +39,6 @@ function AcademySections() {
     <div className="space-y-4">
       <div>
         <h1 className="font-serif text-2xl font-bold text-tx">{t.title}</h1>
-        <p className="text-xs text-mu mt-1">{t.subtitle}</p>
       </div>
 
       <Tabs items={ACADEMY_TABS.map(id => ({ id, label: t.tabs[id] }))}
