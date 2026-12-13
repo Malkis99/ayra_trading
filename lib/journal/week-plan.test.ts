@@ -67,6 +67,68 @@ describe("week validation", () => {
     expect(() => parsePlanBackup(file)).toThrow("Invalid record");
   });
 
+  it("treats a malformed loss unit or value as an unreadable section, without converting it to a string", () => {
+    const hostile = { toString: null } as never; // String(hostile) would throw a TypeError
+    const units: unknown[] = [["percent"], ["r"], hostile, null, 5, true, "usd", "PERCENT", ""];
+    for (const type of units) {
+      const damaged = { ...full, limits: { maxLoss: { type, value: 150 } } } as unknown as WeekPlan;
+      expect(() => planValidation(damaged)).not.toThrow();
+      expect(weekPlanValidation(damaged)).toEqual(["weekSections"]);
+      expect(isPlanRecord(damaged, "week")).toBe(false);
+    }
+    for (const maxLoss of [{ value: 3 }, {}, null, "3", 3, [], { type: "r" }, { type: "r", value: "3" }, { type: "percent", value: hostile }]) {
+      expect(weekPlanValidation({ ...full, limits: { maxLoss } } as unknown as WeekPlan)).toEqual(["weekSections"]);
+    }
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(weekPlanValidation({ ...full, limits: { maxLoss: { type: "percent", value } } })).toEqual(["weekSections"]);
+    }
+    // Numbers that the editor renders into inputs must be numbers too (an object here would break React's value).
+    for (const limits of [{ maxTrades: hostile }, { maxTrades: "5" }, { maxTradingDays: [3] }, { maxTradingDays: Number.NaN }]) {
+      expect(() => planValidation({ ...full, limits } as unknown as WeekPlan)).not.toThrow();
+      expect(weekPlanValidation({ ...full, limits } as unknown as WeekPlan)).toEqual(["weekSections"]);
+    }
+  });
+
+  it("keeps valid R and % limits valid and only range errors editable", () => {
+    expect(weekPlanValidation({ ...full, limits: { maxLoss: { type: "r", value: 2.5 } } })).toEqual([]);
+    expect(weekPlanValidation({ ...full, limits: { maxLoss: { type: "r", value: 150 } } })).toEqual([]); // R has no upper bound
+    expect(weekPlanValidation({ ...full, limits: { maxLoss: { type: "percent", value: 100 } } })).toEqual([]);
+    expect(weekPlanValidation({ ...full, limits: { maxLoss: { type: "percent", value: 0 } } })).toEqual([]);
+    expect(weekPlanValidation({ ...full, limits: { maxLoss: { type: "percent", value: 100.01 } } })).toEqual(["weekLimits"]);
+    expect(weekPlanValidation({ ...full, limits: { maxLoss: { type: "r", value: -1 } } })).toEqual(["weekLimits"]);
+    expect(weekPlanValidation({ ...full, limits: { maxTrades: 1.5 } })).toEqual(["weekLimits"]);
+  });
+
+  it("refuses a backup whose week has a malformed loss unit", () => {
+    for (const type of [["percent"], { toString: null }, null, 7]) {
+      const file = JSON.parse(JSON.stringify(planBackup({ plans: [], weekPlans: [{ ...full, limits: { maxLoss: { type, value: 150 } } } as unknown as WeekPlan] }, new Date(at))));
+      expect(() => parsePlanBackup(file)).toThrow("Invalid record");
+    }
+  });
+
+  it("keeps week arithmetic and the start check consistent for years 0000-0099 and at the upper bound", () => {
+    expect(validWeekStart("0099-01-05")).toBe(true);
+    expect(weekDays("0099-01-05")).toEqual(["0099-01-05", "0099-01-06", "0099-01-07", "0099-01-08", "0099-01-09", "0099-01-10", "0099-01-11"]);
+    expect(weekDays("0099-12-28").slice(3)).toEqual(["0099-12-31", "0100-01-01", "0100-01-02", "0100-01-03"]);
+    // Every valid start in early, leap, century and last years gives seven distinct keys starting at that start.
+    for (const year of [0, 4, 99, 100, 120, 400, 2000, 2024, 9999]) {
+      for (let month = 1; month <= 12; month++) for (let d = 1; d <= 31; d++) {
+        const key = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        if (!validWeekStart(key)) continue;
+        const days = weekDays(key);
+        expect(days[0]).toBe(key);
+        expect(days).toHaveLength(7);
+        expect(new Set(days).size).toBe(7);
+        for (const k of days) expect(k).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      }
+    }
+    // The whole week must be a 4-digit-year date: a week ending after 9999-12-31 is not a valid start.
+    expect(validWeekStart("9999-12-20")).toBe(true);
+    expect(weekDays("9999-12-20").at(-1)).toBe("9999-12-26");
+    expect(validWeekStart("9999-12-27")).toBe(false);
+    expect(weekDays("9999-12-27")).toEqual([]);
+  });
+
   it("marks an out-of-range limit as weekLimits, keeping the record editable", () => {
     expect(weekPlanValidation({ ...full, limits: { maxLoss: { type: "percent", value: 120 } } })).toEqual(["weekLimits"]);
     expect(weekPlanValidation({ ...full, limits: { maxTradingDays: 8 } })).toEqual(["weekLimits"]);

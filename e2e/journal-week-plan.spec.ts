@@ -177,6 +177,46 @@ test("weeks with a damaged start date do not break the page and survive edits of
   expect(errors).toEqual([]);
 });
 
+for (const [name, limits] of [
+  ["an array unit", { maxLoss: { type: ["percent"], value: 150 } }],
+  ["a unit with a broken toString", { maxLoss: { type: { toString: null }, value: 2 } }],
+  ["a missing loss value", { maxLoss: { type: "percent", value: null } }],
+  ["a trade limit with a broken toString", { maxTrades: { toString: null } }],
+] as const) {
+  test(`a week with ${name} opens protected without errors and is not rewritten`, async ({ page }) => {
+    const broken = { weekStartDate: "2026-12-07", goals: ["Kept"], limits, createdAt: at, updatedAt: at };
+    const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+    await seed(page, "ru", [broken]); await page.setViewportSize({ width: 390, height: 844 });
+    for (let pass = 0; pass < 2; pass++) { // first open, then after a reload
+      await page.goto("/journal?tab=plan");
+      await expect(root(page).locator("fieldset").first()).toBeEnabled();
+      await root(page).getByRole("radio", { name: ru.journal.tradingPlan.weekTab, exact: true }).click();
+      await expect(page.getByRole("alert").filter({ hasText: ru.journal.planWorkspace.invalidRecord })).toBeVisible();
+      await expect(page.getByTestId("week-plan")).toHaveCount(0);
+    }
+    expect(await week(page, "2026-12-07")).toEqual(broken);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("an out-of-range percent limit stays editable, is not saved with other edits, and saves once corrected", async ({ page }) => {
+  const over = { weekStartDate: "2026-12-07", goals: ["Kept"], limits: { maxLoss: { type: "percent", value: 150 } }, createdAt: at, updatedAt: at };
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await seed(page, "en", [over]); await page.setViewportSize({ width: 1440, height: 900 });
+  await openWeek(page, en);
+  await open(page, "week-limits");
+  const loss = page.locator("#week-max-loss");
+  await expect(loss).toHaveValue("150");
+  await expect(page.getByRole("radio", { name: "%" })).toBeChecked();
+  await page.getByLabel(formatString(en.journal.weekPlan.goal, { n: 1 }), { exact: true }).fill("Edited while invalid");
+  await expect(status(page)).toHaveText(en.journal.planWorkspace.error);
+  expect(await week(page, "2026-12-07")).toEqual(over); // never written with the invalid limit
+  await loss.fill("50"); // the corrected value is saved together with the edit kept in the form
+  await expect(status(page)).toHaveText(en.journal.planWorkspace.saved);
+  expect(await week(page, "2026-12-07")).toMatchObject({ goals: ["Edited while invalid"], limits: { maxLoss: { type: "percent", value: 50 } } });
+  expect(errors).toEqual([]);
+});
+
 test("a week with a malformed section shows the protected record message and is not overwritten", async ({ page }) => {
   const broken = { weekStartDate: "2026-12-07", goals: [], tasks: "not a list", createdAt: at, updatedAt: at };
   await seed(page, "ru", [broken]); await page.setViewportSize({ width: 360, height: 800 });
