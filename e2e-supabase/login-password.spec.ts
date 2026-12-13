@@ -49,6 +49,8 @@ test.describe("Login: e-mail + password", () => {
     await page.goto("/login");
     // «Sign in» is the first tab; the hint for accounts without a password is there
     await expect(page.getByRole("tab", { name: "Вход" })).toHaveAttribute("aria-selected", "true");
+    await page.locator("summary").filter({ hasText: "Помощь со входом" }).click();
+    await expect(page.getByTestId("old-account-hint")).toBeVisible();
     await expect(page.getByTestId("old-account-hint")).toContainText("Раньше входил по коду и пароля нет?");
     await shot(page, "login-signin-1440");
 

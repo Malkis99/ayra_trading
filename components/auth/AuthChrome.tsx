@@ -1,16 +1,14 @@
 "use client";
 
 import React from "react";
+import { buttonClasses } from "@/components/ui";
 import { useApp } from "@/lib/context";
 import { Logo } from "@/components/brand/Logo";
 
 /** The sign-in screens' shared look (/login, /verify-email): one set of buttons, the logo and the RU/EN switch. */
-export const authPrimaryBtn =
-  "relative flex h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pri via-[#6b4bb4] to-pri text-[15px] font-semibold text-white shadow-[0_10px_30px_-10px_rgba(163,138,209,0.8)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none";
-export const authSecondaryBtn =
-  "flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-edge text-sm font-semibold text-tx transition hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi disabled:cursor-not-allowed disabled:text-mu disabled:hover:border-edge";
-export const authLinkBtn =
-  "inline-flex items-center gap-1 text-xs text-mu hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi rounded";
+export const authPrimaryBtn = buttonClasses("primary", "md", "relative w-full");
+export const authSecondaryBtn = buttonClasses("secondary", "md", "w-full");
+export const authLinkBtn = buttonClasses("ghost", "sm");
 
 export function AuthLangSwitch() {
   const { dict, lang, setLanguage } = useApp();
@@ -22,7 +20,7 @@ export function AuthLangSwitch() {
           type="button"
           aria-pressed={lang === l}
           onClick={() => setLanguage(l)}
-          className={`h-8 min-w-[36px] rounded-md px-2 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi ${
+          className={`h-11 min-w-[44px] md:h-9 md:min-w-9 rounded-md px-2 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi ${
             lang === l ? "bg-pri text-white" : "text-mu hover:text-tx"
           }`}
         >
