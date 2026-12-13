@@ -3702,7 +3702,7 @@ recover: "Recover local draft",
     tabsLabel: "Academy sections",
     title: "Academy",
     subtitle: "Knowledge, practice and growth as a trader",
-    inDev: "Section under development (T13).",
+    inDev: "This section is in development.",
     tabs: {
       knowledge: "Knowledge",
       practice: "Practice",
@@ -3735,7 +3735,7 @@ recover: "Recover local draft",
     backtestLink: "Open Backtest",
     minorPractice: "In the 16–17 mode, practice with leverage and risky operations will be limited. The explanation of the topic stays fully available.",
     progressEmptyTitle: "No progress yet",
-    progressEmptyText: "Mark a material as studied once you have read it, or finish a practice set: this is where you will see what you have studied, what you have started and your latest results. Progress is kept on this device only.",
+    progressEmptyText: "Mark a material as studied or complete a practice set.",
     progress: {
       loading: "Loading progress…",
       materials: "Materials",
@@ -3800,7 +3800,7 @@ recover: "Recover local draft",
     },
     openMap: "To the topic map",
     practice: {
-      catalogIntro: "Exercises on the published materials: calculations, situations, spotting mistakes. Each answer gets a review and a link to the right section. The latest result and an unfinished attempt are kept on this device.",
+      catalogIntro: "Your unfinished attempt and latest result are stored on this device.",
       tasksWord: { one: "exercise", few: "exercises", many: "exercises", other: "exercises" },
       tasksCount: "{count} {tasks}",
       start: "Start",
@@ -3809,7 +3809,7 @@ recover: "Recover local draft",
       crumb: "Practice",
       title: "Practice: {topic}",
       meta: "{tasks} · version {version}",
-      intro: "Answer, press «Check» and read the review. Answers are kept on this device: an unfinished attempt can be continued after a reload.",
+      intro: "Your draft is saved on this device.",
       attempt: "Attempt progress",
       progress: "Exercise {n} of {total}",
       kinds: { single: "One answer", multiple: "Several answers", numeric: "Calculation", scenario: "Situation", mistake: "Find the mistakes" },
@@ -4427,13 +4427,96 @@ recover: "Recover local draft",
     minorModeCannotDisableInSettings: "16–17 mode cannot be disabled directly in Settings. To change age category, go to 'Edit answers'.",
   },
   help: {
+    topics: {
+      account: {
+        title: "Account and plans",
+        questions: {
+          guest: {
+            question: "What carries over to another device?",
+            answer: "Guest records stay on the device, separate from your account. Check the journal’s cloud sync status for journal records. Export saves a file; it does not transfer records.",
+          },
+          login: {
+            question: "How do I sign in if I used a code before?",
+            answer: "If you have not set a password, choose Forgot password on the sign-in page and follow the instructions for your email address.",
+          },
+        },
+      },
+      plan: {
+        title: "Trading plan",
+        questions: {
+          review: {
+            question: "How does preparation differ from completing a review?",
+            answer: "Saving records the plan. You mark preparation yourself. Completing the review records that action; filled fields and rule adherence are separate matters.",
+          },
+          history: {
+            question: "Which plan is used to compare a trade?",
+            answer: "A current-plan comparison uses today’s saved settings. If the version at entry is unknown, later edits cannot establish whether the original limit was respected or exceeded.",
+          },
+          limits: {
+            question: "Does filtering accounts change the daily limit?",
+            answer: "Filtering changes which openings you see. The plan limit applies across accounts. One account alone cannot establish compliance with that limit. Prop-account rules are checked separately.",
+          },
+          fields: {
+            question: "What can I record before trading?",
+            answer: "Record your scenario, relevant price levels and events you want to consider. A checklist item might ask you to verify a release time.",
+          },
+        },
+      },
+      journal: {
+        title: "Journal and reports",
+        questions: {
+          units: {
+            question: "Why can I see R but no monetary or percentage result?",
+            answer: "Monetary results need comparable currencies. A percentage also needs an applicable saved capital base. Coverage shows how many trades have a known value. A missing value differs from zero.",
+          },
+          score: {
+            question: "Where does the process score come from?",
+            answer: "It uses saved scores and rule checks. These are self-reported and distinct from profit and the game’s Discipline attribute. Viewing a report awards nothing.",
+          },
+          backtest: {
+            question: "Where can I find a manual backtest result?",
+            answer: "Look in Journal notes. The summary uses the research results you entered. They are separate from live trades and are not broker-verified.",
+          },
+        },
+      },
+      activity: {
+        title: "Profile and quests",
+        questions: {
+          calendar: {
+            question: "How does a missing day differ from a recorded zero?",
+            answer: "The calendar shows recorded daily quest or XP values for the selected period. Zero means a zero was recorded. If the record is missing, that day’s activity is unknown.",
+          },
+          wardrobe: {
+            question: "How do I keep a wardrobe preview?",
+            answer: "Preview the look on your character and select Save. Reset discards unsaved changes. Previewing an item does not unlock it.",
+          },
+          quest: {
+            question: "How is a personal quest recorded?",
+            answer: "A path lasts 30 days. Check its verification method and expected reward before starting. Self-reports are labelled. Missing a day carries no penalty; an abandoned path stays in history without a rank or reward.",
+          },
+        },
+      },
+      learning: {
+        title: "Market and Academy",
+        questions: {
+          news: {
+            question: "Why are some releases absent from the news feed?",
+            answer: "The feed selects official releases, groups duplicates and filters out promotional and administrative notices. Check the importance filter and time zone when comparing release times.",
+          },
+          practice: {
+            question: "How do I resume practice and read the explanation?",
+            answer: "Answer and select Check to read the explanation. Resume a saved draft in the same space on this device. Completed practice appears in Academy progress. Reading a lesson alone grants no reward.",
+          },
+        },
+      },
+    },
     title: "Help & FAQ",
     subtitle: "Frequently asked questions and support",
     faqTitle: "Frequently Asked Questions",
     q1: "What is AYRA Trading?",
     a1: "A platform for traders turning daily trading discipline into RPG-style character growth.",
     q2: "Does a subscription affect XP or rankings?",
-    a2: "No. Free/Pro/Elite subscriptions expand analytical tools and cosmetics access, but never give an advantage in XP, rankings, or reputation.",
+    a2: "No. Free/Pro/Elite subscriptions expand analytical tools and cosmetics access, but never give an advantage in XP, rankings, or reputation. Prices on the plans page are illustrative.",
   },
   plans: {
     title: "Choose Your Plan",

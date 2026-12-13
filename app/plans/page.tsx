@@ -114,32 +114,22 @@ export default function PlansPage() {
                 </ul>
               </div>
 
-              <div className="pt-2">
-                {isCurrent ? (
-                  <button
-                    disabled
-                    className="w-full btn-ghost text-xs py-2 opacity-50 cursor-default"
-                  >
-                    {dict.plans.currentPlan}
-                  </button>
-                ) : (
+              {!isCurrent && (
+                <div className="pt-2">
                   <button
                     onClick={() => handleSelectPlan(p.id)}
                     className="w-full btn text-xs py-2"
                   >
                     {formatString(dict.plans.selectPlan, { name: p.name })}
                   </button>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           );
         })}
       </div>
 
-      {/* Note footer */}
-      <div className="text-center text-[11px] text-mu pt-4 border-t border-line">
-        * {dict.plans.subtitle}
-      </div>
+
     </div>
   );
 }
