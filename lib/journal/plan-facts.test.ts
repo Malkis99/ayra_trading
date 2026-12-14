@@ -45,4 +45,11 @@ describe('unified plan evidence',()=>{
   const before=JSON.stringify([plan,trade]);const period=planPeriodFacts([plan],[trade],context);expect(period).toMatchObject({plannedDays:1,recordedDays:1,unknownHistoricalDays:1});
   expect(weekPlanFacts({weekStartDate:'2026-11-30',goals:['goal'],createdAt:plan.createdAt,updatedAt:plan.updatedAt},[plan],[trade],context).goalAchievement).toBe('unknown');expect(JSON.stringify([plan,trade])).toBe(before);
  });
+ it('a week that does not fit the supported range is invalid_context, never a RangeError (PLAN-SAFETY FIX-02)',()=>{
+  const week=(weekStartDate:string)=>weekPlanFacts({weekStartDate,goals:[],createdAt:plan.createdAt,updatedAt:plan.updatedAt},[plan],[trade],context);
+  // 0000-01-03 is a whole week, but the fact context (parseCivilDateTime) starts at year 1: invalid_context, no error
+  for(const start of ['9999-12-27','9999-12-28','9999-12-31','2026-11-31','2026-12-01','0000-01-01','0000-01-03','nonsense'])expect(week(start).status).toBe('invalid_context');
+  expect(week('9999-12-20').status).toBe('ready');expect(week('9999-12-20').context).toMatchObject({from:'9999-12-20',to:'9999-12-26'});
+  expect(week('0001-01-01').status).toBe('ready');expect(week('2026-11-30').context).toMatchObject({from:'2026-11-30',to:'2026-12-06'});
+ });
 });

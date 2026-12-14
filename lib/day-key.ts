@@ -57,6 +57,16 @@ export function addDaysToKey(key: string, n: number): string {
   return result;
 }
 
+/**
+ * A real calendar day of 0000-01-01 … 9999-12-31 (2026-02-31 does not roll over into March). Keys from the address,
+ * storage, the cloud or a backup are checked with it before any calendar arithmetic.
+ */
+export function isDayKey(value: unknown): value is string {
+  if (typeof value !== "string" || !DAY_KEY.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  return utcDate(y, m, d).toISOString().slice(0, 10) === value;
+}
+
 /** addDaysToKey, or null when `key` is invalid or the result leaves 0000-01-01 … 9999-12-31. */
 export function tryAddDaysToKey(key: string, n: number): string | null {
   try {

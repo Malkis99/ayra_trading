@@ -31,6 +31,7 @@ import { TodayPanel } from "./TodayPanel";
 import { AppStorage } from "@/lib/storage";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 import type { TradingPlan } from "@/lib/journal/types";
+import { planShapeBroken } from "@/lib/journal/plan-validation";
 import { DashboardAverageValues } from "./DashboardAverageValues";
 import { DashboardKpiScale } from "./DashboardKpiScale";
 
@@ -111,7 +112,8 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
   const filteredTrades = useMemo(() => dashboardTrades(trades, { account: filterAccount, period: filterPeriod, verified: false, instrument: filterInstrument }, new Date(), timezone), [trades, filterAccount, filterPeriod, filterInstrument, timezone]);
   const today = dayKeyInZone(new Date(), timezone);
 
-  const todayPlan = isDemoMode ? undefined : plans.find(plan => plan.date === today);
+  // A damaged plan shows no checklist or review status here and is never saved from here (the plan tab shows it protected).
+  const todayPlan = isDemoMode ? undefined : plans.find(plan => plan.date === today && !planShapeBroken(plan));
   const saveTodayPlan = async (next: TradingPlan): Promise<boolean> => {
     if (isDemoMode || !ready || !cloudSettled || AppStorage.getActiveSpaceId() !== scope || next.date !== today || today !== dayKeyInZone(new Date(), timezone)) return false;
     try { return await withPlanLock(scope, () => {

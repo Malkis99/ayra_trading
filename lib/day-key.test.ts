@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addDaysToKey, dayKeyInZone, deviceDayKey, mondayOfKey, tryAddDaysToKey, weekdayOfKey } from "./day-key";
+import { addDaysToKey, dayKeyInZone, deviceDayKey, isDayKey, mondayOfKey, tryAddDaysToKey, weekdayOfKey } from "./day-key";
 
 describe("game day key (account time zone)", () => {
   it("uses the account zone, not UTC and not the device", () => {
@@ -100,5 +100,11 @@ describe("game day key (account time zone)", () => {
     expect(deviceDayKey(t)).toBe("2026-01-05");
     t.setFullYear(99);
     expect(deviceDayKey(t)).toBe("0099-01-05");
+  });
+
+  it("isDayKey accepts only real calendar days of 0000-01-01 … 9999-12-31, before any arithmetic", () => {
+    for (const key of ["0000-01-01", "9999-12-31", "2024-02-29", "2026-12-14"]) expect(isDayKey(key)).toBe(true);
+    for (const key of ["2026-02-29", "2026-02-31", "2026-13-01", "2026-00-10", "2026-12-00", "10000-01-01", "-000001-12", "2026-1-01", " 2026-12-14", "", null, undefined, 20261214, {}])
+      expect(isDayKey(key)).toBe(false);
   });
 });

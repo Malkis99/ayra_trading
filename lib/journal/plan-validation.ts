@@ -12,6 +12,12 @@ export function validPlanDate(value:unknown):value is string {
 const obj=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const optionalText=(v:unknown)=>v===undefined||typeof v==='string';
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
+/**
+ * An ISO instant as the app writes it (toISOString; stored forms with seconds, fractions or a ±hh:mm offset are kept):
+ * a real calendar day and time. A non-string, an empty string or a date alone is not a completion or answer time.
+ */
+const INSTANT=/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+const optionalInstant=(v:unknown)=>v===undefined||typeof v==='string'&&INSTANT.test(v)&&validPlanDate(v.slice(0,10))&&Number.isFinite(Date.parse(v));
 const DIRECTIONS:readonly unknown[]=['bullish','bearish','neutral'];
 const FOLLOWED:readonly unknown[]=['yes','partly','no'];
 /** A cap the limits form can render: exact unit and a finite number. Its range is checked separately. */
@@ -47,12 +53,22 @@ export function planValidation(record:PlanRecord):string[] {
   if(Array.isArray(r.checklist)&&r.checklist.some(v=>!obj(v)||typeof v.done!=='boolean'||!optionalText(v.text)||!optionalText(v.key)||!optionalText(v.id)))errors.push('checklist');
   const review=r.review;
   if(review!==undefined&&(!obj(review)||!Number.isInteger(review.rating)||(review.rating as number)<0||(review.rating as number)>5||!FOLLOWED.includes(review.followedPlan)
-   ||!Array.isArray(review.emotions)||review.emotions.some(v=>typeof v!=='string')||!optionalText(review.whatWorked)||!optionalText(review.whatToImprove)||!optionalText(review.followedPlanConfirmedAt)))errors.push('review');
+   ||!Array.isArray(review.emotions)||review.emotions.some(v=>typeof v!=='string')||!optionalText(review.whatWorked)||!optionalText(review.whatToImprove)||!optionalText(review.lesson)
+   ||!optionalInstant(review.followedPlanConfirmedAt)||!optionalInstant(review.completedAt)))errors.push('review');
   if(!limitsShape(r.limits))errors.push('limits');
   else errors.push(...Object.keys(dayLimitProblems(record)));
  }else{if(!validWeekStart(record.weekStartDate))errors.push('weekStartDate');if(!Array.isArray(record.goals)||record.goals.some(item=>typeof item!=='string'))errors.push('goals');errors.push(...weekPlanValidation(record as WeekPlan));}
  for(const key of ['createdAt','updatedAt']as const)if(typeof record[key]!=='string'||!Number.isFinite(Date.parse(record[key]!)))errors.push(key);
  return errors;
+}
+const SHAPE_CODES={day:['structure','bias','levels','events','checklist','review','limits'],week:['weekStartDate','goals','weekSections']};
+/**
+ * The record cannot be shown or edited: every screen shows the protected message (or nothing of it) and never saves it.
+ * Range problems (limits out of range) are not shape errors: the editor shows them field by field.
+ */
+export function planShapeBroken(record:PlanRecord):boolean {
+ const shape=SHAPE_CODES['date'in record?'day':'week'];
+ return planValidation(record).some(code=>shape.includes(code));
 }
 export function isPlanRecord(value:unknown,kind:'day'|'week'):value is TradingPlan|WeekPlan {
  if(!value||typeof value!=='object'||Array.isArray(value))return false;

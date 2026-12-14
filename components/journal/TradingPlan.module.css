@@ -17,7 +17,8 @@
 .plan [id="plan-limits"] > div:last-child { grid-template-columns: minmax(0, 1fr); }
 .plan [id="plan-limits"] [role="radio"] { min-height: 36px; padding-inline: 10px; font-size: 12px; }
 .plan [id="plan-limits"] [role="radiogroup"] { padding: 2px; }
-@media (min-width: 1280px) { .plan [id="plan-limits"] > div:last-child { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* Two columns from 1280px: the card is half of the plan grid there, and three columns left ~33px for an R/% value. */
+@media (min-width: 1280px) { .plan [id="plan-limits"] > div:last-child { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 767px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .plan :global(.input), .plan select { min-height: 44px; font-size: 16px; }

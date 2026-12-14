@@ -9,6 +9,7 @@ import {
   confirmedDays,
   endDayOf,
   phaseOf,
+  readPersonalRuns,
   rankFor,
   settleRun,
   withAchievement,
@@ -225,4 +226,13 @@ describe("the registry", () => {
     }
   });
 
+  // PLAN-SAFETY FIX-02: a stored run whose 30-day period leaves 9999-12-31 is damaged data, rejected on reading like a
+  // malformed start day, so endDayOf never meets it; valid runs (also late in the range) are kept unchanged.
+  it("rejects a stored run whose period cannot fit the supported date range", () => {
+    const stored = (startDay: string) => ({ ...run({ startDay }) });
+    expect(readPersonalRuns([stored("9999-12-30"), stored("9999-12-03")])).toEqual([]);
+    const kept = readPersonalRuns([stored("9999-12-02"), stored(START)]);
+    expect(kept.map((r) => r.startDay)).toEqual(["9999-12-02", START]);
+    expect(kept.map(endDayOf)).toEqual(["9999-12-31", "2026-12-15"]);
+  });
 });

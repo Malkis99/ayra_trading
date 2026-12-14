@@ -3,7 +3,7 @@
  * Read-only: built from the saved day snapshots (QH-3), the history and the day statistics. Nothing is invented — a day
  * without a snapshot shows only what the history kept, and says so; a day without any record shows «no records».
  */
-import { addDaysToKey, mondayOfKey } from "./day-key";
+import { addDaysToKey, isDayKey, mondayOfKey, tryAddDaysToKey, weekdayOfKey } from "./day-key";
 import { APP_CLOSED_QUESTS } from "./quests";
 import { dayCell, type DayStatus } from "./quests-view";
 import type { DaySnapshot, WeekSnapshot } from "./day-snapshots";
@@ -118,21 +118,34 @@ export function dayDetail(state: WeekState, key: string, today: string): DayDeta
   };
 }
 
-/** The first week that can be opened: the week the account started (or of its oldest record), never after today. */
+/**
+ * The first week that can be opened: the week the account started (or of its oldest record), never after today.
+ * Stored dates that are not calendar days are ignored. The week of 0000-01-01 … 0000-01-02 starts before the supported
+ * range, so the first whole week of the range (0000-01-03) opens instead.
+ */
 export function earliestWeek(state: WeekState, today: string): string {
-  let first = (state.createdAt || today).slice(0, 10);
-  for (const h of state.history || []) if (h.completedAt && h.completedAt < first) first = h.completedAt.slice(0, 10);
-  for (const d of state.questDays || []) if (d.day < first) first = d.day;
-  return mondayOfKey(first > today ? today : first);
+  let first = today;
+  const consider = (value: unknown) => {
+    const key = typeof value === "string" ? value.slice(0, 10) : null;
+    if (isDayKey(key) && key < first) first = key;
+  };
+  consider(state.createdAt);
+  for (const h of state.history || []) consider(h.completedAt);
+  for (const d of state.questDays || []) consider(d.day);
+  const weekday = weekdayOfKey(first);
+  return tryAddDaysToKey(first, -weekday) ?? addDaysToKey(first, (7 - weekday) % 7);
 }
 
-/** A week key from the address: a valid Monday between the first week and the current one, else the current week. */
+/**
+ * A week key from the address: a valid Monday between the first week and the current one, else the current week.
+ * The address is checked before any arithmetic: an impossible date opens the current week, a day before the first week
+ * opens the first week (also 0000-01-01, whose Monday is outside the supported range).
+ */
 export function clampWeek(raw: string | null | undefined, first: string, current: string): string {
-  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return current;
-  const monday = mondayOfKey(raw);
-  if (monday > current) return current;
-  if (monday < first) return first;
-  return monday;
+  if (!isDayKey(raw)) return current;
+  if (raw < first) return first;
+  const monday = mondayOfKey(raw); // raw is on or after the first Monday, so its Monday is in range
+  return monday > current ? current : monday;
 }
 
 /** The day a week opens on: the given day of that week, else today (current week), else its last day with records. */

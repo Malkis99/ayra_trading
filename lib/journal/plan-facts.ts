@@ -2,6 +2,7 @@ import type { Trade, TradingPlan, WeekPlan } from "./types";
 import { dayKeyInZone, addDaysToKey } from "@/lib/day-key";
 import { parseCivilDateTime } from "@/lib/date-time-input";
 import { executionEvidence } from "./dashboard";
+import { validWeekStart } from "./week-plan";
 
 export const PLAN_FACTS_VERSION = "1.1" as const;
 export type Evidence = "confirmed" | "self_reported" | "unknown" | "not_applicable";
@@ -442,7 +443,8 @@ export function weekPlanFacts(
   trades: Trade[],
   context: FactContext
 ) {
-  const valid = validDay(week.weekStartDate);
+  // The same whole-week check as the week plan itself: a Monday whose Sunday is still in range (else invalid_context).
+  const valid = validWeekStart(week.weekStartDate);
   return {
     ...planPeriodFacts(
       plans,

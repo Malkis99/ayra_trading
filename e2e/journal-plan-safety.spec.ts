@@ -8,15 +8,15 @@ const at = "2026-12-01T08:00:00Z";
 const day = "2026-12-01";
 const plan = (edit: Record<string, unknown> = {}) => ({ date: day, bias: [], levels: [], events: [], checklist: [], createdAt: at, updatedAt: at, ...edit });
 
-async function seed(page: Page, lang: "ru" | "en", plans: unknown[]) {
+async function seed(page: Page, lang: "ru" | "en", plans: unknown[], weekPlans: unknown[] = []) {
   await page.clock.setFixedTime(new Date(`${day}T12:00:00Z`));
-  await page.addInitScript(({ lang, plans }) => {
+  await page.addInitScript(({ lang, plans, weekPlans }) => {
     if (sessionStorage.getItem("ps-seed")) return;
     sessionStorage.setItem("ps-seed", "1");
     localStorage.clear(); localStorage.setItem("ayra_guest_dismissed", "1"); localStorage.setItem("ayra_lang", lang);
     localStorage.setItem("ayra_demo_v1", JSON.stringify({ name: "PlanTester", onboarding: { status: "done", step: 5, answers: {} }, profile: { timezone: "UTC" } }));
-    localStorage.setItem("ayra_journal_v1", JSON.stringify({ schemaVersion: 6, accounts: [{ id: "usd", name: "Main USD", type: "personal", currency: "USD", startBalance: 10000, platform: "manual", createdAt: "2026-01-01T00:00:00Z" }], trades: [], strategies: [], plans, weekPlans: [], noTrades: [], notes: [] }));
-  }, { lang, plans });
+    localStorage.setItem("ayra_journal_v1", JSON.stringify({ schemaVersion: 6, accounts: [{ id: "usd", name: "Main USD", type: "personal", currency: "USD", startBalance: 10000, platform: "manual", createdAt: "2026-01-01T00:00:00Z" }], trades: [], strategies: [], plans, weekPlans, noTrades: [], notes: [] }));
+  }, { lang, plans, weekPlans });
 }
 const root = (page: Page) => page.getByTestId("trading-plan");
 const status = (page: Page) => page.getByTestId("plan-save-status");
@@ -32,6 +32,10 @@ for (const [name, edit] of [
   ["a direction with a broken toString", { bias: [{ instrument: "EURUSD", direction: { toString: null } }] }],
   ["a false review", { review: false }],
   ["a non-object limits value", { limits: 0 }],
+  // FIX-01: review fields that the review section renders or counts
+  ["a review lesson with a broken toString", { review: { rating: 3, followedPlan: "yes", emotions: [], lesson: { toString: null } } }],
+  ["an object completion time", { review: { rating: 3, followedPlan: "yes", emotions: [], completedAt: {} } }],
+  ["a completion time that is not an ISO instant", { review: { rating: 3, followedPlan: "yes", emotions: [], completedAt: "garbage" } }],
 ] as const) {
   test(`a daily plan with ${name} opens protected without errors and is not rewritten`, async ({ page }) => {
     const broken = plan(edit);
@@ -97,3 +101,46 @@ test("day navigation stops at 9999-12-31 instead of producing a broken key", asy
   await expect(root(page).getByRole("button", { name: en.journal.prevBtn, exact: true })).toBeEnabled();
   expect(errors).toEqual([]);
 });
+
+// FIX-01: screens outside the plan editor never render a damaged review (it could throw or show a false completion).
+test("the dashboard does not count a damaged completion time as a completed review", async ({ page }) => {
+  const broken = plan({ checklist: [{ key: "bias_defined", done: true }], review: { rating: 3, followedPlan: "yes", emotions: [], completedAt: "garbage" } });
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await seed(page, "en", [broken]); await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/journal?tab=dashboard");
+  const review = page.locator("dt", { hasText: "Daily Review" }).locator("xpath=following-sibling::dd[1]");
+  await expect(review).toBeVisible();
+  await expect(review).not.toHaveText("Completed");
+  expect(await stored(page)).toEqual(broken);
+  expect(errors).toEqual([]);
+});
+
+
+// FIX-03: from 1280px the limits card is half of the plan grid; R/% values must stay readable at every width, no sideways scroll.
+for (const lang of ["ru", "en"] as const) {
+  test(`limit values stay readable from 320 to 1920px without horizontal overflow (${lang})`, async ({ page }) => {
+    const dict = lang === "ru" ? ru : en;
+    const week = { weekStartDate: "2026-11-30", goals: [], limits: { maxLoss: { type: "percent", value: 12.5 }, maxTrades: 25, maxTradingDays: 5 }, createdAt: at, updatedAt: at };
+    await seed(page, lang, [plan({ limits: { maxRiskPerTrade: { type: "percent", value: 0.75 }, maxDailyLoss: { type: "r", value: 12.5 }, maxTrades: 10 } })], [week]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openPlan(page);
+    const readable = async (selector: string, viewport: number) => {
+      for (const field of await page.locator(selector).all()) {
+        await expect(field).toBeVisible();
+        const width = await field.evaluate((el) => el.clientWidth - parseFloat(getComputedStyle(el).paddingLeft) - parseFloat(getComputedStyle(el).paddingRight));
+        expect(width, `${selector} at ${viewport}px`).toBeGreaterThanOrEqual(80); // was 33px at 1440, 6px at 1280
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    };
+    const widths = [320, 390, 768, 1024, 1280, 1440, 1920];
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      await readable("#plan-limits input[type=number]", width);
+    }
+    await page.getByRole("radio", { name: dict.journal.tradingPlan.weekTab }).click();
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      await readable("#week-max-loss, #week-max-trades, #week-max-days", width);
+    }
+  });
+}

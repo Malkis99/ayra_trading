@@ -53,5 +53,15 @@ describe('plan persistence',()=>{
   const queue=new ReliablePlanQueue('day','guest',key=>repo.getTradingPlan(key),value=>repo.saveTradingPlan(value),state,()=>{});queue.enqueue(p);expect(await queue.flush()).toBe(false);expect(repo.getTradingPlan(p.date)).toBeNull();
   repo.saveTradingPlan(p);vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw Error('quota')});expect(()=>repo.deleteTradingPlan(p.date)).toThrow();
  });
+ it('never writes a damaged review: the save is refused, the stored plan and the draft are kept (PLAN-SAFETY FIX-01)',async()=>{
+  const repo=new LocalStorageJournalRepository(),base=repo.saveTradingPlan(p),state=vi.fn();
+  const queue=new ReliablePlanQueue('day','guest',key=>repo.getTradingPlan(key),value=>repo.saveTradingPlan(value),state,()=>{});
+  queue.observe(base);
+  for(const review of [{rating:3,followedPlan:'yes',emotions:[],lesson:{toString:null}},{rating:3,followedPlan:'yes',emotions:[],completedAt:{}},{rating:3,followedPlan:'yes',emotions:[],completedAt:'garbage'}]){
+   queue.enqueue({...base,review} as unknown as TradingPlan);expect(await queue.flush()).toBe(false);expect(state).toHaveBeenLastCalledWith('error');
+   expect(repo.getTradingPlan(p.date)).toEqual(base);expect((await planDrafts.list('guest')).length).toBeGreaterThan(0);
+  }
+  queue.enqueue({...base,review:{rating:3,followedPlan:'yes',emotions:[],lesson:'Fixed',completedAt:'2026-12-01T20:00:00.000Z'}});
+  expect(await queue.flush()).toBe(true);expect(repo.getTradingPlan(p.date)?.review).toMatchObject({lesson:'Fixed',completedAt:'2026-12-01T20:00:00.000Z'});
+ });
 });
-

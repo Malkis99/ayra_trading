@@ -13,7 +13,7 @@
  * repeated or worse run never lowers it or adds a duplicate.
  */
 
-import { addDaysToKey } from "./day-key";
+import { addDaysToKey, tryAddDaysToKey } from "./day-key";
 
 /* ------------------------------------------------------------------ categories (an extensible registry) */
 
@@ -448,6 +448,8 @@ export function readPersonalRuns(raw: unknown): PQRun[] {
     const cat = categoryOf(String(x.category));
     if (!cat || !cat.verification.includes(x.verification as PQVerification)) continue;
     if (typeof x.startDay !== "string" || !DAY_RE.test(x.startDay) || !STATUSES.includes(x.status as PQStatus)) continue;
+    // a period that would end after 9999-12-31 is damaged data, rejected like a malformed start day (endDayOf needs it)
+    if (tryAddDaysToKey(x.startDay, PQ_PERIOD_DAYS - 1) === null) continue;
     if (!PQ_FIELDS.every((f) => typeof x[f] === "string")) continue;
     if (out.some((o) => o.id === x.id)) continue;
     const marks = Array.isArray(x.marks)

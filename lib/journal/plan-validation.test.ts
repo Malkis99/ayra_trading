@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TradingPlan, WeekPlan } from "./types";
-import { dayLimitProblems, isPlanRecord, planValidation } from "./plan-validation";
+import { dayLimitProblems, isPlanRecord, planShapeBroken, planValidation } from "./plan-validation";
 import { weekLimitProblems } from "./week-plan";
 import { parsePlanBackup, planBackup } from "./plan-backup";
 import { migrateJournalData } from "./repository";
@@ -90,6 +90,47 @@ describe("daily plan validation: strict types, no coercion", () => {
     }
     const hostileFile = JSON.parse(JSON.stringify(planBackup({ ...migrateJournalData({}), plans: [valid] })).replace('"type":"percent"', '"type":{"toString":null}'));
     expect(() => parsePlanBackup(hostileFile)).toThrow("Invalid record");
+  });
+});
+
+// PLAN-SAFETY FIX-01: every review field the screens render or count is checked by the same contract as DayReview.
+describe("daily review contract: lesson and completion time", () => {
+  const review = (edit: Record<string, unknown>) => ({ rating: 3, followedPlan: "yes", emotions: [], ...edit });
+
+  it("accepts correct old and new reviews, with or without the optional fields", () => {
+    for (const edit of [{}, { lesson: "" }, { lesson: "Wait for the retest" }, { lesson: undefined, completedAt: undefined },
+      { completedAt: "2026-11-29T09:00:00Z" }, { completedAt: "2026-12-01T20:00:00.000Z" }, { completedAt: "2026-12-01T20:00+04:00" },
+      { completedAt: "2026-12-01T20:00:00.123456Z" }, { followedPlanConfirmedAt: "2026-12-01T19:00:00.000Z" }]) {
+      expect(codes({ review: review(edit) })).toEqual([]);
+    }
+    expect(codes({ review: undefined })).toEqual([]);
+  });
+
+  it("refuses a lesson that is not text", () => {
+    for (const lesson of [hostile, {}, [], 5, true, null]) expect(codes({ review: review({ lesson }) })).toEqual(["review"]);
+  });
+
+  it("refuses a completion or answer time that is not an ISO instant of a real day", () => {
+    for (const value of [hostile, {}, [], 5, true, null, "", "garbage", "2026-12-01", "2026-12-01 20:00:00Z", "2026-12-01T20:00:00",
+      "2026-02-31T10:00:00Z", "2026-12-01T24:00:00Z", "2026-12-01T20:60:00Z", "2026-12-01T20:00:00+0400", "+012026-12-01T20:00:00Z"]) {
+      expect(codes({ review: review({ completedAt: value }) })).toEqual(["review"]);
+      expect(codes({ review: review({ followedPlanConfirmedAt: value }) })).toEqual(["review"]);
+    }
+  });
+
+  it("is a shape error: the record opens protected and is refused by the guard, the backup and the restore", () => {
+    for (const edit of [{ lesson: hostile }, { completedAt: {} }, { completedAt: "garbage" }]) {
+      const broken = day({ review: review(edit) });
+      expect(planShapeBroken(broken)).toBe(true);
+      expect(isPlanRecord(broken, "day")).toBe(false);
+      const file = JSON.parse(JSON.stringify(planBackup({ ...migrateJournalData({}), plans: [broken] })));
+      expect(() => parsePlanBackup(file)).toThrow("Invalid record");
+    }
+    // a lesson with a broken toString as it arrives in a JSON backup file
+    const hostileFile = JSON.parse(JSON.stringify(planBackup({ ...migrateJournalData({}), plans: [day({ review: review({ lesson: "x" }) })] })).replace('"lesson":"x"', '"lesson":{"toString":null}'));
+    expect(() => parsePlanBackup(hostileFile)).toThrow("Invalid record");
+    expect(planShapeBroken(valid)).toBe(false);
+    expect(planShapeBroken(day({ limits: { maxTrades: 1.5 } }))).toBe(false); // a range problem stays editable
   });
 });
 
