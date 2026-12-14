@@ -1,5 +1,6 @@
 "use client";
 import { saveTodayChecklist } from "@/lib/journal/today-checklist";
+import { savedProfileTimezone } from "@/lib/saved-profile-zone";
 
 import { PlanProgress } from "./PlanProgress";
 import React, { useState, useMemo, useSyncExternalStore } from "react";
@@ -117,7 +118,7 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
   // One atomic read-check-write under the plan lock (lib/journal/today-checklist.ts); a refusal reloads the shown data.
   const saveTodayPlan = async (next: TradingPlan): Promise<boolean> => {
     if (isDemoMode || !ready || !cloudSettled) return false;
-    const saved = await saveTodayChecklist({ scope, date: today, timezone, shown: todayPlan?.checklist, next, read: getTradingPlan, save: saveTradingPlan });
+    const saved = await saveTodayChecklist({ scope, date: today, timezone, readTimezone: savedProfileTimezone, shown: todayPlan?.checklist, next, read: getTradingPlan, save: saveTradingPlan });
     if (!saved) refresh();
     return saved;
   };

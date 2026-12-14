@@ -108,3 +108,44 @@ describe("game day key (account time zone)", () => {
       expect(isDayKey(key)).toBe(false);
   });
 });
+
+// PLAN-SAFETY FIX-03: keys keep the YYYY-MM-DD contract for every year of 0000 … 9999 in every zone. Intl writes year 0 as
+// «1 BC», so the era decides the year: a day before 0001-01-01 never becomes a valid 0001 key, and a day outside
+// 0000 … 9999 gets an extended (±YYYYYY) form that isDayKey rejects.
+describe("dayKeyInZone: early years, eras and the edges of the range", () => {
+  it("pads every year 0001 … 0099 to four digits, in UTC and across zones", () => {
+    for (let y = 1; y <= 99; y++) {
+      const key = `${String(y).padStart(4, "0")}-06-15`;
+      expect(dayKeyInZone(new Date(`${key}T12:00:00Z`), "UTC")).toBe(key);
+      expect(isDayKey(dayKeyInZone(new Date(`${key}T12:00:00Z`), "Asia/Tbilisi"))).toBe(true);
+    }
+    expect(dayKeyInZone(new Date("0099-12-31T23:00:00Z"), "Asia/Tbilisi")).toBe("0100-01-01");
+    expect(dayKeyInZone(new Date("0001-01-01T12:00:00Z"), "UTC")).toBe("0001-01-01");
+  });
+
+  it("a day before 0001-01-01 is year 0000 (era BC), never 0001", () => {
+    expect(dayKeyInZone(new Date("0000-12-31T12:00:00Z"), "UTC")).toBe("0000-12-31");
+    expect(dayKeyInZone(new Date("0000-01-01T12:00:00Z"), "UTC")).toBe("0000-01-01");
+    expect(dayKeyInZone(new Date("0001-01-01T06:00:00Z"), "Etc/GMT+12")).toBe("0000-12-31"); // still the 31st there
+    expect(dayKeyInZone(new Date("0000-12-31T18:00:00Z"), "Etc/GMT-12")).toBe("0001-01-01"); // already the 1st there
+  });
+
+  it("days outside 0000 … 9999 are no day keys (extended form), so no consumer accepts them", () => {
+    const before = dayKeyInZone(new Date("-000001-06-01T12:00:00Z"), "UTC");
+    const after = dayKeyInZone(new Date("9999-12-31T12:00:00Z"), "Pacific/Kiritimati"); // UTC+14: 10000-01-01 there
+    expect(before).toBe("-000001-06-01");
+    expect(after).toBe("+010000-01-01");
+    for (const key of [before, after]) expect(isDayKey(key)).toBe(false);
+    expect(dayKeyInZone(new Date("9999-12-31T12:00:00Z"), "UTC")).toBe("9999-12-31");
+  });
+
+  it("the device fallback uses the same form", () => {
+    const d = new Date(2026, 0, 5, 12);
+    d.setFullYear(0);
+    expect(deviceDayKey(d)).toBe("0000-01-05");
+    d.setFullYear(-1);
+    expect(deviceDayKey(d)).toBe("-000001-01-05");
+    d.setFullYear(10000);
+    expect(deviceDayKey(d)).toBe("+010000-01-05");
+  });
+});

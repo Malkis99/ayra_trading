@@ -13,7 +13,8 @@
  * repeated or worse run never lowers it or adds a duplicate.
  */
 
-import { addDaysToKey, isDayKey, tryAddDaysToKey } from "./day-key";
+import { addDaysToKey, tryAddDaysToKey } from "./day-key";
+import { PQ_PERIOD_DAYS, questStartFits } from "./game-calendar";
 
 /* ------------------------------------------------------------------ categories (an extensible registry) */
 
@@ -56,7 +57,7 @@ export const categoryOf = (id: string): PQCategory | undefined => PQ_CATEGORIES.
 
 /* ------------------------------------------------------------------ the run */
 
-export const PQ_PERIOD_DAYS = 30;
+export { PQ_PERIOD_DAYS } from "./game-calendar";
 /** At most this many personal quests are active at a time (В-20), and at most one of each category. */
 export const PQ_MAX_ACTIVE = 3;
 /** Shortest own text of the final report (as a session review note, MISSION_TEXT_MIN.sessionNote). */
@@ -178,8 +179,6 @@ export const rankXp = (rank: PQRank | null, verification: PQVerification, rates:
 
 export const endDayOf = (run: Pick<PQRun, "startDay">) => addDaysToKey(run.startDay, PQ_PERIOD_DAYS - 1);
 
-/** A start day for a new run: a calendar day whose whole period fits the range, so the run passes readPersonalRuns. */
-const periodFits = (startDay: string) => isDayKey(startDay) && tryAddDaysToKey(startDay, PQ_PERIOD_DAYS - 1) !== null;
 
 /**
  * Confirms an app mark against the real data: the record behind `mark.sourceKey` exists in the saved Journal, was saved
@@ -343,8 +342,9 @@ export function createRun(
   const same = runs.find((r) => r.id === input.id);
   if (same) return { runs: [...runs], run: same, duplicate: true };
   if (!/^[A-Za-z0-9_-]{6,80}$/.test(input.id) || !/^[A-Za-z0-9_-]{6,80}$/.test(input.questId)) return { failure: "badId" };
-  // the whole 30-day period must fit the supported range: the same check readPersonalRuns applies on reading
-  if (!periodFits(today)) return { failure: "outOfRange" };
+  // the whole life must fit: 30 days of marks and the report from day 31 are all game days (lib/game-calendar.ts), so a
+  // created run passes readPersonalRuns and can be completed
+  if (!questStartFits(today)) return { failure: "outOfRange" };
   const clean = { ...input, ...Object.fromEntries(PQ_FIELDS.map((f) => [f, cleanField(input[f])])) } as typeof input;
   const failure = canStart([...runs], clean, today);
   if (failure) return { failure };

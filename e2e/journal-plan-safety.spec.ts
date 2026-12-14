@@ -227,3 +227,34 @@ test("dashboard checklist: a click that waited for the lock still saves when not
   await expect(page.getByTestId("today-panel").getByRole("alert")).toHaveCount(0);
 });
 
+// FIX-01: the click is checked against the profile time zone saved now (any tab can change it), not the one it was
+// shown in. Codex: 23:50 UTC on Dec 1, a second tab switches to Asia/Tbilisi (already Dec 2 there) while the click waits.
+for (const [name, clock, zone] of [
+  ["Asia/Tbilisi (the day moves forward)", `${day}T23:50:00Z`, "Asia/Tbilisi"],
+  ["America/New_York (the day moves back)", `${day}T00:30:00Z`, "America/New_York"],
+] as const) {
+  test(`dashboard checklist: a time zone changed in another tab to ${name} while the click waits writes nothing`, async ({ page, context }) => {
+    const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+    await seed(page, "en", [plan({ checklist: [{ key: "bias_defined", done: false }], firstSavedAt: at, planRevision: "rev-before" })]);
+    await page.clock.setFixedTime(new Date(clock));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/journal?tab=dashboard");
+    await expect(todayBox(page)).toBeEnabled();
+    const before = await stored(page);
+    await holdPlanLock(page);
+    await todayBox(page).click();
+    await expect.poll(() => waitingWriters(page)).toBe(1);
+    const other = await context.newPage();
+    await other.clock.setFixedTime(new Date(clock));
+    await other.goto("/legal/terms");
+    await other.evaluate((zone) => {
+      const game = JSON.parse(localStorage.getItem("ayra_demo_v1")!);
+      localStorage.setItem("ayra_demo_v1", JSON.stringify({ ...game, profile: { ...game.profile, timezone: zone } }));
+    }, zone);
+    await releasePlanLock(page);
+    await expect(page.getByTestId("today-panel").getByRole("alert")).toHaveText(en.journal.planWorkspace.error);
+    expect(await stored(page)).toEqual(before);
+    expect(errors).toEqual([]);
+  });
+}
+

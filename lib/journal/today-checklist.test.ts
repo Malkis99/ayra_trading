@@ -12,19 +12,20 @@ const at = "2026-12-01T08:00:00Z";
 const plan: TradingPlan = { date: day, bias: [], levels: [], events: [], checklist: [{ key: "bias_defined", done: false }], createdAt: at, updatedAt: at };
 let locks: FakeLocks;
 beforeEach(() => {
-  localStorage.clear(); AppStorage.setUserId(null);
+  localStorage.clear(); AppStorage.setUserId(null); liveZone = "UTC";
   locks = fakeLocks();
   Object.defineProperty(navigator, "locks", { configurable: true, value: { request: locks.request } });
 });
 afterEach(() => { AppStorage.setUserId(null); });
 
+let liveZone: string | null = "UTC";
 function setup(now = () => new Date(`${day}T12:00:00Z`)) {
   const repo = new LocalStorageJournalRepository();
   const saved = repo.saveTradingPlan(plan);
   const scope = AppStorage.getActiveSpaceId();
   const next = { ...saved, checklist: [{ key: "bias_defined", done: true }], updatedAt: "2026-12-01T12:00:00.000Z" };
   const writes: TradingPlan[] = [];
-  const write = () => saveTodayChecklist({ scope, date: day, timezone: "UTC", shown: saved.checklist, next, now,
+  const write = () => saveTodayChecklist({ scope, date: day, timezone: "UTC", readTimezone: () => liveZone, shown: saved.checklist, next, now,
     read: (d) => repo.getTradingPlan(d), save: (p) => { writes.push(p); return repo.saveTradingPlan(p); } });
   return { repo, saved, scope, write, writes };
 }
@@ -111,5 +112,35 @@ describe("dashboard «Today» checklist: atomic write under the plan lock", () =
     const { write, writes } = setup(() => new Date("2026-12-02T09:00:00Z"));
     expect(await write()).toBe(false);
     expect(writes).toEqual([]);
+  });
+
+  // FIX-01: the time zone is read from the saved profile inside the lock, never from the click's closure.
+  for (const [name, clock, zone] of [
+    ["Codex: 23:50 UTC on Dec 1, another tab switches to Asia/Tbilisi (Dec 2 there)", `${day}T23:50:00Z`, "Asia/Tbilisi"],
+    ["the reverse direction: the shown day was made in a zone ahead, the profile moves back to the previous day", `${day}T00:30:00Z`, "America/New_York"],
+    ["a zone change without a new calendar day", `${day}T12:00:00Z`, "Europe/London"],
+    ["a profile whose time zone cannot be read", `${day}T12:00:00Z`, null],
+  ] as const) {
+    it(`${name}: nothing is written`, async () => {
+      const { repo, scope, write, writes } = setup(() => new Date(clock));
+      const before = storedPlan(repo);
+      const release = await holdLock(scope);
+      const pending = write();
+      liveZone = zone;
+      release();
+      expect(await pending).toBe(false);
+      expect(writes).toEqual([]);
+      expect(storedPlan(repo)).toBe(before);
+    });
+  }
+
+  it("a valid write keeps fresh changes made outside the checklist while it waited", async () => {
+    const { repo, scope, saved, write } = setup();
+    const release = await holdLock(scope);
+    const pending = write();
+    repo.saveTradingPlan({ ...saved, note: "Written in another tab" });
+    release();
+    expect(await pending).toBe(true);
+    expect(repo.getTradingPlan(day)).toMatchObject({ note: "Written in another tab", checklist: [{ key: "bias_defined", done: true }] });
   });
 });

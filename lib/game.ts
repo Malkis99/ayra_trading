@@ -1,6 +1,7 @@
 import type { ProfileDetails } from "./profile";
 import { GAME_CONFIG } from "./game-config";
-import { addDaysToKey, dayKeyInZone, isDayKey, mondayOfKey, tryAddDaysToKey } from "./day-key";
+import { dayKeyInZone, mondayOfKey } from "./day-key";
+import { FIRST_GAME_DAY, LAST_GAME_DAY, isGameDay } from "./game-calendar";
 import { APP_CLOSED_QUESTS, JOURNAL_CONFIRMED, getTodaysQuests, pickReplacement, questById } from "./quests";
 import {
   composeSwitchedSet,
@@ -16,7 +17,7 @@ import {
   type WeekChallenge,
 } from "./quest-engine";
 import { readWeekTrophies, trophiesFromWeeks, trophyFor, withWeekTrophy, type WeekTrophy } from "./week-trophies";
-import { PQ_PERIOD_DAYS, abandonRun, completeRun, createRun, markSelfDay, readAchievements, readLedger, readPersonalRuns, restartRun, saveDayNote, withAchievement, type AbandonFailure, type CompleteFailure, type MarkFailure, type NoteFailure, type PQAchievements, type PQCategoryId, type PQLedgerEntry, type PQRank, type PQNoteField, type PQResult, type PQRun, type PQStartInput, type RestartFailure, type StartFailure } from "./personal-quests";
+import { abandonRun, completeRun, createRun, markSelfDay, readAchievements, readLedger, readPersonalRuns, restartRun, saveDayNote, withAchievement, type AbandonFailure, type CompleteFailure, type MarkFailure, type NoteFailure, type PQAchievements, type PQCategoryId, type PQLedgerEntry, type PQRank, type PQNoteField, type PQResult, type PQRun, type PQStartInput, type RestartFailure, type StartFailure } from "./personal-quests";
 import { allocateAppMarks, journalRecordCheck } from "./personal-quest-days";
 import { MAX_CORE_MISSIONS_PER_DAY, MISSION_IDS, candidateSources, checkMissions, explainMission, isMissionId, type MissionCheck, type MissionData, type MissionId, type MissionLedger, type MissionReason } from "./missions";
 import {
@@ -219,31 +220,19 @@ export function withCoinLog(state: GameState, entry: CoinLogEntry): GameState {
 /* ---------------------------------------------------------- economy on this device (until 0007) */
 
 /**
- * How far the game looks ahead of its day: tomorrow (+1), the rest of the week (up to +6) and a personal-quest period
- * started on it (+29). A saved day closer than this to 9999-12-31 cannot be a real game day.
- */
-const GAME_DAY_REACH = PQ_PERIOD_DAYS - 1;
-
-/**
- * The saved game day is set but damaged: not a calendar day (storage, cloud or an old save), or so close to 9999-12-31
- * that the dates derived from it leave the supported range. Empty means «no day yet», as before.
+ * The saved game day is set but is not a game day of the calendar contract (lib/game-calendar.ts): not a calendar day
+ * (storage, cloud or an old save), before 0001-01-01, or so close to 9999-12-31 that the dates derived from it leave the
+ * range. Empty means «no day yet», as before.
  */
 export function savedGameDayDamaged(state: Partial<Pick<GameState, "lastQuestDate">>): boolean {
   const day: unknown = state.lastQuestDate;
   if (day === undefined || day === null || day === "") return false;
-  return !isDayKey(day) || tryAddDaysToKey(day, GAME_DAY_REACH) === null;
+  return !isGameDay(day);
 }
-
-/** The first and the last day that can become a game day (the civil-date contract starts at 0001-01-01). */
-const FIRST_GAME_DAY = "0001-01-01";
-const LAST_GAME_DAY = addDaysToKey("9999-12-31", -GAME_DAY_REACH); // 9999-12-02
-
-/** The device day can be a game day: a calendar day of the civil contract whose derived dates fit the range. */
-const usableClockDay = (key: string) => isDayKey(key) && key >= FIRST_GAME_DAY && key <= LAST_GAME_DAY;
 
 /** The device day cannot become a game day (a clock set outside 0001-01-01 … 9999-12-02): it is never written. */
 export function clockDayOutOfRange(state: Partial<Pick<GameState, "profile">>, currentDate: Date): boolean {
-  return !usableClockDay(dayKeyInZone(currentDate, state.profile?.timezone));
+  return !isGameDay(dayKeyInZone(currentDate, state.profile?.timezone));
 }
 
 /**
@@ -529,7 +518,7 @@ export function gameDayKey(state: Pick<GameState, "lastQuestDate" | "profile">, 
   const key = dayKeyInZone(currentDate, state.profile?.timezone);
   const saved = state.lastQuestDate && !savedGameDayDamaged(state) ? state.lastQuestDate : "";
   // a device day outside the range is held (isClockBehind): the calculations keep the saved day, else the nearest edge
-  if (!usableClockDay(key)) return saved || (currentDate.getTime() > 0 ? LAST_GAME_DAY : FIRST_GAME_DAY);
+  if (!isGameDay(key)) return saved || (currentDate.getTime() > 0 ? LAST_GAME_DAY : FIRST_GAME_DAY);
   return saved && key < saved ? saved : key;
 }
 
