@@ -450,23 +450,30 @@ export const runInCalendar = (run: Pick<PQRun, "startDay">): boolean => tryAddDa
 export const runsInPlay = (runs: readonly PQRun[]): PQRun[] => runs.filter(runInCalendar);
 
 /**
- * The saved list after a change made on runsInPlay(all): each held run stays where it was, unchanged; the changed runs
- * take their places, new runs follow. Invalid data is never a reason to delete it.
+ * The saved list after a change made on runsInPlay(all). The changed list is kept exactly, order included (a new or
+ * restarted run comes first: the newest attempt of a quest is the first one found), so
+ * runsInPlay(keepHeldRuns(all, changed)) equals `changed`. Each held run stays unchanged just before the run in play that
+ * followed it in `all`; with no such run left (none followed it, or it is gone) it goes last, in its saved order.
+ * Invalid data is never a reason to delete it.
  */
 export function keepHeldRuns(all: readonly PQRun[], changed: readonly PQRun[]): PQRun[] {
   if (all.every(runInCalendar)) return [...changed];
-  const byId = new Map(changed.map((r) => [r.id, r]));
-  const out: PQRun[] = [];
+  const before = new Map<string, PQRun[]>();
+  let pending: PQRun[] = [];
   for (const r of all) {
     if (!runInCalendar(r)) {
-      out.push(r);
-      continue;
+      pending.push(r);
+    } else if (pending.length) {
+      before.set(r.id, pending);
+      pending = [];
     }
-    const next = byId.get(r.id);
-    if (next) out.push(next);
-    byId.delete(r.id);
   }
-  return [...out, ...byId.values()];
+  const out: PQRun[] = [];
+  for (const r of changed) {
+    out.push(...(before.get(r.id) ?? []), r);
+    before.delete(r.id);
+  }
+  return [...out, ...[...before.values()].flat(), ...pending];
 }
 
 /**

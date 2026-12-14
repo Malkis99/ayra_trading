@@ -83,7 +83,7 @@ describe("a stored run outside the calendar is kept, never deleted", () => {
     save(s);
     const final = load();
     expect(heldIn(AppStorage.getItem(KEY))).toEqual(heldRaw());
-    expect(final.personalRuns?.map((r) => r.id)).toEqual(["pq_ok_1", "pq_held_1", "pq_new_123"]);
+    expect(final.personalRuns?.map((r) => r.id)).toEqual(["pq_new_123", "pq_ok_1", "pq_held_1"]);
     expect(AppStorage.getItem(GAME_BACKUP_KEY)).toBe(backup);
     // nothing was paid for it at any step
     expect(economy(final)).toEqual(economy(loaded));

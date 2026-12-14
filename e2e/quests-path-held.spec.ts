@@ -55,3 +55,38 @@ test("a held personal quest survives loading, auto-save, reloads and another cha
   expect(await page.evaluate(() => localStorage.getItem("ayra_demo_v1_backup_q1"))).toBe(JSON.stringify(baseGame({ personalRuns: [valid] })));
   expect(errors).toEqual([]);
 });
+
+// QUEST ORDER INTEGRITY (Codex): with a held run saved, the newest attempt of a quest stays the one the history restarts.
+test("with a held run saved: restart, abandon the second attempt, reload — the next restart continues the second attempt", async ({ context, page }) => {
+  const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+  await seedGame(context, baseGame({ lastQuestDate: today, personalRuns: [held, valid] }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  type Saved = { id: string; status: string; restartOf?: string };
+  const runs = async () => ((await readGame(page)) as unknown as { personalRuns: Saved[] }).personalRuns;
+  const abandonActive = async () => {
+    await page.getByTestId("pq-card").getByTestId("pq-card-open").click();
+    await page.getByTestId("pq-details").getByTestId("pq-abandon").click();
+    await page.getByTestId("pq-abandon-confirm-yes").click();
+    await expect(page.getByTestId("pq-card")).toHaveCount(0);
+  };
+  await page.goto("/quests?tab=path");
+  await abandonActive();                                                   // the first attempt
+  await page.getByTestId("pq-history-item").getByTestId("pq-restart").click(); // a second attempt
+  await expect(page.getByTestId("pq-card")).toHaveCount(1);
+  const second = (await runs()).find((r) => r.restartOf === valid.id)!;
+  await abandonActive();                                                   // abandon the second attempt
+  await page.reload();
+  await expect(page.getByTestId("pq-history-item")).toHaveCount(2);
+  // only the newest attempt offers a restart, and it is the second one
+  await expect(page.getByTestId("pq-restart")).toHaveCount(1);
+  await expect(page.locator(`[data-testid="pq-history-item"][data-run="${second.id}"]`).getByTestId("pq-restart")).toHaveCount(1);
+  await page.getByTestId("pq-restart").click();
+  await expect(page.getByTestId("pq-card")).toHaveCount(1);
+  await page.reload();
+  const saved = await runs();
+  const third = saved.find((r) => r.status === "active")!;
+  expect(third.restartOf).toBe(second.id);
+  expect(saved.filter((r) => r.id !== held.id).map((r) => r.id)).toEqual([third.id, second.id, valid.id]);
+  expect(saved.find((r) => r.id === held.id)).toEqual(held);
+  expect(errors).toEqual([]);
+});
