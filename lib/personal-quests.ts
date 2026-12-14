@@ -13,7 +13,7 @@
  * repeated or worse run never lowers it or adds a duplicate.
  */
 
-import { addDaysToKey, tryAddDaysToKey } from "./day-key";
+import { addDaysToKey, isDayKey, tryAddDaysToKey } from "./day-key";
 
 /* ------------------------------------------------------------------ categories (an extensible registry) */
 
@@ -178,6 +178,9 @@ export const rankXp = (rank: PQRank | null, verification: PQVerification, rates:
 
 export const endDayOf = (run: Pick<PQRun, "startDay">) => addDaysToKey(run.startDay, PQ_PERIOD_DAYS - 1);
 
+/** A start day for a new run: a calendar day whose whole period fits the range, so the run passes readPersonalRuns. */
+const periodFits = (startDay: string) => isDayKey(startDay) && tryAddDaysToKey(startDay, PQ_PERIOD_DAYS - 1) !== null;
+
 /**
  * Confirms an app mark against the real data: the record behind `mark.sourceKey` exists in the saved Journal, was saved
  * on `mark.day` and passes one of the category's Quest Hub checks (PQCategory.appChecks). QH-8.3 must implement it with
@@ -218,7 +221,7 @@ export function phaseOf(run: PQRun, today: string): PQStatus {
 
 /* ------------------------------------------------------------------ starting a run */
 
-export type StartFailure = "maxActive" | "sameQuestActive" | "categoryActive" | "unknownCategory" | "verificationNotAllowed" | "missingFields" | "tooLong";
+export type StartFailure = "maxActive" | "sameQuestActive" | "categoryActive" | "unknownCategory" | "verificationNotAllowed" | "missingFields" | "tooLong" | "outOfRange";
 
 /** The text fields of a run and their longest length (a UX limit, not a business number). */
 export const PQ_FIELD_MAX = { title: 80, goal: 200, dailyAction: 140, startState: 300, expectedResult: 300 } as const;
@@ -340,6 +343,8 @@ export function createRun(
   const same = runs.find((r) => r.id === input.id);
   if (same) return { runs: [...runs], run: same, duplicate: true };
   if (!/^[A-Za-z0-9_-]{6,80}$/.test(input.id) || !/^[A-Za-z0-9_-]{6,80}$/.test(input.questId)) return { failure: "badId" };
+  // the whole 30-day period must fit the supported range: the same check readPersonalRuns applies on reading
+  if (!periodFits(today)) return { failure: "outOfRange" };
   const clean = { ...input, ...Object.fromEntries(PQ_FIELDS.map((f) => [f, cleanField(input[f])])) } as typeof input;
   const failure = canStart([...runs], clean, today);
   if (failure) return { failure };

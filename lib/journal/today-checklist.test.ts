@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fakeLocks, type FakeLocks } from "@/lib/storage/fake-locks.test-helper";
+import { AppStorage } from "@/lib/storage";
+import { LocalStorageJournalRepository } from "./repository";
+import { withPlanLock } from "./plan-persistence";
+import { saveTodayChecklist } from "./today-checklist";
+import type { TradingPlan } from "./types";
+
+// PLAN-SAFETY atomic state: the dashboard checklist write is one read-check-write under the plan lock.
+const day = "2026-12-01";
+const at = "2026-12-01T08:00:00Z";
+const plan: TradingPlan = { date: day, bias: [], levels: [], events: [], checklist: [{ key: "bias_defined", done: false }], createdAt: at, updatedAt: at };
+let locks: FakeLocks;
+beforeEach(() => {
+  localStorage.clear(); AppStorage.setUserId(null);
+  locks = fakeLocks();
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { request: locks.request } });
+});
+afterEach(() => { AppStorage.setUserId(null); });
+
+function setup(now = () => new Date(`${day}T12:00:00Z`)) {
+  const repo = new LocalStorageJournalRepository();
+  const saved = repo.saveTradingPlan(plan);
+  const scope = AppStorage.getActiveSpaceId();
+  const next = { ...saved, checklist: [{ key: "bias_defined", done: true }], updatedAt: "2026-12-01T12:00:00.000Z" };
+  const writes: TradingPlan[] = [];
+  const write = () => saveTodayChecklist({ scope, date: day, timezone: "UTC", shown: saved.checklist, next, now,
+    read: (d) => repo.getTradingPlan(d), save: (p) => { writes.push(p); return repo.saveTradingPlan(p); } });
+  return { repo, saved, scope, write, writes };
+}
+/** Holds the plan lock until `release` runs, as another tab or a slow writer would. */
+async function holdLock(scope: string) {
+  let release!: () => void;
+  const held = new Promise<void>((ready) => { void withPlanLock(scope, () => new Promise<void>((r) => { release = r; ready(); })); });
+  await held;
+  return () => release();
+}
+const storedPlan = (repo: LocalStorageJournalRepository) => JSON.stringify(repo.getTradingPlan(day));
+
+describe("dashboard «Today» checklist: atomic write under the plan lock", () => {
+  it("writes when nothing changed while waiting", async () => {
+    const { repo, scope, write } = setup();
+    const release = await holdLock(scope);
+    const pending = write();
+    release();
+    expect(await pending).toBe(true);
+    expect(repo.getTradingPlan(day)?.checklist).toEqual([{ key: "bias_defined", done: true }]);
+  });
+
+  for (const [name, damage] of [
+    ["a lesson with a broken toString", (p: TradingPlan) => ({ ...p, review: { rating: 3, followedPlan: "yes", emotions: [], lesson: { toString: null } } })],
+    ["a damaged completion time", (p: TradingPlan) => ({ ...p, review: { rating: 3, followedPlan: "yes", emotions: [], completedAt: {} } })],
+    ["an out-of-range limit (the result would be invalid)", (p: TradingPlan) => ({ ...p, limits: { maxTrades: 1.5 } })],
+    ["a deleted plan", (p: TradingPlan) => ({ ...p, deletedAt: "2026-12-01T11:00:00Z" })],
+  ] as const) {
+    it(`a stored plan given ${name} while the click waits is not written (same checklist, revision, updatedAt)`, async () => {
+      const { repo, scope, write, writes } = setup();
+      const release = await holdLock(scope);
+      const pending = write();
+      // replace the stored record behind the repository (another tab, a sync), keeping the checklist the click saw
+      const raw = JSON.parse(localStorage.getItem("ayra_journal_v1")!);
+      raw.plans = raw.plans.map((p: TradingPlan) => (p.date === day ? damage(p) : p));
+      localStorage.setItem("ayra_journal_v1", JSON.stringify(raw));
+      const before = storedPlan(repo);
+      release();
+      expect(await pending).toBe(false);
+      expect(writes).toEqual([]);
+      expect(storedPlan(repo)).toBe(before);
+    });
+  }
+
+  it("a checklist changed elsewhere while waiting is not overwritten", async () => {
+    const { repo, scope, saved, write, writes } = setup();
+    const release = await holdLock(scope);
+    const pending = write();
+    repo.saveTradingPlan({ ...saved, checklist: [{ key: "bias_defined", done: false }, { text: "Other tab", done: true }] });
+    const before = storedPlan(repo);
+    release();
+    expect(await pending).toBe(false);
+    expect(writes).toEqual([]);
+    expect(storedPlan(repo)).toBe(before);
+  });
+
+  it("an account switch while waiting writes nothing into either account", async () => {
+    const { repo, scope, write, writes } = setup();
+    const before = storedPlan(repo);
+    const release = await holdLock(scope);
+    const pending = write();
+    AppStorage.setUserId("00000000-0000-4000-8000-00000000000a");
+    release();
+    expect(await pending).toBe(false);
+    expect(writes).toEqual([]);
+    AppStorage.setUserId(null);
+    expect(storedPlan(repo)).toBe(before);
+  });
+
+  it("a day change while waiting (midnight in the account zone) writes nothing", async () => {
+    let clock = new Date(`${day}T23:59:00Z`);
+    const { repo, scope, write, writes } = setup(() => clock);
+    const before = storedPlan(repo);
+    const release = await holdLock(scope);
+    const pending = write();
+    clock = new Date("2026-12-02T00:01:00Z");
+    release();
+    expect(await pending).toBe(false);
+    expect(writes).toEqual([]);
+    expect(storedPlan(repo)).toBe(before);
+  });
+
+  it("refuses without waiting when the shown day is already not today or the next plan is for another date", async () => {
+    const { write, writes } = setup(() => new Date("2026-12-02T09:00:00Z"));
+    expect(await write()).toBe(false);
+    expect(writes).toEqual([]);
+  });
+});

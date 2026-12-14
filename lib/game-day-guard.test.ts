@@ -8,12 +8,16 @@ import {
   createPersonalQuest,
   gameDayKey,
   isClockBehind,
+  migrateState,
+  restartPersonalQuest,
   recordLoggedTrade,
   savedGameDayDamaged,
   type GameState,
 } from "./game";
 import { weekDays } from "./quests-view";
 import { candidateSources } from "./missions";
+import { createRun, endDayOf, readPersonalRuns, restartRun, PQ_PERIOD_DAYS } from "./personal-quests";
+import { historyMap } from "./history-view";
 
 // PLAN-SAFETY final hardening: a saved game day (lastQuestDate) that is not a calendar day, or that is so close to
 // 9999-12-31 that the dates the game derives from it (tomorrow, its week, a personal-quest period) leave the supported
@@ -81,3 +85,68 @@ describe("valid saved game days keep their rules", () => {
     expect(reset.questDays?.some((d) => d.day === "2026-12-13")).toBe(true);
   });
 });
+
+// PLAN-SAFETY atomic state: a day that cannot be a game day is never written, and a personal quest is created only when
+// its whole period fits the range, so every successful write survives serialization and the read contract.
+describe("game day and personal quest creation at the edges of the range", () => {
+  const input = { id: "pq_new_1", category: "physical", questId: "q_walk1", title: "Walk", goal: "Move", dailyAction: "Walk 20 min", startState: "Little", expectedResult: "Habit", verification: "self" } as const;
+  const at = (iso: string) => new Date(`${iso}T12:00:00Z`);
+  const onDay = (lastQuestDate: string) => ({ ...withDay(lastQuestDate), lastSeenAt: undefined, personalRuns: [] } as unknown as GameState);
+  const reread = (s: GameState) => migrateState(JSON.parse(JSON.stringify(s)));
+
+  it("Codex: saved 9999-12-02, clock 9999-12-03 — no unusable day is written, creation is refused, nothing changes", () => {
+    const s = onDay("9999-12-02");
+    const before = JSON.stringify(s);
+    expect(isClockBehind(s, at("9999-12-03"))).toBe(true);
+    expect(gameDayKey(s, at("9999-12-03"))).toBe("9999-12-02");
+    const reset = checkAndApplyDateResets(s, at("9999-12-03"));
+    expect(reset.lastQuestDate).toBe("9999-12-02");
+    expect(savedGameDayDamaged(reset)).toBe(false);
+    const created = createPersonalQuest(s, input, at("9999-12-03"));
+    expect(created).toMatchObject({ ok: false, reason: "outOfRange" });
+    expect(JSON.stringify(created.state)).toBe(before);
+    const abandoned = { ...s, personalRuns: [{ ...input, id: "pq_old_1", startDay: "9999-11-01", createdAt: "x", marks: [], status: "abandoned" }] } as unknown as GameState;
+    const restarted = restartPersonalQuest(abandoned, "pq_old_1", "pq_new_2", at("9999-12-03"));
+    expect(restarted).toMatchObject({ ok: false, reason: "outOfRange" });
+    expect(JSON.stringify(restarted.state)).toBe(JSON.stringify(abandoned));
+    expect(JSON.stringify(s)).toBe(before);
+  });
+
+  it("the run contract: createRun and restartRun refuse a period that leaves the range; a fitting one round-trips", () => {
+    const last = "9999-12-02"; // + 29 days = 9999-12-31
+    for (const today of ["9999-12-03", "9999-12-31", "10000-01-01", "2026-02-31", "zzzz"]) {
+      expect(createRun([], input, today, "t")).toEqual({ failure: "outOfRange" });
+    }
+    const ok = createRun([], input, last, "t");
+    expect("run" in ok && ok.run.startDay).toBe(last);
+    const runs = "runs" in ok ? ok.runs : [];
+    expect(readPersonalRuns(JSON.parse(JSON.stringify(runs))).map((r) => r.id)).toEqual([input.id]);
+    expect(endDayOf(runs[0])).toBe("9999-12-31");
+    const old = [{ ...runs[0], id: "pq_old_1", status: "abandoned" as const }];
+    expect(restartRun(old, "pq_old_1", "pq_new_2", "9999-12-03", "t")).toEqual({ failure: "outOfRange" });
+    expect(PQ_PERIOD_DAYS).toBe(30);
+  });
+
+  it("every successful reset and creation survives serialization and the read contract, clock at and past both edges", () => {
+    const clocks = ["0001-01-01", "0001-01-02", "2026-12-14", "9999-12-01", "9999-12-02", "9999-12-03", "9999-12-31"];
+    const saved = ["", "0001-01-01", "2026-12-13", "2026-12-15", "9999-12-01", "9999-12-02"];
+    for (const clock of clocks) for (const day of saved) {
+      const s = onDay(day), now = at(clock);
+      const reset = checkAndApplyDateResets(s, now);
+      expect(savedGameDayDamaged(reset), `${day} @ ${clock}`).toBe(false);
+      expect(reread(reset).lastQuestDate).toBe(reset.lastQuestDate);
+      const gd = gameDayKey(reset, now);
+      expect(() => [weekDays(reset, gd), historyMap(reset, gd), candidateSources("m_plan_tomorrow", { plans: [], notes: [], trades: [], timezone: "UTC" } as never, gd)]).not.toThrow();
+      const created = createPersonalQuest(s, input, now);
+      if (created.ok) {
+        const back = reread(created.state).personalRuns ?? [];
+        expect(back.map((r) => r.id), `${day} @ ${clock}`).toContain(input.id);
+        expect(() => endDayOf(back[0])).not.toThrow();
+      } else {
+        expect(created.reason).toBe("outOfRange");
+        expect(JSON.stringify(created.state)).toBe(JSON.stringify(s));
+      }
+    }
+  });
+});
+

@@ -64,4 +64,16 @@ describe('plan persistence',()=>{
   queue.enqueue({...base,review:{rating:3,followedPlan:'yes',emotions:[],lesson:'Fixed',completedAt:'2026-12-01T20:00:00.000Z'}});
   expect(await queue.flush()).toBe(true);expect(repo.getTradingPlan(p.date)?.review).toMatchObject({lesson:'Fixed',completedAt:'2026-12-01T20:00:00.000Z'});
  });
+ it('audit (atomic state): a stored plan damaged while the editor save waits for the lock is not written',async()=>{
+  const repo=new LocalStorageJournalRepository(),base=repo.saveTradingPlan({...p,note:'base'}),state=vi.fn();
+  const queue=new ReliablePlanQueue('day','guest',key=>repo.getTradingPlan(key),value=>repo.saveTradingPlan(value),state,()=>{});
+  queue.observe(base);queue.enqueue({...base,note:'mine'});
+  let release!:()=>void;await new Promise<void>(ready=>{void navigator.locks.request('ayra:journal-plan:guest',()=>new Promise<void>(r=>{release=r;ready()}))});
+  const pending=queue.flush();
+  const raw=JSON.parse(localStorage.getItem('ayra_journal_v1')!);raw.plans[0].review={rating:3,followedPlan:'yes',emotions:[],lesson:{toString:null}};localStorage.setItem('ayra_journal_v1',JSON.stringify(raw));
+  const before=JSON.stringify(repo.getTradingPlan(p.date));release();
+  expect(await pending).toBe(false);expect(state).toHaveBeenLastCalledWith('error');expect(JSON.stringify(repo.getTradingPlan(p.date))).toBe(before);
+  expect((await planDrafts.list('guest')).some(d=>'note' in d.value&&d.value.note==='mine')).toBe(true);
+ });
 });
+

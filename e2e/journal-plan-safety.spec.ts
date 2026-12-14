@@ -163,3 +163,67 @@ test("day navigation stops at 0001-01-01 and a year-0000 address opens today ins
   expect(errors).toEqual([]);
 });
 
+// Atomic state: the dashboard «Today» checklist reads, re-checks and writes the plan inside the plan lock. A record that
+// becomes damaged (or another day / account) while the click waits for the lock is not written and no success is shown.
+const holdPlanLock = (page: Page) => page.evaluate(async () => {
+  await new Promise<void>((ready) => { void navigator.locks.request("ayra:journal-plan:guest", () => new Promise<void>((release) => { (window as Window & { psUnlock?: () => void }).psUnlock = release; ready(); })); });
+});
+const releasePlanLock = (page: Page) => page.evaluate(() => (window as Window & { psUnlock?: () => void }).psUnlock?.());
+const waitingWriters = (page: Page) => page.evaluate(async () => (await navigator.locks.query()).pending?.filter((lock) => lock.name === "ayra:journal-plan:guest").length ?? 0);
+const todayBox = (page: Page) => page.getByTestId("today-panel").getByRole("checkbox").first();
+const editStored = (page: Page, edit: string) => page.evaluate(({ d, edit }) => {
+  const raw = JSON.parse(localStorage.getItem("ayra_journal_v1")!); const p = raw.plans.find((x: { date: string }) => x.date === d);
+  if (edit === "lesson") p.review = { rating: 3, followedPlan: "yes", emotions: [], lesson: { toString: null } };
+  if (edit === "limit") p.limits = { maxTrades: 1.5 };
+  localStorage.setItem("ayra_journal_v1", JSON.stringify(raw));
+}, { d: day, edit });
+
+for (const edit of ["lesson", "limit"] as const) {
+  test(`dashboard checklist: a plan made ${edit === "lesson" ? "damaged" : "invalid"} while the click waits for the lock is not written`, async ({ page }) => {
+    const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+    await seed(page, "en", [plan({ checklist: [{ key: "bias_defined", done: false }, { key: "events_checked", done: false }], firstSavedAt: at, planRevision: "rev-before" })]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/journal?tab=dashboard");
+    await expect(todayBox(page)).toBeEnabled();
+    await holdPlanLock(page);                                   // 1. hold the Web Lock
+    await todayBox(page).click();                               // 2. click the checkbox
+    await expect.poll(() => waitingWriters(page)).toBe(1);
+    await editStored(page, edit);                               // 3. damage the stored plan, checklist unchanged (4.)
+    const damaged = await stored(page);
+    await releasePlanLock(page);                                // 5. release
+    await expect(page.getByTestId("today-panel").getByRole("alert")).toHaveText(en.journal.planWorkspace.error);
+    expect(await stored(page)).toEqual(damaged);                // 6. no write: revision, updatedAt and checklist as they were
+    expect((await stored(page)).planRevision).toBe("rev-before");
+    expect(errors).toEqual([]);
+  });
+}
+
+test("dashboard checklist: a click that waited past midnight does not write into the new day", async ({ page }) => {
+  await seed(page, "en", [plan({ checklist: [{ key: "bias_defined", done: false }], firstSavedAt: at, planRevision: "rev-before" })]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/journal?tab=dashboard");
+  await expect(todayBox(page)).toBeEnabled();
+  const before = await stored(page);
+  await holdPlanLock(page);
+  await todayBox(page).click();
+  await expect.poll(() => waitingWriters(page)).toBe(1);
+  await page.clock.setFixedTime(new Date(`2026-12-02T00:05:00Z`));  // the account day changes while waiting
+  await releasePlanLock(page);
+  await expect(page.getByTestId("today-panel").getByRole("alert")).toHaveText(en.journal.planWorkspace.error);
+  expect(await stored(page)).toEqual(before);
+});
+
+test("dashboard checklist: a click that waited for the lock still saves when nothing changed", async ({ page }) => {
+  await seed(page, "en", [plan({ checklist: [{ key: "bias_defined", done: false }], firstSavedAt: at, planRevision: "rev-before" })]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/journal?tab=dashboard");
+  await expect(todayBox(page)).toBeEnabled();
+  await holdPlanLock(page);
+  await todayBox(page).click();
+  await expect.poll(() => waitingWriters(page)).toBe(1);
+  await releasePlanLock(page);
+  await expect.poll(async () => (await stored(page)).checklist[0].done).toBe(true);
+  expect((await stored(page)).planRevision).not.toBe("rev-before");
+  await expect(page.getByTestId("today-panel").getByRole("alert")).toHaveCount(0);
+});
+

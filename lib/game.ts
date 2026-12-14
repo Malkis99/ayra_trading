@@ -1,6 +1,6 @@
 import type { ProfileDetails } from "./profile";
 import { GAME_CONFIG } from "./game-config";
-import { dayKeyInZone, isDayKey, mondayOfKey, tryAddDaysToKey } from "./day-key";
+import { addDaysToKey, dayKeyInZone, isDayKey, mondayOfKey, tryAddDaysToKey } from "./day-key";
 import { APP_CLOSED_QUESTS, JOURNAL_CONFIRMED, getTodaysQuests, pickReplacement, questById } from "./quests";
 import {
   composeSwitchedSet,
@@ -234,12 +234,24 @@ export function savedGameDayDamaged(state: Partial<Pick<GameState, "lastQuestDat
   return !isDayKey(day) || tryAddDaysToKey(day, GAME_DAY_REACH) === null;
 }
 
+/** The first and the last day that can become a game day (the civil-date contract starts at 0001-01-01). */
+const FIRST_GAME_DAY = "0001-01-01";
+const LAST_GAME_DAY = addDaysToKey("9999-12-31", -GAME_DAY_REACH); // 9999-12-02
+
+/** The device day can be a game day: a calendar day of the civil contract whose derived dates fit the range. */
+const usableClockDay = (key: string) => isDayKey(key) && key >= FIRST_GAME_DAY && key <= LAST_GAME_DAY;
+
+/** The device day cannot become a game day (a clock set outside 0001-01-01 … 9999-12-02): it is never written. */
+export function clockDayOutOfRange(state: Partial<Pick<GameState, "profile">>, currentDate: Date): boolean {
+  return !usableClockDay(dayKeyInZone(currentDate, state.profile?.timezone));
+}
+
 /**
- * The device clock is behind the latest time it has seen (moved back): rewards wait. A damaged saved game day is held the
- * same way: no new day, no rewards and nothing saved is changed until the saved day is valid again.
+ * The device clock is behind the latest time it has seen (moved back): rewards wait. A damaged saved game day, or a device
+ * day outside the game's range, is held the same way: no new day, no rewards and nothing saved is changed.
  */
-export function isClockBehind(state: Pick<GameState, "lastSeenAt"> & Partial<Pick<GameState, "lastQuestDate">>, currentDate: Date): boolean {
-  if (savedGameDayDamaged(state)) return true;
+export function isClockBehind(state: Pick<GameState, "lastSeenAt"> & Partial<Pick<GameState, "lastQuestDate" | "profile">>, currentDate: Date): boolean {
+  if (savedGameDayDamaged(state) || clockDayOutOfRange(state, currentDate)) return true;
   return typeof state.lastSeenAt === "number" && currentDate.getTime() < state.lastSeenAt - GAME_CONFIG.CLOCK_BACK_TOLERANCE_MS;
 }
 
@@ -515,7 +527,10 @@ export function migrateState(rawState: any): GameState {
  */
 export function gameDayKey(state: Pick<GameState, "lastQuestDate" | "profile">, currentDate: Date): string {
   const key = dayKeyInZone(currentDate, state.profile?.timezone);
-  return state.lastQuestDate && !savedGameDayDamaged(state) && key < state.lastQuestDate ? state.lastQuestDate : key;
+  const saved = state.lastQuestDate && !savedGameDayDamaged(state) ? state.lastQuestDate : "";
+  // a device day outside the range is held (isClockBehind): the calculations keep the saved day, else the nearest edge
+  if (!usableClockDay(key)) return saved || (currentDate.getTime() > 0 ? LAST_GAME_DAY : FIRST_GAME_DAY);
+  return saved && key < saved ? saved : key;
 }
 
 export function checkAndApplyDateResets(
@@ -1838,9 +1853,11 @@ export type PersonalQuestFailure = StartFailure | AbandonFailure | RestartFailur
  * history, no chronicle. The same `input.id` again returns the saved run (no double creation).
  */
 export function createPersonalQuest(state: GameState, input: PQStartInput & { id: string }, currentDate: Date = new Date()): { state: GameState; ok: boolean; runId?: string; reason?: PersonalQuestFailure } {
+  // a held calendar (damaged saved day, device day out of range) starts no 30-day period; the state is returned untouched
+  if (savedGameDayDamaged(state) || clockDayOutOfRange(state, currentDate)) return { state, ok: false, reason: "outOfRange" };
   const s = checkAndApplyDateResets(state, currentDate);
   const res = createRun(s.personalRuns ?? [], input, gameDayKey(s, currentDate), currentDate.toISOString());
-  if ("failure" in res) return { state: s, ok: false, reason: res.failure };
+  if ("failure" in res) return { state: res.failure === "outOfRange" ? state : s, ok: false, reason: res.failure };
   return { state: res.duplicate ? s : { ...s, personalRuns: res.runs }, ok: true, runId: res.run.id };
 }
 
@@ -1854,9 +1871,10 @@ export function abandonPersonalQuest(state: GameState, runId: string, currentDat
 
 /** Starts an abandoned quest again (В-22): a new run with `newId`, its own 30 days from today, no progress. */
 export function restartPersonalQuest(state: GameState, runId: string, newId: string, currentDate: Date = new Date()): { state: GameState; ok: boolean; runId?: string; reason?: PersonalQuestFailure } {
+  if (savedGameDayDamaged(state) || clockDayOutOfRange(state, currentDate)) return { state, ok: false, reason: "outOfRange" };
   const s = checkAndApplyDateResets(state, currentDate);
   const res = restartRun(s.personalRuns ?? [], runId, newId, gameDayKey(s, currentDate), currentDate.toISOString());
-  if ("failure" in res) return { state: s, ok: false, reason: res.failure };
+  if ("failure" in res) return { state: res.failure === "outOfRange" ? state : s, ok: false, reason: res.failure };
   return { state: res.duplicate ? s : { ...s, personalRuns: res.runs }, ok: true, runId: res.run.id };
 }
 
