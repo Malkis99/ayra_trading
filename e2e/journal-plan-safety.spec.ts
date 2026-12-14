@@ -258,3 +258,37 @@ for (const [name, clock, zone] of [
   });
 }
 
+
+// DATA INTEGRITY FIX-01: a zone damaged in another tab while the click waits is refused, never normalized into «UTC» (the
+// zone the click was shown in) as a permission to write.
+for (const [name, profile] of [
+  ["a numeric zone", { timezone: 0 }],
+  ["a null zone", { timezone: null }],
+  ["an empty zone", { timezone: "" }],
+  ["an array zone", { timezone: ["UTC"] }],
+  ["an unknown zone", { timezone: "Mars/Olympus_Mons" }],
+  ["a damaged profile", "UTC"],
+] as const) {
+  test(`dashboard checklist: ${name} saved in another tab while the click waits writes nothing`, async ({ page, context }) => {
+    const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+    await seed(page, "en", [plan({ checklist: [{ key: "bias_defined", done: false }], firstSavedAt: at, planRevision: "rev-before" })]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/journal?tab=dashboard");
+    await expect(todayBox(page)).toBeEnabled();
+    const before = await stored(page);
+    await holdPlanLock(page);
+    await todayBox(page).click();
+    await expect.poll(() => waitingWriters(page)).toBe(1);
+    const other = await context.newPage();
+    await other.clock.setFixedTime(new Date(`${day}T12:00:00Z`));
+    await other.goto("/legal/terms");
+    await other.evaluate((profile) => {
+      const game = JSON.parse(localStorage.getItem("ayra_demo_v1")!);
+      localStorage.setItem("ayra_demo_v1", JSON.stringify({ ...game, profile: typeof profile === "string" ? profile : { ...game.profile, ...profile } }));
+    }, profile);
+    await releasePlanLock(page);
+    await expect(page.getByTestId("today-panel").getByRole("alert")).toHaveText(en.journal.planWorkspace.error);
+    expect(await stored(page)).toEqual(before);
+    expect(errors).toEqual([]);
+  });
+}

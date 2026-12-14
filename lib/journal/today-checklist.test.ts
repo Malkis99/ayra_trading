@@ -4,6 +4,7 @@ import { AppStorage } from "@/lib/storage";
 import { LocalStorageJournalRepository } from "./repository";
 import { withPlanLock } from "./plan-persistence";
 import { saveTodayChecklist } from "./today-checklist";
+import { savedProfileTimezone } from "@/lib/saved-profile-zone";
 import type { TradingPlan } from "./types";
 
 // PLAN-SAFETY atomic state: the dashboard checklist write is one read-check-write under the plan lock.
@@ -19,13 +20,13 @@ beforeEach(() => {
 afterEach(() => { AppStorage.setUserId(null); });
 
 let liveZone: string | null = "UTC";
-function setup(now = () => new Date(`${day}T12:00:00Z`)) {
+function setup(now = () => new Date(`${day}T12:00:00Z`), readTimezone: () => string | null = () => liveZone, shownZone = "UTC") {
   const repo = new LocalStorageJournalRepository();
   const saved = repo.saveTradingPlan(plan);
   const scope = AppStorage.getActiveSpaceId();
   const next = { ...saved, checklist: [{ key: "bias_defined", done: true }], updatedAt: "2026-12-01T12:00:00.000Z" };
   const writes: TradingPlan[] = [];
-  const write = () => saveTodayChecklist({ scope, date: day, timezone: "UTC", readTimezone: () => liveZone, shown: saved.checklist, next, now,
+  const write = () => saveTodayChecklist({ scope, date: day, timezone: shownZone, readTimezone, shown: saved.checklist, next, now,
     read: (d) => repo.getTradingPlan(d), save: (p) => { writes.push(p); return repo.saveTradingPlan(p); } });
   return { repo, saved, scope, write, writes };
 }
@@ -142,5 +143,40 @@ describe("dashboard «Today» checklist: atomic write under the plan lock", () =
     release();
     expect(await pending).toBe(true);
     expect(repo.getTradingPlan(day)).toMatchObject({ note: "Written in another tab", checklist: [{ key: "bias_defined", done: true }] });
+  });
+});
+
+// DATA INTEGRITY FIX-01: the real saved-profile reader inside the lock. A zone damaged while the click waits refuses the
+// write; it is never normalized into «UTC» (the zone the click was shown in) as a permission to write.
+// The shown zone is UTC and the device zone: migrateState turned damage into either of them, so both are proven.
+const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+for (const shown of [...new Set(["UTC", deviceZone])]) describe(`dashboard «Today» checklist: a damaged saved profile refuses the write (shown in ${shown})`, () => {
+  const storeGame = (game: unknown) => localStorage.setItem("ayra_demo_v1", typeof game === "string" ? game : JSON.stringify(game));
+  for (const [name, game] of [
+    ["a numeric zone", { profile: { timezone: 0 } }], ["a boolean zone", { profile: { timezone: false } }],
+    ["an array zone", { profile: { timezone: ["UTC"] } }], ["an object zone", { profile: { timezone: {} } }],
+    ["a null zone", { profile: { timezone: null } }], ["an empty zone", { profile: { timezone: "" } }],
+    ["an unknown zone", { profile: { timezone: "Not/AZone" } }], ["a damaged profile", { profile: "UTC" }],
+    ["no saved game", undefined], ["broken JSON", "{\"profile\":{"],
+  ] as const) {
+    it(`${name} while the click waits: nothing is written`, async () => {
+      storeGame({ profile: { timezone: shown } });
+      const { repo, scope, write, writes } = setup(() => new Date(`${day}T12:00:00Z`), savedProfileTimezone, shown);
+      const before = storedPlan(repo);
+      const release = await holdLock(scope);
+      const pending = write();
+      if (game === undefined) localStorage.removeItem("ayra_demo_v1"); else storeGame(game);
+      const gameBefore = localStorage.getItem("ayra_demo_v1");
+      release();
+      expect(await pending).toBe(false);
+      expect(writes).toEqual([]);
+      expect(storedPlan(repo)).toBe(before);
+      expect(localStorage.getItem("ayra_demo_v1")).toBe(gameBefore);
+    });
+  }
+
+  it("a valid saved zone writes", async () => {
+    storeGame({ profile: { timezone: shown } });
+    expect(await setup(() => new Date(`${day}T12:00:00Z`), savedProfileTimezone, shown).write()).toBe(true);
   });
 });

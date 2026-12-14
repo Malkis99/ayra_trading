@@ -440,8 +440,39 @@ export function readLedger(raw: unknown): PQLedgerEntry[] {
 const STATUSES: readonly PQStatus[] = ["active", "awaitingReport", "completed", "abandoned"];
 
 /**
+ * A run the calculations can read: its 30-day period fits the calendar (endDayOf, phases, marks and the report need it).
+ * A stored run outside it (only damaged or foreign data, e.g. a start of 9999-12-03) is held: kept as saved, never shown
+ * as active, never counted, marked, settled or paid.
+ */
+export const runInCalendar = (run: Pick<PQRun, "startDay">): boolean => tryAddDaysToKey(run.startDay, PQ_PERIOD_DAYS - 1) !== null;
+
+/** The runs every calculation and view reads: the saved list without held runs. */
+export const runsInPlay = (runs: readonly PQRun[]): PQRun[] => runs.filter(runInCalendar);
+
+/**
+ * The saved list after a change made on runsInPlay(all): each held run stays where it was, unchanged; the changed runs
+ * take their places, new runs follow. Invalid data is never a reason to delete it.
+ */
+export function keepHeldRuns(all: readonly PQRun[], changed: readonly PQRun[]): PQRun[] {
+  if (all.every(runInCalendar)) return [...changed];
+  const byId = new Map(changed.map((r) => [r.id, r]));
+  const out: PQRun[] = [];
+  for (const r of all) {
+    if (!runInCalendar(r)) {
+      out.push(r);
+      continue;
+    }
+    const next = byId.get(r.id);
+    if (next) out.push(next);
+    byId.delete(r.id);
+  }
+  return [...out, ...byId.values()];
+}
+
+/**
  * Runs from a saved game state (an old save has none). A damaged entry is dropped, never guessed; a repeated id keeps
- * the first copy. Marks are kept as saved (QH-8.3 reads them).
+ * the first copy. Marks are kept as saved (QH-8.3 reads them). A well-formed run whose period leaves the calendar is kept
+ * exactly as saved (every field, unknown ones included) and held out of play (runInCalendar).
  */
 export function readPersonalRuns(raw: unknown): PQRun[] {
   if (!Array.isArray(raw)) return [];
@@ -453,10 +484,13 @@ export function readPersonalRuns(raw: unknown): PQRun[] {
     const cat = categoryOf(String(x.category));
     if (!cat || !cat.verification.includes(x.verification as PQVerification)) continue;
     if (typeof x.startDay !== "string" || !DAY_RE.test(x.startDay) || !STATUSES.includes(x.status as PQStatus)) continue;
-    // a period that would end after 9999-12-31 is damaged data, rejected like a malformed start day (endDayOf needs it)
-    if (tryAddDaysToKey(x.startDay, PQ_PERIOD_DAYS - 1) === null) continue;
     if (!PQ_FIELDS.every((f) => typeof x[f] === "string")) continue;
     if (out.some((o) => o.id === x.id)) continue;
+    // a period that would end after 9999-12-31: kept verbatim (no field normalized or dropped), held out of play
+    if (!runInCalendar({ startDay: x.startDay })) {
+      out.push(r as PQRun);
+      continue;
+    }
     const marks = Array.isArray(x.marks)
       ? x.marks.filter((m): m is PQMark => !!m && typeof m === "object" && typeof m.day === "string" && typeof m.savedOn === "string" && (m.source === "app" || m.source === "self"))
       : [];
