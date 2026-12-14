@@ -7,6 +7,7 @@ import { Button, DateTimePicker, Segmented } from "@/components/ui";
 import type { PlanWriteState as PlanSaveState } from "@/lib/journal/plan-persistence";
 import { tryAddDaysToKey } from "@/lib/day-key";
 import { validWeekStart } from "@/lib/journal/week-plan";
+import { validPlanDate } from "@/lib/journal/plan-validation";
 import { formatPlanRange } from "@/lib/journal/plan-date-format";
 import { ReportDisclosure, ReportPopup } from "../ReportsUI";
 import styles from "../TradingPlan.module.css";
@@ -31,8 +32,8 @@ type Props = {
 
 /** One presentation for day/week navigation; callbacks retain the existing flush/date contracts. */
 export function PlanToolbar({ mode, onModeChange, saveStatus, onRetry, dayStr, todayStr, onPickDay, onPrevDay, onTodayDay, onNextDay, mondayStr, onPrevWeek, onThisWeek, onNextWeek, actions }: Props) {
-  // Keys end at 0000-01-01 / 9999-12-31 (a week must fit inside): the arrow at a boundary is disabled, never a broken key.
-  const step = (n: number) => mode === "day" ? tryAddDaysToKey(dayStr, n) !== null : validWeekStart(tryAddDaysToKey(mondayStr, 7 * n));
+  // Plan dates are 0001-01-01 … 9999-12-31 (a week must fit inside): the arrow at a boundary is disabled, never a broken key.
+  const step = (n: number) => mode === "day" ? validPlanDate(tryAddDaysToKey(dayStr, n)) : validWeekStart(tryAddDaysToKey(mondayStr, 7 * n));
   const canPrev = step(-1), canNext = step(1);
   const { dict, lang } = useApp(), p = dict.journal.planPresentation;
   return (

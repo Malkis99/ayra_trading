@@ -32,6 +32,7 @@ import { PlanReviewSection, updateDayReview } from "./trading-plan/PlanReviewSec
 import { WeekPlanEditor } from "./trading-plan/WeekPlanEditor";
 
 /** The week n days away, or the same week when that would leave the supported date range (0000-01-01 … 9999-12-31). */
+const shiftDay = (day: string, n: number) => { const next = tryAddDaysToKey(day, n); return validPlanDate(next) ? next : day; };
 const shiftWeek = (monday: string, n: number) => { const next = tryAddDaysToKey(monday, n); return next !== null && validWeekStart(next) ? next : monday; };
 
 export const STANDARD_CHECKLIST_KEYS = [
@@ -235,12 +236,12 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   // Day Navigation handlers
   const handlePrevDay = async () => {
     dayChosen.current = true;
-    if (await flushPending()) setDayStr(previous => tryAddDaysToKey(previous, -1) ?? previous);
+    if (await flushPending()) setDayStr(previous => shiftDay(previous, -1));
   };
 
   const handleNextDay = async () => {
     dayChosen.current = true;
-    if (await flushPending()) setDayStr(previous => tryAddDaysToKey(previous, 1) ?? previous);
+    if (await flushPending()) setDayStr(previous => shiftDay(previous, 1));
   };
 
   const handleTodayDay = async () => {

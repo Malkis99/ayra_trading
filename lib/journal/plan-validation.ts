@@ -2,10 +2,11 @@ import type {PlanLimits,RiskLimit,TradingPlan,WeekPlan} from './types';
 import type {PlanRecord} from './plan-persistence';
 import {validWeekStart,weekPlanValidation} from './week-plan';
 import {capProblem,countProblem,type LimitProblem} from './limit-problems';
+import {parseCivilDateTime} from '@/lib/date-time-input';
 export type {LimitProblem} from './limit-problems';
+/** A plan date: a civil date of the picker's contract, 0001-01-01 … 9999-12-31 (lib/date-time-input.ts). */
 export function validPlanDate(value:unknown):value is string {
- if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
- const at=Date.parse(value+'T12:00:00Z');return Number.isFinite(at)&&new Date(at).toISOString().slice(0,10)===value;
+ return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&parseCivilDateTime(value)!==null;
 }
 // Strict checks only: a damaged value is never converted (no String(), no truthiness), so arrays and objects cannot
 // pass as strings and an object with a broken toString cannot throw. Same model as the week plan (week-plan.ts).

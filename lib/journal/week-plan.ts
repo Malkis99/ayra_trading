@@ -1,6 +1,7 @@
 import { addDaysToKey, tryAddDaysToKey } from "@/lib/day-key";
 import type { WeekPlan } from "./types";
 import { capProblem, type LimitProblem } from "./limit-problems";
+import { parseCivilDateTime } from "@/lib/date-time-input";
 
 /**
  * PLAN2-W limits. The worst case at these limits (every list full, every text at its maximum, 4-byte characters) is
@@ -26,14 +27,13 @@ export const WEEK_PLAN_LIMITS = {
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * A real calendar date in YYYY-MM-DD form that falls on a Monday, whose whole week is still a YYYY-MM-DD date
- * (the last valid start is 9999-12-20). A damaged record may hold any value here.
+ * A civil date of the picker's contract (0001-01-01 … 9999-12-31, lib/date-time-input.ts) that falls on a Monday and
+ * whose whole week is inside it: the first start is 0001-01-01, the last 9999-12-20. A damaged record may hold any value.
  */
 export function validWeekStart(value: unknown): value is string {
   if (typeof value !== "string" || !DATE_KEY.test(value)) return false;
-  const at = Date.parse(`${value}T12:00:00Z`);
-  return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === value && new Date(at).getUTCDay() === 1
-    && tryAddDaysToKey(value, 6) !== null;
+  const date = parseCivilDateTime(value);
+  return date !== null && date.getUTCDay() === 1 && tryAddDaysToKey(value, 6) !== null;
 }
 
 /**

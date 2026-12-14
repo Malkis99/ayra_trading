@@ -47,7 +47,7 @@ describe('unified plan evidence',()=>{
  });
  it('a week that does not fit the supported range is invalid_context, never a RangeError (PLAN-SAFETY FIX-02)',()=>{
   const week=(weekStartDate:string)=>weekPlanFacts({weekStartDate,goals:[],createdAt:plan.createdAt,updatedAt:plan.updatedAt},[plan],[trade],context);
-  // 0000-01-03 is a whole week, but the fact context (parseCivilDateTime) starts at year 1: invalid_context, no error
+  // plan dates start at 0001-01-01 (the civil-date contract of the picker and the facts): 0000-01-03 is no week start
   for(const start of ['9999-12-27','9999-12-28','9999-12-31','2026-11-31','2026-12-01','0000-01-01','0000-01-03','nonsense'])expect(week(start).status).toBe('invalid_context');
   expect(week('9999-12-20').status).toBe('ready');expect(week('9999-12-20').context).toMatchObject({from:'9999-12-20',to:'9999-12-26'});
   expect(week('0001-01-01').status).toBe('ready');expect(week('2026-11-30').context).toMatchObject({from:'2026-11-30',to:'2026-12-06'});

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { TradingPlan, WeekPlan } from "./types";
 import { dayLimitProblems, isPlanRecord, planShapeBroken, planValidation } from "./plan-validation";
-import { weekLimitProblems } from "./week-plan";
+import { validWeekStart, weekLimitProblems } from "./week-plan";
+import { validPlanDate } from "./plan-validation";
+import { weekPlanFacts } from "./plan-facts";
 import { parsePlanBackup, planBackup } from "./plan-backup";
 import { migrateJournalData } from "./repository";
 
@@ -155,3 +157,25 @@ describe("limit feedback: which field to fix", () => {
     expect(weekLimitProblems(week(undefined))).toEqual({});
   });
 });
+
+// PLAN-SAFETY TASK 02: plan dates follow the existing civil-date contract (lib/date-time-input.ts, used by the date
+// picker, the plan date formatter and the plan facts): 0001-01-01 … 9999-12-31. Year 0000 is not a plan date.
+describe("plan dates use the civil-date contract of the picker, the formatter and the facts", () => {
+  it("day and week plans start at 0001-01-01 and end with the last whole week", () => {
+    for (const d of ["0001-01-01", "2026-12-01", "9999-12-31"]) expect(validPlanDate(d)).toBe(true);
+    for (const d of ["0000-01-01", "0000-12-31", "2026-02-29", "10000-01-01"]) expect(validPlanDate(d)).toBe(false);
+    for (const w of ["0001-01-01", "2026-11-30", "9999-12-20"]) expect(validWeekStart(w)).toBe(true);
+    for (const w of ["0000-01-03", "0000-12-25", "9999-12-27", "2026-12-01"]) expect(validWeekStart(w)).toBe(false);
+  });
+
+  it("a year-0000 record is refused like any other invalid date, and the facts agree with the validator", () => {
+    expect(planValidation(day({ date: "0000-01-01" }))).toContain("date");
+    expect(isPlanRecord(day({ date: "0000-01-01" }), "day")).toBe(false);
+    const week = (weekStartDate: string) => ({ weekStartDate, goals: [], createdAt: at, updatedAt: at }) as WeekPlan;
+    expect(planValidation(week("0000-01-03"))).toContain("weekStartDate");
+    const context = { owner: "account:A", accounts: "all", from: "2026-12-01", to: "2026-12-01", timezone: "UTC", asOf: "2026-12-02T03:00:00Z" } as const;
+    for (const start of ["0000-01-03", "0001-01-01", "2026-11-30", "9999-12-20", "9999-12-27"])
+      expect(weekPlanFacts(week(start), [], [], context).status, start).toBe(validWeekStart(start) ? "ready" : "invalid_context");
+  });
+});
+

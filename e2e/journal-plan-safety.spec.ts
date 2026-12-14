@@ -144,3 +144,22 @@ for (const lang of ["ru", "en"] as const) {
     }
   });
 }
+
+// TASK 02: plan dates follow the civil-date contract of the date picker and the plan facts (0001-01-01 … 9999-12-31).
+test("day navigation stops at 0001-01-01 and a year-0000 address opens today instead", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await seed(page, "en", []); await page.setViewportSize({ width: 1440, height: 900 });
+  await openPlan(page, "&date=0001-01-02");
+  const prev = root(page).getByRole("button", { name: en.journal.prevBtn, exact: true });
+  await expect(prev).toBeEnabled();
+  await prev.click();
+  await expect(page.getByTestId("plan-date")).toHaveAttribute("data-value", "0001-01-01");
+  await expect(prev).toBeDisabled();
+  await expect(root(page).getByRole("button", { name: en.journal.nextBtn, exact: true })).toBeEnabled();
+  // an address outside the contract is ignored, as any invalid date: the editor opens today
+  await openPlan(page, "&date=0000-01-01");
+  await expect(page.getByTestId("plan-date")).toHaveAttribute("data-value", day);
+  await expect(prev).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+

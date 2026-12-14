@@ -119,6 +119,26 @@ test.describe("Quest Hub interactive week (QH-4)", () => {
     expect(errors).toEqual([]);
   });
 
+  // Final hardening: a saved game day at 9999-12-31 (or not a date) is held like «clock moved back»: the pages open on the
+  // real day, no reward is given and nothing saved changes.
+  for (const saved of ["9999-12-31", "zzzz"]) {
+    test(`a damaged saved game day (${saved}) opens the quests without errors and changes nothing saved`, async ({ context, page }) => {
+      const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+      await seedGame(context, { ...seed(), lastQuestDate: saved });
+      for (const q of ["/quests", "/quests?tab=week", `/quests?tab=week&week=${lastMonday}`, "/"]) {
+        await page.goto(q);
+        await expect(page.locator("main")).toBeVisible();
+      }
+      await page.goto("/quests?tab=week");
+      await expect(page.getByTestId(`week-day-${today}`)).toBeVisible();
+      const g = await readGame(page);
+      expect(g.lastQuestDate).toBe(saved);
+      expect([g.xp, g.level, g.coins]).toEqual([40, 5, 200]);
+      expect(g.history).toHaveLength(3);
+      expect(errors).toEqual([]);
+    });
+  }
+
   test("a snapshot day: missions with status, source, time and reward; replacement; journal of the day; total; no buttons", async ({ context, page }) => {
     await seedGame(context, seed());
     await page.goto(`/quests?tab=week&week=${snapDay < monday ? lastMonday : monday}&day=${snapDay}`);
