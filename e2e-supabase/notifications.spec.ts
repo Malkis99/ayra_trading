@@ -168,6 +168,8 @@ test("notifications: inbox, explicit read, pagination, filters, cloud settings, 
   await expect(center.getByText("Пока нет уведомлений")).toBeVisible();
   await expect(center.getByRole("button", { name: "Прочитать всё" })).toHaveCount(0);
   if (output) await page.screenshot({ path: `${output}/notifications-popover-empty.png` });
+  // The popover moves focus to its first filter one frame after it becomes visible; wait for it, or it takes focus back.
+  await expect(center.getByRole("button", { name: "Все", exact: true })).toBeFocused();
   await center.getByRole("link", { name: "Настройки уведомлений" }).focus();
   await page.keyboard.press("Tab");
   await expect(center).toHaveCount(0);
