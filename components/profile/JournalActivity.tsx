@@ -10,7 +10,7 @@ import { dashboardFinance, formatFinance } from "@/lib/journal/dashboard-finance
 import { reportInstant } from "@/lib/journal/reports";
 import { profileJournalEvidence, type ProfileJournalPeriod } from "@/lib/journal/profile-evidence";
 import { useEvidenceSource } from "@/lib/journal/use-evidence-source";
-import { displayTimeZone } from "@/lib/time-zone";
+import { journalTimeZone } from "@/lib/time-zone";
 
 /** Shared Profile read view. Rendering never saves a journal or awards progress. */
 export function JournalActivity({ period = "30d", testId = "profile-journal", now = new Date(), compact = false }: {
@@ -56,7 +56,7 @@ export function JournalActivity({ period = "30d", testId = "profile-journal", no
             const at = reportInstant(trade.closedAt) ?? reportInstant(trade.openedAt);
             const result = dashboardFinance([trade], [], "R", timezone).result;
             return <li key={trade.id} className="flex min-h-7 min-w-0 items-center justify-between gap-2 py-1 text-xs" data-testid="overview-recent-trade">
-              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2"><span className="min-w-0 max-w-[150px] truncate font-semibold" title={trade.instrument}>{trade.instrument}</span><span className="text-[11px] text-mu">{trade.direction === "long" ? dict.profile.overviewV3.long : dict.profile.overviewV3.short} · <time title={dict.profile.overviewV3.tradeDate} dateTime={at === null ? undefined : new Date(at).toISOString()}>{at === null ? "—" : new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", timeZone: displayTimeZone(timezone) }).format(new Date(at))}</time></span></span>
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2"><span className="min-w-0 max-w-[150px] truncate font-semibold" title={trade.instrument}>{trade.instrument}</span><span className="text-[11px] text-mu">{trade.direction === "long" ? dict.profile.overviewV3.long : dict.profile.overviewV3.short} · <time title={dict.profile.overviewV3.tradeDate} dateTime={at === null ? undefined : new Date(at).toISOString()}>{at === null ? "—" : new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", timeZone: journalTimeZone(timezone) }).format(new Date(at))}</time></span></span>
               <span className="shrink-0 font-semibold tabular-nums">{formatFinance(result, "R", null, lang)}</span>
             </li>;
           })}</ul>}

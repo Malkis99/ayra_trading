@@ -55,15 +55,48 @@ async function seed(ctx: BrowserContext, savedGame: Record<string, unknown>, lan
   }, { g: savedGame, j: savedJournal, lang });
 }
 
+/**
+ * The one known noise (PR #303 audit, reproduced on main): WebKit reports a Next.js RSC prefetch that a navigation
+ * cancels as «Fetch API cannot load <same origin>/<path>?_rsc=<id> due to access control checks.». Only that exact
+ * message, only in WebKit, only for this app's origin — every other error, «Failed to load resource» included, counts.
+ */
+const RSC_PREFETCH_NOISE = /^Fetch API cannot load http:\/\/localhost:\d+\/[^\s?]*\?_rsc=[A-Za-z0-9_-]+ due to access control checks\.$/;
+const isPrefetchNoise = (browser: string, text: string) => browser === "webkit" && RSC_PREFETCH_NOISE.test(text);
+
 /** Errors a page reports: uncaught ones and render errors React logs (a crashed tree emits no pageerror). */
 function watch(page: Page) {
   const errors: string[] = [];
-  // WebKit reports the cancelled RSC prefetches of a navigation as errors: noise, not the app (PR #303 audit)
-  const noise = (text: string) => /due to access control checks|Failed to load resource/.test(text);
-  page.on("pageerror", (e) => { if (!noise(e.message)) errors.push(`pageerror: ${e.message}`); });
-  page.on("console", (m: ConsoleMessage) => { if (m.type() === "error" && !noise(m.text())) errors.push(`console: ${m.text().slice(0, 300)}`); });
+  const browser = page.context().browser()?.browserType().name() ?? "";
+  page.on("pageerror", (e) => { if (!isPrefetchNoise(browser, e.message)) errors.push(`pageerror: ${e.message}`); });
+  page.on("console", (m: ConsoleMessage) => { if (m.type() === "error" && !isPrefetchNoise(browser, m.text())) errors.push(`console: ${m.text().slice(0, 300)}`); });
   return errors;
 }
+
+// FIX-03: the watch hides nothing but that one WebKit message
+test("the error watch reports real errors and skips only WebKit's RSC prefetch noise", async ({ context, page, browserName }) => {
+  await page.clock.setFixedTime(new Date(iso(today, "12:00")));
+  await seed(context, game("UTC"));
+  const errors = watch(page);
+  await open(page, "/journal?tab=trades");
+  const noise = "Fetch API cannot load http://localhost:3000/quests?_rsc=6suxf due to access control checks.";
+  await page.evaluate((noise) => {
+    console.error("RangeError: Invalid time zone specified: Mars/Olympus_Mons");
+    console.error("Failed to load resource: the server responded with a status of 500 (Internal Server Error)");
+    console.error("Fetch API cannot load http://localhost:3000/api/journal due to access control checks.");
+    console.error("Fetch API cannot load https://evil.example/quests?_rsc=6suxf due to access control checks.");
+    console.error(noise);
+    setTimeout(() => { throw new Error("uncaught app error"); });
+  }, noise);
+  await expect.poll(() => errors.some((e) => e.includes("uncaught app error"))).toBe(true);
+  // the uncaught error is checked above (browsers also log it to the console)
+  expect(errors.filter((e) => e.startsWith("console:") && !e.includes("uncaught app error")).map((e) => e.slice("console: ".length))).toEqual([
+    "RangeError: Invalid time zone specified: Mars/Olympus_Mons",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+    "Fetch API cannot load http://localhost:3000/api/journal due to access control checks.",
+    "Fetch API cannot load https://evil.example/quests?_rsc=6suxf due to access control checks.",
+    ...(browserName === "webkit" ? [] : [noise]),
+  ]);
+});
 async function open(page: Page, url: string) {
   await page.goto(url);
   // the server markup is visible before hydration; a render crash comes with the client: wait for it to settle
@@ -137,12 +170,12 @@ test.describe("a saved profile zone this browser does not know", () => {
     }
   });
 
-  test("dates are shown in the device zone; the dashboard checklist still refuses to write", async ({ context, page }) => {
+  test("quest dates in the device zone, Journal trade times in the Journal's UTC fallback; the checklist still refuses to write", async ({ context, page }) => {
     await page.clock.setFixedTime(new Date(iso(today, "12:00")));
     await seed(context, game(UNKNOWN));
     const errors = watch(page);
     await open(page, "/journal?tab=trades");
-    await expect(page.getByTestId("trades-table")).toContainText(fmt(DEVICE, iso(today, "08:00")));
+    await expect(page.getByTestId("trades-table")).toContainText(fmt("UTC", iso(today, "08:00"))); // the Journal's own fallback
     await open(page, `/quests?tab=history&day=${prev}`);
     await expect(page.getByTestId("day-panel").getByTestId("day-quest-q_riskcheck")).toContainText(fmt(DEVICE, iso(prev, "09:00")));
     await open(page, "/journal?tab=dashboard");
@@ -224,7 +257,7 @@ test("another tab fixes the zone: this tab follows without a reload and without 
   const errors = watch(page);
   await open(page, "/journal?tab=trades");
   const table = page.getByTestId("trades-table");
-  await expect(table).toContainText(fmt(DEVICE, iso(today, "08:00")));
+  await expect(table).toContainText(fmt("UTC", iso(today, "08:00"))); // the Journal's own fallback
   const other = await context.newPage();
   await other.clock.setFixedTime(new Date(iso(today, "12:00")));
   const otherErrors = watch(other);
@@ -242,7 +275,7 @@ test("another tab fixes the zone: this tab follows without a reload and without 
     localStorage.setItem("ayra_demo_v1", JSON.stringify(g));
   }, UNKNOWN);
   await page.reload();
-  await expect(page.getByTestId("trades-table")).toContainText(fmt(DEVICE, iso(today, "08:00")));
+  await expect(page.getByTestId("trades-table")).toContainText(fmt("UTC", iso(today, "08:00"))); // the Journal's own fallback
   expect([...errors, ...otherErrors]).toEqual([]);
 });
 
@@ -285,4 +318,65 @@ test.describe("layouts with an unknown zone", () => {
       });
     }
   }
+});
+
+// FIX-01: with an unknown profile zone every Journal view of a trade agrees on its calendar day. The Journal's day
+// calculations (trade days, calendar, reports) fall back to UTC — unchanged financial grouping — so the time shown next
+// to a trade must be in the same zone; checked on devices whose clock is not UTC, around midnight and a DST change.
+test.describe("an unknown zone: trade time and trade day agree on devices away from UTC", () => {
+  for (const [device, at, now, note] of [
+    ["Asia/Tbilisi", "2026-12-09T22:30:00Z", "2026-12-10T12:00:00Z", "+4: the device is already on the next day"],
+    ["America/New_York", "2026-12-10T03:30:00Z", "2026-12-10T12:00:00Z", "−5: the device is still on the previous day"],
+    ["America/New_York", "2026-11-01T03:30:00Z", "2026-11-01T18:00:00Z", "DST end: 23:30 EDT of the previous day on the device"],
+  ] as const) {
+    test(`${device} (${note})`, async ({ browser }) => {
+      const context = await browser.newContext({ timezoneId: device });
+      const page = await context.newPage();
+      await page.clock.setFixedTime(new Date(now));
+      const day = now.slice(0, 10);
+      await seed(context, game(UNKNOWN, { lastQuestDate: day }), "ru", journal([trade("edge", at)]));
+      const errors = watch(page);
+      const utcDay = at.slice(0, 10);
+      const utcTime = fmt("UTC", at);
+      const deviceTime = fmt(device, at);
+      expect(deviceTime).not.toBe(utcTime); // the case really separates the two zones
+      // the table: the trade sits in its UTC day and shows that day's time
+      await open(page, "/journal?tab=trades");
+      const label = await page.evaluate((key) => {
+        const [y, m, d] = key.split("-").map(Number);
+        return new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "long", year: "numeric" }).format(new Date(y, m - 1, d));
+      }, utcDay);
+      const table = page.getByTestId("trades-table");
+      await expect(table).toContainText(label.slice(1)); // the view capitalises the first letter
+      await expect(table).toContainText(utcTime);
+      await expect(table).not.toContainText(deviceTime);
+      // the dashboard: the calendar day of the trade lists it with the same date
+      await open(page, "/journal?tab=dashboard");
+      const cell = page.getByTestId("dashboard-calendar").locator(`button[aria-label^="${utcDay}: 1"]`);
+      await expect(cell).toHaveCount(1);
+      await cell.click();
+      const date = new Date(at).toLocaleDateString("ru", { timeZone: "UTC" });
+      await expect(page.getByTestId("day-trades-modal")).toContainText(date);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("dashboard-recent")).toContainText(date);
+      expect(errors).toEqual([]);
+      await context.close();
+    });
+  }
+
+  test("a known profile zone is used as before on the same devices (control)", async ({ browser }) => {
+    const at = "2026-12-09T22:30:00Z";
+    const context = await browser.newContext({ timezoneId: "America/New_York" });
+    const page = await context.newPage();
+    await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+    await seed(context, game("Asia/Tbilisi"), "ru", journal([trade("known", at)]));
+    const errors = watch(page);
+    await open(page, "/journal?tab=trades");
+    await expect(page.getByTestId("trades-table")).toContainText(fmt("Asia/Tbilisi", at)); // 02:30 on 10 December
+    await open(page, "/journal?tab=dashboard");
+    await expect(page.getByTestId("dashboard-calendar").locator('button[aria-label^="2026-12-10: 1"]')).toHaveCount(1);
+    await expect(page.getByTestId("dashboard-recent")).toContainText(new Date(at).toLocaleDateString("ru", { timeZone: "Asia/Tbilisi" }));
+    expect(errors).toEqual([]);
+    await context.close();
+  });
 });

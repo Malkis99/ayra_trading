@@ -4,8 +4,9 @@
  * The profile keeps its zone exactly as saved (migrateState accepts any non-empty string; a zone may also be unknown to
  * this browser, e.g. a newer IANA id on an older engine). Intl throws a RangeError for such a zone, so every date shown
  * in the profile zone goes through displayTimeZone: a known zone unchanged, anything else the device zone — the same
- * fallback dayKeyInZone uses for the game day. Display only: writes keep their own strict, fail-closed checks
- * (lib/saved-profile-zone.ts under the Web Lock), and nothing here rewrites the saved value.
+ * fallback dayKeyInZone uses for the game day and the plan day. A trade's time in the Journal goes through
+ * journalTimeZone instead, the UTC fallback of the Journal's own day calculations. Display only: writes keep their own
+ * strict, fail-closed checks (lib/saved-profile-zone.ts under the Web Lock), and nothing here rewrites the saved value.
  */
 /** Distinct zone ids remembered; a flood of damaged values cannot grow the cache without bound. */
 const CACHE_LIMIT = 64;
@@ -37,7 +38,25 @@ export function browserTimeZone(): string {
   }
 }
 
-/** The zone to show dates in: `zone` when it is known, else `fallback` (the device zone by default). */
-export function displayTimeZone(zone: unknown, fallback?: string): string {
-  return isKnownTimeZone(zone) ? zone : fallback ?? browserTimeZone();
+/** The last resort: always a zone every runtime knows. */
+const LAST_RESORT_ZONE = "UTC";
+
+/**
+ * The zone to show dates in, always one this runtime supports: `zone` when it is known, else `fallback` when that is
+ * known, else the device zone when that is known, else UTC. A damaged fallback or device zone is never returned.
+ */
+export function displayTimeZone(zone: unknown, fallback?: unknown): string {
+  if (isKnownTimeZone(zone)) return zone;
+  if (isKnownTimeZone(fallback)) return fallback;
+  const device = browserTimeZone();
+  return isKnownTimeZone(device) ? device : LAST_RESORT_ZONE;
 }
+
+/**
+ * The fallback of the Journal's day calculations: trade days, the calendar and reports read an unknown zone as UTC
+ * (lib/journal/stats.ts getLocalDateString, lib/journal/reports.ts reportTimezone; unchanged financial grouping).
+ */
+export const JOURNAL_FALLBACK_ZONE = "UTC";
+
+/** The zone a trade's time is shown in, so it always agrees with the day the Journal files the trade under. */
+export const journalTimeZone = (zone: unknown): string => displayTimeZone(zone, JOURNAL_FALLBACK_ZONE);

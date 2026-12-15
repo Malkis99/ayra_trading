@@ -16,7 +16,7 @@ import { cn } from "@/components/ui/cn";
 import { TradeMistakes } from "./TradeMistakes";
 import presentation from "./TradesPresentation.module.css";
 import { formatSignedMoney, formatSignedR, type JournalUnit } from "./JournalKpiStrip";
-import { displayTimeZone } from "@/lib/time-zone";
+import { journalTimeZone } from "@/lib/time-zone";
 
 const VIEW_KEY = "ayra_journal_trade_view_v1";
 const COLUMNS_KEY = "ayra_journal_trade_columns_v1";
@@ -159,7 +159,7 @@ export function TradesTable({ trades, accounts, strategies, tz, unit, dict, lang
     return new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "long", year: "numeric" }).format(new Date(y, m - 1, d));
   };
   const timeLabel = (iso: string) =>
-    Number.isFinite(Date.parse(iso)) ? new Intl.DateTimeFormat(locale, { timeZone: displayTimeZone(tz), hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "—";
+    Number.isFinite(Date.parse(iso)) ? new Intl.DateTimeFormat(locale, { timeZone: journalTimeZone(tz), hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "—";
   const dayTotal = (g: TradeDay) => {
     const summary = tradeDaySummary(g.trades, accounts);
     if (!summary.closed) return <span>{t.views.noClosed}</span>;
