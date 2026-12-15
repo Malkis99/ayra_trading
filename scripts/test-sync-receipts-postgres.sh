@@ -502,12 +502,29 @@ hold r17c "SELECT set_config('request.jwt.claim.sub','$U7',true); SET LOCAL ROLE
 out=$(timeout 10 psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" <<<"BEGIN; $(cmd7 "$(op 1004)") COMMIT;" 2>&1) || fail "a writer was blocked by an open reader: $out"
 release r17c COMMIT
 pass "SYNC-03B: uncommitted changes invisible, an abort leaves no hole, an open reader does not block a writer"
-#  d) 40 writers commit while a reader pages with limit 3: every page is contiguous from its cursor, nothing is skipped
-#     or repeated, and the reader ends with exactly 1..head
-( for i in $(seq 1 40); do psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" <<<"BEGIN; $(cmd7 "$(op $((1100 + i)))") COMMIT;" >/dev/null || exit 1; done ) &
-writers=$!
-after=0; got=""; spins=0
+#  d) 40 INDEPENDENT writer connections, each its own transaction, against a paging reader (limit 3). A gate (an
+#     exclusive advisory lock held by the harness) parks all 40 writers until each has connected and is waiting; each
+#     writer then commits one command and keeps the account barrier ~50 ms before COMMIT, so commits are spread over time
+#     and the reader provably reads while writers are active. Every page must be contiguous from its cursor; the reader
+#     ends with exactly 1..43; every writer exits 0; each operation committed exactly once; nothing stays uncommitted.
+GATE=31703
+hold s3b_gate "SELECT pg_advisory_xact_lock($GATE);"
+wpids=()
+for i in $(seq 1 40); do
+  PGAPPNAME="s3b_w$i" timeout 120 psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" >"$TMP/s3b_w$i.out" 2>&1 <<<"BEGIN;
+SELECT pg_advisory_xact_lock_shared($GATE);
+$(cmd7 "$(op $((1100 + i)))")
+SELECT pg_sleep(0.05);
+COMMIT;" &
+  wpids+=($!)
+done
+wait_sql "SELECT count(*) = 40 FROM pg_stat_activity WHERE application_name LIKE 's3b_w%' AND wait_event_type = 'Lock'"
+[[ $(read_page 3 10) = "3|" ]] || fail "a parked writer was visible before the gate opened"
+release s3b_gate COMMIT
+alive() { local n=0 p; for p in "${wpids[@]}"; do kill -0 "$p" 2>/dev/null && n=$((n + 1)); done; echo "$n"; }
+after=3; got=""; spins=0; overlap=0; heads=""
 while :; do
+  running=$(alive)
   page=$(read_page "$after" 3) || fail "page read failed after $after"
   head=${page%%|*}; cs=${page#*|}
   if [[ -n "$cs" ]]; then
@@ -515,15 +532,25 @@ while :; do
     for c in ${cs//,/ }; do [[ "$c" = "$expect" ]] || fail "page after $after is not contiguous: $cs"; expect=$((expect + 1)); done
     got="${got:+$got,}$cs"; after=${cs##*,}
   fi
-  (( after <= head )) || fail "cursor $after above head $head"
-  if ! kill -0 "$writers" 2>/dev/null && [[ "$after" = "$head" ]]; then break; fi
-  spins=$((spins + 1)); (( spins < 5000 )) || fail "reader did not converge"
+  (( after <= head && head <= 43 )) || fail "cursor $after / head $head out of range"
+  # a read that saw a partial feed while writers were still running = genuine overlap
+  if (( running > 0 && head > 3 && head < 43 )); then overlap=$((overlap + 1)); fi
+  [[ " $heads " = *" $head "* ]] || heads="$heads $head"
+  if (( running == 0 )) && [[ "$after" = "$head" ]]; then break; fi
+  spins=$((spins + 1)); (( spins < 3000 )) || fail "reader did not converge (after=$after head=$head running=$running)"
 done
-wait "$writers" || fail "a concurrent writer failed"
+failed=0
+for i in "${!wpids[@]}"; do wait "${wpids[$i]}" || { failed=$((failed + 1)); echo "writer s3b_w$((i + 1)) failed:"; tail -3 "$TMP/s3b_w$((i + 1)).out"; }; done
+(( failed == 0 )) || fail "$failed of 40 concurrent writers failed"
+(( overlap >= 2 )) || fail "the reader did not overlap active writers (overlapping reads: $overlap, heads seen:$heads)"
 final=$(read_page "$after" 3)
-[[ "$final" = "$after|" && "$got" = "$(seq -s, 1 "$after")" && "$after" = 43 ]] || fail "paging under concurrent writes: after=$after final=$final"
-[[ $(q "SELECT count(*) FROM sync_internal.change_feed WHERE user_id='$U7'") = 43 ]] || fail "feed rows"
-pass "SYNC-03B: 40 concurrent writers vs a paging reader (limit 3): every page contiguous, 1..43 exactly, no skip, no repeat"
+[[ "$final" = "43|" && "$after" = 43 && "$got" = "$(seq -s, 4 43)" ]] || fail "paging under concurrent writes: after=$after final=$final got=$got"
+ops="SELECT ('20000000-0000-4000-8000-' || lpad((1100 + g)::text, 12, '0'))::uuid FROM generate_series(1, 40) g"
+[[ $(q "SELECT count(*) FROM sync_internal.command_receipt WHERE user_id='$U7' AND operation_id IN ($ops) AND outcome='applied'") = 40 ]] || fail "not 40 applied receipts"
+[[ $(q "SELECT count(*) || '/' || count(DISTINCT operation_id) || '/' || count(DISTINCT change_cursor) FROM sync_internal.change_feed WHERE user_id='$U7' AND operation_id IN ($ops)") = "40/40/40" ]] || fail "an operation is missing or duplicated in the feed"
+[[ $(feed_cursors "$U7" "$E7") = "$(seq -s, 1 43)" && $(head_of "$U7" "$E7") = 43 ]] || fail "feed cursors not exactly 1..43"
+[[ $(q "SELECT count(*) FROM pg_stat_activity WHERE application_name LIKE 's3b_%' AND pid <> pg_backend_pid()") = 0 ]] || fail "a writer session is still open"
+pass "SYNC-03B: 40 independent writer transactions vs a paging reader (limit 3): all 40 exit 0, $overlap overlapping reads (heads:$heads), every page contiguous, 4..43 read once, 40 applied receipts, 40 distinct feed rows, cursors exactly 1..43"
 #  e) rollback of 0030 on a populated store drops only the RPC; data stays; reapply restores the read
 receipts=$(q "SELECT count(*) FROM sync_internal.command_receipt")
 psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/migrations/0030_sync_changes_read.down.sql >/dev/null

@@ -1,16 +1,22 @@
 /**
  * SYNC request hash v1 — the client side of docs/sync-request-hash-v1.md (server: sync_internal.request_hash, 0029).
  *
- * The client validates its intent, builds the canonical text, hashes it, and sends `wire` — JSON.stringify of exactly
- * that validated intent. The server recomputes the hash from what it receives and never trusts this one; the client
- * hash only lets the client recognise its own receipt (commands.ts receiptMatches). Rules (owner decisions):
- * - numbers: Number.isSafeInteger only (strict integer contract; no rounding happens because nothing is converted —
- *   the value IS the safe integer the wire carries); money and fractions travel as strings validated by domain schemas;
- * - strings: well-formed UTF-16 (no lone surrogate) and no U+0000; escaping = JSON.stringify for well-formed strings;
- * - object keys: ASCII ^[A-Za-z][A-Za-z0-9_]{0,63}$, sorted ascending; arrays keep their order; null ≠ absent;
- * - only plain JSON data: no undefined, function, symbol, bigint, Date/Map/class instance, toJSON, sparse array —
- *   anything JSON.stringify would drop or transform is refused, so `wire` parses back to the very value hashed;
- * - bigint revisions are decimal strings (scope.ts ServerCounter); limits: depth 16, 65536 UTF-8 bytes (PLACEHOLDER).
+ * One SNAPSHOT drives everything: the identity and the intent are read exactly once — every property through its own
+ * data descriptor — into an independent, frozen, strictly validated JSON tree. The canonical text AND the wire text are
+ * both serialised from that snapshot, synchronously, before any asynchronous digest; the original objects are never read
+ * again. So a later mutation, a getter, a toJSON or a polluted prototype cannot make the wire differ from what was
+ * hashed: canonicalRequest(result.identity, JSON.parse(result.wire)) === result.canonical, always.
+ *
+ * Strict JSON data (owner decisions, hash v1):
+ * - numbers: Number.isSafeInteger only (exact integer contract; nothing is rounded); money and fractions are strings;
+ * - strings: primitive, well-formed UTF-16 (no lone surrogate), no U+0000; escaping = JSON for well-formed strings;
+ * - objects: prototype Object.prototype or null; own string keys only, ASCII ^[A-Za-z][A-Za-z0-9_]{0,63}$, enumerable
+ *   data properties only (no accessor, no symbol, no non-enumerable key); keys sorted ascending;
+ * - arrays: prototype Array.prototype; own keys exactly the indices 0…length-1 plus length — no hole, no inherited
+ *   element, no extra own property (a toJSON included); order kept;
+ * - null ≠ absent; bigint revisions are decimal strings (scope.ts ServerCounter); depth 16, 65536 UTF-8 bytes (PLACEHOLDER).
+ * Anything else (undefined, function, symbol, bigint, Date, Map, class instance, boxed primitive, NaN, Infinity) is refused.
+ * The server recomputes the hash from what it receives and never trusts this one.
  */
 import { isServerCounter, type ServerCounter } from "./scope";
 
@@ -42,16 +48,30 @@ const DOMAIN = /^[a-z][a-z0-9_]{1,31}$/;
 const KIND = /^[a-z][a-z0-9_.]{1,63}$/;
 const ENTITY = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,159}$/;
 const KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const INDEX = /^(0|[1-9][0-9]*)$/;
 const fail = (code: RequestHashFailure): never => { throw new RequestHashError(code); };
 
-function identityValid(id: CommandIdentity): boolean {
-  if (!id || typeof id !== "object") return false;
-  const { domain, kind, entityId, action, expectedRevision } = id;
-  if (typeof domain !== "string" || !DOMAIN.test(domain) || typeof kind !== "string" || !KIND.test(kind)
-    || typeof entityId !== "string" || !ENTITY.test(entityId)) return false;
-  if (action === "create") return expectedRevision === null;
-  if (action !== "update" && action !== "delete") return false;
-  return isServerCounter(expectedRevision) && expectedRevision !== "0";
+/** The value of an own enumerable DATA property, read once; anything else (accessor, missing) is refused. */
+function dataValue(target: object, key: string, code: RequestHashFailure): unknown {
+  const d = Object.getOwnPropertyDescriptor(target, key);
+  if (!d || !("value" in d) || !d.enumerable) return fail(code);
+  return d.value;
+}
+
+/** Identity read once into a frozen copy (each field through its descriptor), then validated. */
+function snapshotIdentity(identity: unknown): Readonly<CommandIdentity> {
+  if (identity === null || typeof identity !== "object") return fail("sync_hash_identity_invalid");
+  const read = (k: string) => {
+    const d = Object.getOwnPropertyDescriptor(identity, k);
+    return d && "value" in d ? d.value : fail("sync_hash_identity_invalid");
+  };
+  const id = { domain: read("domain"), kind: read("kind"), entityId: read("entityId"), action: read("action"), expectedRevision: read("expectedRevision") };
+  if (typeof id.domain !== "string" || !DOMAIN.test(id.domain) || typeof id.kind !== "string" || !KIND.test(id.kind)
+    || typeof id.entityId !== "string" || !ENTITY.test(id.entityId)) fail("sync_hash_identity_invalid");
+  if (id.action === "create") { if (id.expectedRevision !== null) fail("sync_hash_identity_invalid"); }
+  else if (id.action !== "update" && id.action !== "delete") fail("sync_hash_identity_invalid");
+  else if (!isServerCounter(id.expectedRevision) || id.expectedRevision === "0") fail("sync_hash_identity_invalid");
+  return Object.freeze(id as CommandIdentity);
 }
 
 /** No U+0000, no lone surrogate (String.prototype.isWellFormed is ES2024; checked by code units). */
@@ -68,54 +88,87 @@ function wellFormed(s: string): boolean {
   return true;
 }
 
-const str = (s: string) => (wellFormed(s) ? JSON.stringify(s) : fail("sync_hash_string_unsupported"));
+type Json = null | boolean | number | string | readonly Json[] | { readonly [k: string]: Json };
 
-function canon(value: unknown, depth: number): string {
-  if (value === null) return "null";
+/** An independent, frozen, validated copy of `value`; the source is read once per property and never again. */
+function snapshot(value: unknown, depth: number): Json {
+  if (value === null) return null;
   switch (typeof value) {
-    case "boolean": return value ? "true" : "false";
-    case "number": return Number.isSafeInteger(value) ? String(value === 0 ? 0 : value) : fail("sync_hash_number_unsupported");
-    case "string": return str(value);
+    case "boolean": return value;
+    case "number": return Number.isSafeInteger(value) ? (value === 0 ? 0 : value) : fail("sync_hash_number_unsupported");
+    case "string": return wellFormed(value) ? value : fail("sync_hash_string_unsupported");
     case "object": break;
     default: return fail("sync_hash_value_unsupported"); // undefined, function, symbol, bigint
   }
   if (depth > REQUEST_HASH_MAX_DEPTH) fail("sync_hash_too_deep");
-  if (Array.isArray(value)) {
-    const parts: string[] = [];
-    for (let i = 0; i < value.length; i++) {
-      if (!(i in value)) fail("sync_hash_value_unsupported"); // a hole would become null on the wire
-      parts.push(canon(value[i], depth + 1));
-    }
-    return `[${parts.join(",")}]`;
+  const source = value as object;
+  const keys = Reflect.ownKeys(source);
+  if (Array.isArray(source)) {
+    if (Object.getPrototypeOf(source) !== Array.prototype) fail("sync_hash_value_unsupported"); // subclass, custom prototype
+    const len = Object.getOwnPropertyDescriptor(source, "length");
+    if (!len || !("value" in len) || typeof len.value !== "number") fail("sync_hash_value_unsupported");
+    const length = len!.value as number;
+    // own keys: exactly 0…length-1 and "length" — no hole (so no inherited element), no toJSON or any other own key
+    if (keys.length !== length + 1) fail("sync_hash_value_unsupported");
+    for (const k of keys) if (typeof k !== "string" || (k !== "length" && !(INDEX.test(k) && Number(k) < length))) fail("sync_hash_value_unsupported");
+    const out: Json[] = [];
+    for (let i = 0; i < length; i++) out.push(snapshot(dataValue(source, String(i), "sync_hash_value_unsupported"), depth + 1));
+    return Object.freeze(out);
   }
-  const proto = Object.getPrototypeOf(value);
-  if ((proto !== Object.prototype && proto !== null) || typeof (value as { toJSON?: unknown }).toJSON === "function") {
-    fail("sync_hash_value_unsupported"); // Date, Map, class instances: JSON.stringify would transform them
+  const proto = Object.getPrototypeOf(source);
+  if (proto !== Object.prototype && proto !== null) fail("sync_hash_value_unsupported"); // Date, Map, class, boxed primitive
+  const out: Record<string, Json> = Object.create(null);
+  for (const k of keys) {
+    if (typeof k !== "string" || !KEY.test(k)) fail("sync_hash_key_unsupported"); // a symbol or non-ASCII key
+    // an own "toJSON" is custom serialisation, refused whatever its value (a function would be refused below anyway)
+    if (k === "toJSON") fail("sync_hash_value_unsupported");
+    out[k as string] = snapshot(dataValue(source, k as string, "sync_hash_value_unsupported"), depth + 1);
   }
-  const record = value as Record<string, unknown>;
-  const keys = Object.keys(record);
-  for (const k of keys) if (!KEY.test(k)) fail("sync_hash_key_unsupported");
-  // ASCII-only keys: code-unit order = byte order = the server's COLLATE "C"
-  return `{${keys.sort().map((k) => `${str(k)}:${canon(record[k], depth + 1)}`).join(",")}}`;
+  return Object.freeze(out);
 }
 
-/** The canonical text of a command (throws RequestHashError). */
-export function canonicalRequest(identity: CommandIdentity, intent: unknown): string {
-  if (!identityValid(identity)) fail("sync_hash_identity_invalid");
-  if (intent === null || typeof intent !== "object" || Array.isArray(intent)) fail("sync_hash_intent_not_object");
-  const text = `{"action":${str(identity.action)},"domain":${str(identity.domain)},"entityId":${str(identity.entityId)},`
-    + `"expectedRevision":${identity.expectedRevision === null ? "null" : str(identity.expectedRevision)},`
-    + `"intent":${canon(intent, 1)},"kind":${str(identity.kind)},"v":${REQUEST_HASH_VERSION}}`;
+/** JSON text of a snapshot: keys ascending, no whitespace (the canonical form; also the wire form of the intent). */
+function serialise(v: Json): string {
+  if (v === null) return "null";
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (typeof v === "number") return String(v);
+  if (typeof v === "string") return JSON.stringify(v); // a primitive well-formed string: spec §3 escaping
+  if (Array.isArray(v)) return `[${(v as readonly Json[]).map(serialise).join(",")}]`;
+  const o = v as { readonly [k: string]: Json };
+  // ASCII-only keys: code-unit order = byte order = the server's COLLATE "C"
+  return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${serialise(o[k])}`).join(",")}}`;
+}
+
+function canonicalOf(id: Readonly<CommandIdentity>, intentText: string): string {
+  const text = `{"action":${JSON.stringify(id.action)},"domain":${JSON.stringify(id.domain)},"entityId":${JSON.stringify(id.entityId)},`
+    + `"expectedRevision":${id.expectedRevision === null ? "null" : JSON.stringify(id.expectedRevision)},`
+    + `"intent":${intentText},"kind":${JSON.stringify(id.kind)},"v":${REQUEST_HASH_VERSION}}`;
   if (new TextEncoder().encode(text).length > REQUEST_HASH_MAX_BYTES) fail("sync_hash_too_large");
   return text;
 }
 
+/** Snapshot of a command: frozen identity, frozen intent tree, its JSON text (throws RequestHashError). */
+function snapshotRequest(identity: unknown, intent: unknown) {
+  const id = snapshotIdentity(identity);
+  if (intent === null || typeof intent !== "object" || Array.isArray(intent)) fail("sync_hash_intent_not_object");
+  const tree = snapshot(intent, 1);
+  const intentText = serialise(tree);
+  return { id, intentText, canonical: canonicalOf(id, intentText) };
+}
+
+/** The canonical text of a command (throws RequestHashError). */
+export function canonicalRequest(identity: CommandIdentity, intent: unknown): string {
+  return snapshotRequest(identity, intent).canonical;
+}
+
 export interface HashedRequest {
   readonly version: typeof REQUEST_HASH_VERSION;
+  /** The identity exactly as hashed (a frozen copy). */
+  readonly identity: Readonly<CommandIdentity>;
   readonly canonical: string;
   /** lowercase hex SHA-256 of the canonical UTF-8 bytes */
   readonly hash: string;
-  /** JSON.stringify of the validated intent: the ONLY text to send for this hash. */
+  /** The JSON text of the validated intent snapshot: the ONLY text to send for this hash. */
   readonly wire: string;
 }
 type Digest = (bytes: Uint8Array) => Promise<ArrayBuffer>;
@@ -125,10 +178,12 @@ const webDigest: Digest = (bytes) => {
   return subtle.digest("SHA-256", bytes);
 };
 
-/** Validates, canonicalises and hashes a command; `wire` is what goes to the server. */
+/** Validates, snapshots, canonicalises and hashes a command; `wire` is what goes to the server. */
 export async function hashRequest(identity: CommandIdentity, intent: unknown, digest: Digest = webDigest): Promise<HashedRequest> {
-  const canonical = canonicalRequest(identity, intent);
-  const sum = new Uint8Array(await digest(new TextEncoder().encode(canonical)));
+  // everything from the caller's objects is captured synchronously, before the first await
+  const { id, intentText, canonical } = snapshotRequest(identity, intent);
+  const bytes = new TextEncoder().encode(canonical);
+  const sum = new Uint8Array(await digest(bytes));
   const hash = Array.from(sum, (b) => b.toString(16).padStart(2, "0")).join("");
-  return Object.freeze({ version: REQUEST_HASH_VERSION, canonical, hash, wire: JSON.stringify(intent) });
+  return Object.freeze({ version: REQUEST_HASH_VERSION, identity: id, canonical, hash, wire: intentText });
 }

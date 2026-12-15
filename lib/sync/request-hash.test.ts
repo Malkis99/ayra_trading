@@ -9,13 +9,14 @@ const sha = (s: string) => createHash("sha256").update(Buffer.from(s, "utf8")).d
 const code = (f: () => unknown) => { try { f(); return "ok"; } catch (e) { return e instanceof RequestHashError ? e.code : `other: ${String(e)}`; } };
 
 describe("SYNC-03B client request hash v1", () => {
-  it("hashes with Web Crypto by default and sends JSON.stringify of exactly the hashed intent", async () => {
+  it("hashes with Web Crypto by default and sends exactly the hashed intent snapshot", async () => {
     const intent = { b: [3, 1, 2], a: { y: null, x: "Привет 🚀" }, n: -0 };
     const r = await hashRequest(create, intent);
     expect(r.version).toBe(REQUEST_HASH_VERSION);
     expect(r.canonical).toBe('{"action":"create","domain":"probe","entityId":"n1","expectedRevision":null,"intent":{"a":{"x":"Привет 🚀","y":null},"b":[3,1,2],"n":0},"kind":"probe.write","v":1}');
     expect(r.hash).toBe(sha(r.canonical));
-    expect(r.wire).toBe(JSON.stringify(intent));
+    expect(r.wire).toBe('{"a":{"x":"Привет 🚀","y":null},"b":[3,1,2],"n":0}'); // the snapshot's text = the intent of canonical
+    expect(JSON.parse(r.wire)).toEqual({ ...intent, n: 0 });
     // the wire parses back to the very value hashed: the server canonicalises it to the same text
     expect(canonicalRequest(create, JSON.parse(r.wire))).toBe(r.canonical);
     expect(Object.isFrozen(r)).toBe(true);

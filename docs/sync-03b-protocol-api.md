@@ -17,12 +17,15 @@
 
 ## Клиентский hash v1
 
-`hashRequest(identity, intent)` → `{ version, canonical, hash, wire }`. Правила — [hash v1](sync-request-hash-v1.md):
+`hashRequest(identity, intent)` → `{ version, identity, canonical, hash, wire }`. Правила — [hash v1](sync-request-hash-v1.md):
 целые только `Number.isSafeInteger`, строки well-formed без U+0000, ASCII-ключи по возрастанию, массивы по порядку,
-`null` ≠ отсутствие, bigint-ревизии десятичными строками, глубина 16 и 65536 байт (PLACEHOLDER). Отвергается всё,
-что `JSON.stringify` выбросил бы или изменил (`undefined`, функции, `Symbol`, `BigInt`, `Date`, `Map`, экземпляры
-классов, `toJSON`, «дырявые» массивы, `NaN`/`Infinity`), поэтому `wire` (`JSON.stringify` проверенного намерения)
-разбирается обратно ровно в хешированное значение. SHA-256 — Web Crypto. Сервер этому hash не доверяет и считает свой.
+`null` ≠ отсутствие, bigint-ревизии десятичными строками, глубина 16 и 65536 байт (PLACEHOLDER). Identity и намерение
+читаются **один раз** в независимый замороженный snapshot: только собственные перечислимые data-свойства; отвергаются
+getter'ы, `toJSON` (в том числе у массивов), symbol- и неперечислимые ключи, дыры и унаследованные элементы массивов,
+подклассы и чужие прототипы, `undefined`, функции, `BigInt`, `Date`, `Map`, `NaN`/`Infinity`. И `canonical`, и
+`wire` (JSON-текст snapshot) строятся из него синхронно до `await digest`, поэтому изменение объектов вызывающим во
+время хеширования ничего не меняет: `canonicalRequest(identity, JSON.parse(wire)) === canonical` (ревью SYNC-03B,
+FIX-01/02). SHA-256 — Web Crypto. Сервер этому hash не доверяет и считает свой.
 
 ## `public.sync_changes(p_project, p_protocol, p_schema, p_epoch, p_after, p_limit)`
 
@@ -75,5 +78,5 @@
   команды, API (no-store, строгий запрос, точные SQL-ошибки, чужой/повреждённый ответ RPC).
 - PGlite: 0030 на цепочке будущего Production и полной цепочке Q4, `tests/sync_changes.sql`, down/reapply.
 - PostgreSQL 16 (CI `db-concurrency`, `test-sync-receipts-postgres.sh` раздел 17): SQL-контракт, незакоммиченное
-  невидимо, abort без дыр, открытый читатель не блокирует writer, 40 параллельных writers против постраничного
+  невидимо, abort без дыр, открытый читатель не блокирует writer, 40 независимых writer-транзакций (40 соединений, gate, проверка перекрытия, коды выхода, ровно один commit на операцию) против постраничного
   читателя (без пропусков и повторов), down/reapply на заполненной базе.
