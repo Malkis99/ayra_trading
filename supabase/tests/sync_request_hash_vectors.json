@@ -1,0 +1,548 @@
+{
+  "spec": "docs/sync-request-hash-v1.md",
+  "version": 1,
+  "note": "intent is raw JSON text; canonical is written by hand from the spec; sha256 = lowercase hex SHA-256 of the canonical UTF-8 bytes. error = what the SERVER reports (parse = the text cannot be read as jsonb/bigint). scope: all = both sides decide this input (the client after JSON.parse of its own value); client = a wire form only the client decoder sees (the server takes a bigint); server = a numeric text JSON.stringify never produces (JSON.parse would round it): the server refuses its exact value and a compliant client never sends it (the wire is JSON.stringify of the value it hashed).",
+  "valid": [
+    {
+      "name": "empty intent, create",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "dc8037057b4b5f7e470b93ffd1531f5921e8db079f5f7c7c2196043f0ffcb631"
+    },
+    {
+      "name": "key order by bytes: upper before lower, '_' before lower-case letters",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"b\":1,\"a\":2,\"B\":3,\"a_1\":true,\"A\":null,\"aa\":0}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"A\":null,\"B\":3,\"a\":2,\"a_1\":true,\"aa\":0,\"b\":1},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "938d09b6bc8fd11555b11c10a05432b711bdb53e2f27099f57b2a00e2d29e461"
+    },
+    {
+      "name": "nested objects sorted, array order kept",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"list\":[3,1,2,{\"z\":1,\"y\":[]}],\"obj\":{\"k2\":{\"b\":false,\"a\":\"x\"},\"k1\":[]}}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"list\":[3,1,2,{\"y\":[],\"z\":1}],\"obj\":{\"k1\":[],\"k2\":{\"a\":\"x\",\"b\":false}}},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "df70ab710a4feb1c5944ebe636a97085b7e00f7cbd7ef7d1c414e55e96b1cd7e"
+    },
+    {
+      "name": "integers: safe bounds, zero, negative",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"max\":9007199254740991,\"min\":-9007199254740991,\"zero\":0,\"neg\":-5}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"max\":9007199254740991,\"min\":-9007199254740991,\"neg\":-5,\"zero\":0},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "a412644212948f914cf5631cbe783b997e41cd941889d8e521a56fbb44a02437"
+    },
+    {
+      "name": "integers by exact value: 1, 1.0, 1.00, 1e0, 1E0 are all 1",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"a\":1,\"b\":1.0,\"c\":1.00,\"d\":1e0,\"e\":1E0}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":1},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "855f87c7d2a5621680bf5248653420d3fda15f8c27ed568b44d11b8e187c1259"
+    },
+    {
+      "name": "integers by exact value: 100, 1e2, 1E+2, 100.0, 1.0e2 are all 100",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"a\":100,\"b\":1e2,\"c\":1E+2,\"d\":100.0,\"e\":1.0e2}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"a\":100,\"b\":100,\"c\":100,\"d\":100,\"e\":100},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "54dfd548a5a208d8cd86b1caf06f43c6f5b151ed7c0c46813a17cbb57606786d"
+    },
+    {
+      "name": "negative zero: -0, -0.0, -0e0 are 0",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"a\":-0,\"b\":-0.0,\"c\":-0e0}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"a\":0,\"b\":0,\"c\":0},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "adb3beafdc17c387985b1f05965c7d0609f87fdb61cb394c9f208bd235f34921"
+    },
+    {
+      "name": "safe bounds written with a zero fraction",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"max\":9007199254740991.0,\"min\":-9007199254740991.000}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"max\":9007199254740991,\"min\":-9007199254740991},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "97ae990d086412f5427db92a647ad72a06ae4efab9c62d0963de3ec6801ba8a1"
+    },
+    {
+      "name": "duplicate keys: the last occurrence wins (JSON.parse and jsonb agree)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"a\":1,\"b\":2,\"a\":3}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"a\":3,\"b\":2},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "d7817a6cc059e54dce80372d390b336e74894a3a917db03d1c14244242cc8740"
+    },
+    {
+      "name": "string escapes: quote, backslash, controls lowercase hex; slash and DEL literal",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"s\":\"q\\\" b\\\\ sl\\/ t\\t n\\n r\\r bs\\b ff\\f c1\\u0001 c1f\\u001F del\\u007F\"}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"s\":\"q\\\" b\\\\ sl/ t\\t n\\n r\\r bs\\b ff\\f c1\\u0001 c1f\\u001f del\"},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "210220745bfb69e6f17c0781eb4f4da12f47e52734ef41861fb4705967c1df42"
+    },
+    {
+      "name": "unicode literal: Cyrillic, astral (escaped pair and raw), U+2028/2029, NFC and NFD differ",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"ru\":\"Привет\",\"emoji\":\"🚀\",\"ls\":\"  \",\"nfc\":\"é\",\"nfd\":\"é\",\"astral\":\"🚀\"}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"astral\":\"🚀\",\"emoji\":\"🚀\",\"ls\":\"  \",\"nfc\":\"é\",\"nfd\":\"é\",\"ru\":\"Привет\"},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "92aee463a9a6b83efc97ff39f98970f9591089a630168b19d1cd2a5dbf2ffb18"
+    },
+    {
+      "name": "null field differs from an absent field",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"a\":null}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"a\":null},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "3d2c975f45704d5457f948ded1b75bdc8f992037ae3ec5794a00e20cb09d9389"
+    },
+    {
+      "name": "booleans and empty containers",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"t\":true,\"f\":false,\"o\":{},\"a\":[]}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"a\":[],\"f\":false,\"o\":{},\"t\":true},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "524bf00044ea5251e89eed5473cc017d36dc083365842a9f920b39228c9ea0da"
+    },
+    {
+      "name": "input whitespace is not significant",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{ \"x\" : [ 1 , 2 ] ,\n \"y\" :\t\"a b\" }",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"x\":[1,2],\"y\":\"a b\"},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "f2e093a704005a3decdc08d5e1bc399ac36e1ac30c8d990f5dfcf70a3455db55"
+    },
+    {
+      "name": "update with expected revision as a decimal string",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "tr_2026-12-01:a.b-c",
+      "action": "update",
+      "expectedRevision": "42",
+      "intent": "{\"body\":\"x\"}",
+      "canonical": "{\"action\":\"update\",\"domain\":\"probe\",\"entityId\":\"tr_2026-12-01:a.b-c\",\"expectedRevision\":\"42\",\"intent\":{\"body\":\"x\"},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "250bdc765fd1a3af21f3b38434f4585b514f686f8b99e98522e75cf1f9dcc087"
+    },
+    {
+      "name": "delete at the largest bigint revision",
+      "domain": "journal",
+      "kind": "journal.mutate",
+      "entityId": "n1",
+      "action": "delete",
+      "expectedRevision": "9223372036854775807",
+      "intent": "{}",
+      "canonical": "{\"action\":\"delete\",\"domain\":\"journal\",\"entityId\":\"n1\",\"expectedRevision\":\"9223372036854775807\",\"intent\":{},\"kind\":\"journal.mutate\",\"v\":1}",
+      "sha256": "0a284054b3ccdbdc3c542c6f12fd78c8564551dc596f7389d008b3c9d9ea81e6"
+    },
+    {
+      "name": "16 levels of nesting is the limit",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{}}}}}}}}}}}}}}}}",
+      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{}}}}}}}}}}}}}}}},\"kind\":\"probe.write\",\"v\":1}",
+      "sha256": "bc9d22cf9c58af4c1b871b57eb05a18337e796e0f602c8a035eb2560298056b7"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "fraction",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":1.5}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "small fraction written with an exponent",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":1e-1}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "above the safe integer range",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":9007199254740992}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "above the safe range with a zero fraction",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":9007199254740992.0}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "half above the largest safe integer (rounds to 2^53 in IEEE-754)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":9007199254740991.5}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "below the safe integer range",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":-9007199254740992}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "2^53 + 1 rounds to 2^53 in IEEE-754: not safe",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":9007199254740993}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "overflow to infinity in IEEE-754",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":1e400}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "smallest subnormal is not an integer",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":5e-324}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "key starting with a digit",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"1a\":1}",
+      "error": "sync_hash_key_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "non-ASCII key",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"ключ\":1}",
+      "error": "sync_hash_key_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "key with a dash",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"a-b\":1}",
+      "error": "sync_hash_key_unsupported",
+      "scope": "all"
+    },
+    {
+      "name": "17 levels of nesting",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{}}}}}}}}}}}}}}}}}",
+      "error": "sync_hash_too_deep",
+      "scope": "all"
+    },
+    {
+      "name": "intent is not an object",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "[]",
+      "error": "sync_hash_intent_not_object",
+      "scope": "all"
+    },
+    {
+      "name": "create with an expected revision",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": "1",
+      "intent": "{}",
+      "error": "sync_hash_identity_invalid",
+      "scope": "all"
+    },
+    {
+      "name": "update without an expected revision",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "update",
+      "expectedRevision": null,
+      "intent": "{}",
+      "error": "sync_hash_identity_invalid",
+      "scope": "all"
+    },
+    {
+      "name": "expected revision zero",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "update",
+      "expectedRevision": "0",
+      "intent": "{}",
+      "error": "sync_hash_identity_invalid",
+      "scope": "all"
+    },
+    {
+      "name": "expected revision with a leading zero (wire form, client only)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "update",
+      "expectedRevision": "01",
+      "intent": "{}",
+      "error": "sync_hash_identity_invalid",
+      "scope": "client"
+    },
+    {
+      "name": "expected revision above bigint",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "update",
+      "expectedRevision": "9223372036854775808",
+      "intent": "{}",
+      "error": "parse",
+      "scope": "all"
+    },
+    {
+      "name": "upper-case domain",
+      "domain": "Bad",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{}",
+      "error": "sync_hash_identity_invalid",
+      "scope": "all"
+    },
+    {
+      "name": "entity id with a leading space",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": " x",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{}",
+      "error": "sync_hash_identity_invalid",
+      "scope": "all"
+    },
+    {
+      "name": "unknown action",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "upsert",
+      "expectedRevision": null,
+      "intent": "{}",
+      "error": "sync_hash_identity_invalid",
+      "scope": "all"
+    },
+    {
+      "name": "U+0000 in a string",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"s\":\"a\\u0000b\"}",
+      "error": "parse",
+      "scope": "all"
+    },
+    {
+      "name": "lone high surrogate",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"s\":\"\\ud800\"}",
+      "error": "parse",
+      "scope": "all"
+    },
+    {
+      "name": "lone low surrogate",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"s\":\"\\udc00\"}",
+      "error": "parse",
+      "scope": "all"
+    },
+    {
+      "name": "high surrogate followed by a letter",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"s\":\"\\ud800a\"}",
+      "error": "parse",
+      "scope": "all"
+    },
+    {
+      "name": "exact value 1e-400 is not an integer (no underflow to 0)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"z\":1e-400}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "server"
+    },
+    {
+      "name": "exact value -1e-400 is not an integer (no underflow to 0)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"z\":-1e-400}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "server"
+    },
+    {
+      "name": "exact value 4503599627370497.5 is not an integer (no ties-to-even)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":4503599627370497.5}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "server"
+    },
+    {
+      "name": "exact value 9007199254740990.6 is not an integer (no rounding near the safe bound)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":9007199254740990.6}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "server"
+    },
+    {
+      "name": "exact value 0.99999999999999999 is not an integer (no rounding to 1)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":0.99999999999999999}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "server"
+    },
+    {
+      "name": "exact value 12.000000000000001 is not an integer",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":12.000000000000001}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "all"
+    }
+  ]
+}

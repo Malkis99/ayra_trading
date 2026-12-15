@@ -69,6 +69,7 @@ left=$(q "SELECT (SELECT count(*) FROM risk_internal.heads WHERE user_id = '$U')
   || bad "R: begin=$(cat "$TMP/out/begin.out" "$TMP/out/begin.err" | tr '\n' ' ') refused=$refused others=$others after=$(echo "$after" | tr '\n' ' ') left=$left errs=$(cat "$TMP"/out/w*.err | grep ERROR | sort | uniq -c | tr '\n' ' ')"
 
 bash scripts/test-sync-lifecycle-postgres.sh "$DB" && ok "SYNC-02 lifecycle/RLS/barriers" || bad "SYNC-02 lifecycle/RLS/barriers"
+bash scripts/test-sync-receipts-postgres.sh "$DB" && ok "SYNC-03A receipts/revisions/cursor/feed under real concurrency" || bad "SYNC-03A receipts/revisions/cursor/feed under real concurrency"
 
 psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $DB" >/dev/null
 rm -rf "$TMP"
