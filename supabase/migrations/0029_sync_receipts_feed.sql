@@ -17,6 +17,12 @@
 --      sync_internal.lock_account in the inserting transaction (deletion lock shared → control FOR UPDATE, epoch,
 --      lifecycle, READ COMMITTED). The cursor, revisions and feed can only change while an OPEN receipt of the same
 --      transaction, account and epoch exists. So none of them can change outside the barrier, whoever writes.
+--   H  The request hash is server-only: the receipt trigger computes it from the intent given with the INSERT (the
+--      intent column is an input that is cleared before the row is stored); a supplied hash is refused.
+--   S  Compare-and-set is enforced by the tables, not by apply_change alone: the cursor may only be allocated, the
+--      entity revision only written and the feed row only added when the transaction's command passes CAS against the
+--      stored revision (sync_internal.cas_reason), with the exact values apply_change would produce; a receipt may only
+--      be finalised as applied with exactly those rows, or as conflict with exactly the server's reason and revision.
 --   C  Exactly one cursor allocation per applied change: apply_change allocates it once; the entity revision and the feed
 --      row carry that cursor; a conflict finalises the receipt and allocates nothing; a replay returns the stored result.
 --   I  At COMMIT a deferred check verifies the transaction's command exactly (user_id, data_epoch, operation_id, domain,
@@ -44,6 +50,8 @@ CREATE TABLE IF NOT EXISTS sync_internal.command_receipt (
   data_epoch bigint NOT NULL CHECK (data_epoch >= 1),
   hash_version smallint NOT NULL CHECK (hash_version = 1),
   request_hash text NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
+  -- INPUT ONLY: the verified intent the trigger hashes; cleared before the row is stored (no payload is kept)
+  intent jsonb CHECK (intent IS NULL),
   domain text NOT NULL,
   kind text NOT NULL,
   entity_id text NOT NULL,
@@ -124,7 +132,7 @@ REVOKE ALL ON sync_internal.command_receipt, sync_internal.entity_revision, sync
 -- \r \t, other controls \u00xx lowercase, everything else literal), checked by the shared test vectors.
 CREATE OR REPLACE FUNCTION sync_internal.canonical_json(p_value jsonb, p_depth integer) RETURNS text
 LANGUAGE plpgsql IMMUTABLE SET search_path = '' AS $$
-DECLARE t text; k text; parts text[] := '{}';
+DECLARE t text; k text; parts text[] := '{}'; v_num numeric; v_dbl float8;
 BEGIN
   CASE pg_catalog.jsonb_typeof(p_value)
     WHEN 'object' THEN
@@ -140,12 +148,24 @@ BEGIN
         INTO t FROM pg_catalog.jsonb_array_elements(p_value) WITH ORDINALITY AS a(e, n);
       RETURN '[' || t || ']';
     WHEN 'number' THEN
-      t := p_value::text;
-      IF t = '-0' THEN t := '0'; END IF; -- negative zero is zero (spec §2)
-      IF t !~ '^-?(0|[1-9][0-9]{0,15})$' OR pg_catalog.abs(t::numeric) > 9007199254740991 THEN
+      -- Spec §2: the value of a JSON number is the IEEE-754 double nearest to it (exactly what JSON.parse gives); it must
+      -- be a safe integer. jsonb keeps the exact decimal, and its float8 conversion is correctly rounded like JSON.parse.
+      v_num := (p_value #>> '{}')::numeric;
+      IF v_num <> 0 AND (pg_catalog.abs(v_num) > 1e300 OR pg_catalog.abs(v_num) < 1e-300) THEN
+        BEGIN
+          v_dbl := v_num::float8;
+        EXCEPTION WHEN numeric_value_out_of_range THEN
+          IF pg_catalog.abs(v_num) < 1 THEN v_dbl := 0; -- underflow: JSON.parse gives 0
+          ELSE RAISE EXCEPTION 'sync_hash_number_unsupported' USING ERRCODE = '22023'; -- overflow: JSON.parse gives Infinity
+          END IF;
+        END;
+      ELSE
+        v_dbl := v_num::float8;
+      END IF;
+      IF v_dbl <> pg_catalog.trunc(v_dbl) OR pg_catalog.abs(v_dbl) > 9007199254740991 THEN
         RAISE EXCEPTION 'sync_hash_number_unsupported' USING ERRCODE = '22023';
       END IF;
-      RETURN t;
+      RETURN (v_dbl::bigint)::text; -- shortest integer form; -0 is 0
     WHEN 'string' THEN RETURN p_value::text;
     WHEN 'boolean' THEN RETURN p_value::text;
     WHEN 'null' THEN RETURN 'null';
@@ -199,6 +219,37 @@ LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
 $$;
 
 -- ---------------------------------------------------------------------------------------------------- guards
+-- The one compare-and-set rule (apply_change and every table guard use it): NULL = the change applies, otherwise the
+-- conflict reason against the stored entity (found / revision / tombstone).
+CREATE OR REPLACE FUNCTION sync_internal.cas_reason(p_action text, p_expected bigint, p_found boolean, p_revision bigint,
+  p_tombstone boolean) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+  SELECT CASE
+    WHEN p_action = 'create' AND p_found AND p_tombstone THEN 'tombstoned'
+    WHEN p_action = 'create' AND p_found THEN 'exists'
+    WHEN p_action = 'create' THEN NULL
+    WHEN NOT p_found THEN 'missing'
+    WHEN p_tombstone THEN 'tombstoned'
+    WHEN p_revision <> p_expected THEN 'revision'
+  END;
+$$;
+
+-- The CAS reason of the transaction's command against the entity as stored now (before this transaction changes it).
+CREATE OR REPLACE FUNCTION sync_internal.cas_reason_now(r sync_internal.command_receipt) RETURNS text
+LANGUAGE plpgsql STABLE SET search_path = '' AS $$
+DECLARE e sync_internal.entity_revision;
+BEGIN
+  SELECT * INTO e FROM sync_internal.entity_revision
+    WHERE user_id = r.user_id AND data_epoch = r.data_epoch AND domain = r.domain AND entity_id = r.entity_id;
+  RETURN sync_internal.cas_reason(r.action, r.expected_revision, FOUND, e.revision, e.tombstone);
+END $$;
+
+-- The cursor allocated in THIS transaction for the account and epoch (NULL when none).
+CREATE OR REPLACE FUNCTION sync_internal.cursor_now(p_user uuid, p_epoch bigint) RETURNS bigint
+LANGUAGE sql STABLE SET search_path = '' AS $$
+  SELECT c.head FROM sync_internal.account_cursor c
+  WHERE c.user_id = p_user AND c.data_epoch = p_epoch AND c.changed_tx = pg_catalog.pg_current_xact_id();
+$$;
 -- The open receipt of the current transaction (NULL when there is none).
 CREATE OR REPLACE FUNCTION sync_internal.current_receipt() RETURNS sync_internal.command_receipt
 LANGUAGE sql STABLE SET search_path = '' AS $$
@@ -222,6 +273,11 @@ BEGIN
     IF NEW.tx IS DISTINCT FROM pg_catalog.pg_current_xact_id() THEN
       RAISE EXCEPTION 'sync_receipt_tx_server_only' USING ERRCODE = '42501';
     END IF;
+    IF NEW.request_hash IS NOT NULL THEN RAISE EXCEPTION 'sync_receipt_hash_server_only' USING ERRCODE = '42501'; END IF; -- [guard:hash]
+    -- the hash of exactly the given intent and identity (it validates both); the intent itself is not kept
+    NEW.request_hash := sync_internal.request_hash(NEW.domain, NEW.kind, NEW.entity_id, NEW.action, NEW.expected_revision, NEW.intent); -- [guard:hash]
+    NEW.hash_version := 1;
+    NEW.intent := NULL;
     NEW.created_at := pg_catalog.now();
     RETURN NEW;
   END IF;
@@ -237,6 +293,29 @@ BEGIN
     RAISE EXCEPTION 'sync_receipt_identity_immutable' USING ERRCODE = '42501';
   END IF;
   IF NEW.outcome IS NULL THEN RAISE EXCEPTION 'sync_receipt_must_finish' USING ERRCODE = '42501'; END IF;
+  -- S: the final state is exactly what CAS gives. Applied: the cursor allocated in this transaction is the revision,
+  -- the entity and feed row carry it. Conflict: nothing changed, and the reason/revision are the server's.
+  IF NEW.outcome = 'applied' THEN
+    IF NEW.change_cursor IS DISTINCT FROM sync_internal.cursor_now(NEW.user_id, NEW.data_epoch)
+       OR NOT EXISTS (SELECT 1 FROM sync_internal.entity_revision e WHERE e.changed_tx = OLD.tx AND e.user_id = NEW.user_id
+         AND e.data_epoch = NEW.data_epoch AND e.domain = NEW.domain AND e.entity_id = NEW.entity_id AND e.revision = NEW.revision
+         AND e.operation_id = NEW.operation_id AND e.tombstone = (NEW.action = 'delete'))
+       OR NOT EXISTS (SELECT 1 FROM sync_internal.change_feed f WHERE f.tx = OLD.tx AND f.change_cursor = NEW.change_cursor
+         AND f.operation_id = NEW.operation_id) THEN
+      RAISE EXCEPTION 'sync_applied_change_incomplete' USING ERRCODE = '23514';
+    END IF;
+  ELSE
+    IF sync_internal.cursor_now(NEW.user_id, NEW.data_epoch) IS NOT NULL
+       OR EXISTS (SELECT 1 FROM sync_internal.entity_revision e WHERE e.changed_tx = OLD.tx)
+       OR EXISTS (SELECT 1 FROM sync_internal.change_feed f WHERE f.tx = OLD.tx) THEN
+      RAISE EXCEPTION 'sync_conflict_with_changes' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.conflict_reason IS DISTINCT FROM sync_internal.cas_reason_now(NEW) -- [guard:conflict]
+       OR NEW.conflict_revision IS DISTINCT FROM (SELECT e.revision FROM sync_internal.entity_revision e WHERE e.user_id = NEW.user_id -- [guard:conflict]
+         AND e.data_epoch = NEW.data_epoch AND e.domain = NEW.domain AND e.entity_id = NEW.entity_id) THEN -- [guard:conflict]
+      RAISE EXCEPTION 'sync_conflict_not_justified' USING ERRCODE = '23514'; -- [guard:conflict]
+    END IF; -- [guard:conflict]
+  END IF;
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS sync_receipt_guard ON sync_internal.command_receipt;
@@ -259,6 +338,10 @@ BEGIN
     RAISE EXCEPTION 'sync_change_identity_mismatch' USING ERRCODE = '42501', DETAIL = TG_TABLE_NAME;
   END IF;
   IF TG_TABLE_NAME = 'account_cursor' THEN
+    -- S: a cursor is allocated only for a command that passes CAS against the stored entity
+    IF sync_internal.cas_reason_now(r) IS NOT NULL THEN -- [guard:cas]
+      RAISE EXCEPTION 'sync_cas_violation' USING ERRCODE = '42501', DETAIL = sync_internal.cas_reason_now(r); -- [guard:cas]
+    END IF; -- [guard:cas]
     IF TG_OP = 'INSERT' AND NEW.head <> 1 THEN RAISE EXCEPTION 'sync_cursor_must_start_at_one' USING ERRCODE = '42501'; END IF;
     IF TG_OP = 'UPDATE' THEN
       IF OLD.changed_tx = v_tx THEN RAISE EXCEPTION 'sync_cursor_already_allocated' USING ERRCODE = '42501'; END IF;
@@ -278,12 +361,27 @@ BEGIN
          OR NEW.revision <= OLD.revision THEN
         RAISE EXCEPTION 'sync_revision_must_advance' USING ERRCODE = '42501';
       END IF;
+      -- S: an existing entity changes only by update/delete from exactly its stored revision
+      IF r.action = 'create' OR OLD.revision IS DISTINCT FROM r.expected_revision THEN -- [guard:cas]
+        RAISE EXCEPTION 'sync_cas_violation' USING ERRCODE = '42501', DETAIL = sync_internal.cas_reason_now(r); -- [guard:cas]
+      END IF; -- [guard:cas]
+    ELSIF r.action <> 'create' THEN -- [guard:cas]
+      RAISE EXCEPTION 'sync_cas_violation' USING ERRCODE = '42501', DETAIL = 'missing'; -- [guard:cas]
     END IF;
+    -- S: the new revision is the cursor allocated in this transaction; the tombstone follows the action
+    IF NEW.revision IS DISTINCT FROM sync_internal.cursor_now(r.user_id, r.data_epoch) OR NEW.tombstone <> (r.action = 'delete') THEN -- [guard:cas]
+      RAISE EXCEPTION 'sync_change_not_cas_result' USING ERRCODE = '42501'; -- [guard:cas]
+    END IF; -- [guard:cas]
     NEW.changed_tx := v_tx;
   ELSE -- change_feed
     IF TG_OP = 'UPDATE' THEN RAISE EXCEPTION 'sync_feed_immutable' USING ERRCODE = '42501'; END IF;
     IF NEW.domain IS DISTINCT FROM r.domain OR NEW.entity_id IS DISTINCT FROM r.entity_id THEN
       RAISE EXCEPTION 'sync_change_identity_mismatch' USING ERRCODE = '42501', DETAIL = TG_TABLE_NAME;
+    END IF;
+    -- S: the feed row records exactly this transaction's applied change
+    IF NEW.change_cursor IS DISTINCT FROM sync_internal.cursor_now(r.user_id, r.data_epoch) OR NEW.tombstone <> (r.action = 'delete')
+       OR NOT EXISTS (SELECT 1 FROM sync_internal.entity_revision e WHERE e.changed_tx = v_tx AND e.revision = NEW.change_cursor) THEN
+      RAISE EXCEPTION 'sync_change_not_cas_result' USING ERRCODE = '42501';
     END IF;
     NEW.tx := v_tx;
   END IF;
@@ -403,9 +501,10 @@ BEGIN
     END IF;
     RETURN sync_internal.receipt_answer(r, 'replay');
   END IF;
-  INSERT INTO sync_internal.command_receipt (user_id, operation_id, data_epoch, hash_version, request_hash, domain, kind,
-    entity_id, action, expected_revision, tx)
-  VALUES (p_user, p_operation, p_epoch, 1, v_hash, p_domain, p_kind, p_entity, p_action, p_expected,
+  -- the trigger computes the stored hash from this intent (the same function as v_hash above)
+  INSERT INTO sync_internal.command_receipt (user_id, operation_id, data_epoch, domain, kind, entity_id, action,
+    expected_revision, intent, tx)
+  VALUES (p_user, p_operation, p_epoch, p_domain, p_kind, p_entity, p_action, p_expected, p_intent,
     pg_catalog.pg_current_xact_id());
   RETURN pg_catalog.jsonb_build_object('status', 'open');
 END $$;
@@ -428,14 +527,7 @@ BEGIN
   SELECT * INTO e FROM sync_internal.entity_revision
     WHERE user_id = r.user_id AND data_epoch = r.data_epoch AND domain = r.domain AND entity_id = r.entity_id FOR UPDATE;
   v_found := FOUND;
-  v_reason := CASE
-    WHEN r.action = 'create' AND v_found AND e.tombstone THEN 'tombstoned'
-    WHEN r.action = 'create' AND v_found THEN 'exists'
-    WHEN r.action = 'create' THEN NULL
-    WHEN NOT v_found THEN 'missing'
-    WHEN e.tombstone THEN 'tombstoned'
-    WHEN e.revision <> r.expected_revision THEN 'revision'
-  END;
+  v_reason := sync_internal.cas_reason(r.action, r.expected_revision, v_found, e.revision, e.tombstone);
   IF v_reason IS NOT NULL THEN
     UPDATE sync_internal.command_receipt SET outcome = 'conflict', conflict_reason = v_reason,
       conflict_revision = CASE WHEN v_found THEN e.revision END
@@ -479,6 +571,9 @@ REVOKE ALL ON FUNCTION sync_internal.canonical_json(jsonb,integer) FROM PUBLIC, 
 REVOKE ALL ON FUNCTION sync_internal.request_hash(text,text,text,text,bigint,jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION sync_internal.request_canonical(text,text,text,text,bigint,jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION sync_internal.current_receipt() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION sync_internal.cas_reason(text,bigint,boolean,bigint,boolean) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION sync_internal.cas_reason_now(sync_internal.command_receipt) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION sync_internal.cursor_now(uuid,bigint) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION sync_internal.receipt_guard() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION sync_internal.change_guard() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION sync_internal.forbid_live_delete() FROM PUBLIC, anon, authenticated, service_role;

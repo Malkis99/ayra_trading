@@ -88,6 +88,13 @@ RETURNS jsonb LANGUAGE sql AS $$
   SELECT sync_test_domain.write(p_user::uuid, (SELECT v FROM t WHERE k = p_epoch), p_op::uuid, p_entity, p_action, p_expected, p_body);
 $$;
 
+-- Opens a command of account A in the current transaction (section 12). Defined here, outside any transaction: a
+-- multi-statement script run as ONE query (PGlite) keeps later statements in an implicit block a ROLLBACK would undo.
+CREATE OR REPLACE FUNCTION pg_temp.open_cmd(p_op text, p_entity text, p_action text, p_expected integer) RETURNS void LANGUAGE sql AS $$
+  SELECT sync_internal.begin_command('00000000-0000-4000-8000-000000002901','test-project',(SELECT v FROM t WHERE k='eA'),1,2,
+    p_op::uuid,'probe','probe.write',p_entity,p_action,p_expected,'{}') IS NOT NULL;
+$$;
+
 -- 3. Create → applied: cursor 1, revision 1, one feed row, the domain row carries the revision (T04 base).
 BEGIN;
 INSERT INTO t SELECT 'r1', (pg_temp.w('00000000-0000-4000-8000-000000002901','eA','10000000-0000-4000-8000-000000000001','n1','create',NULL,'first')->>'revision')::bigint;
@@ -169,63 +176,109 @@ SELECT pg_temp.expect_message('SET CONSTRAINTS ALL IMMEDIATE', 'sync_command_unf
 ROLLBACK;
 
 -- 10. Bypass attempts by a privileged caller (the owner): nothing changes outside an open command of the same account,
---     epoch, operation, domain and entity; a receipt cannot be created around the barrier.
+--     epoch, operation, domain and entity; a receipt cannot be created around the barrier; its hash is the server's.
 BEGIN;
 SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.account_cursor(user_id,data_epoch,head,operation_id,changed_tx) VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),4,'10000000-0000-4000-8000-000000000001',pg_current_xact_id())$q$, 'sync_change_without_open_command');
 SELECT pg_temp.expect_message($q$UPDATE sync_internal.account_cursor SET head = head + 1 WHERE user_id='00000000-0000-4000-8000-000000002901'$q$, 'sync_change_without_open_command');
 SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.change_feed VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),4,'10000000-0000-4000-8000-000000000001','probe','n1',4,false,pg_current_xact_id())$q$, 'sync_change_without_open_command');
 SELECT pg_temp.expect_message($q$UPDATE sync_internal.entity_revision SET revision = 9 WHERE entity_id='n1'$q$, 'sync_change_without_open_command');
-SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,hash_version,request_hash,domain,kind,entity_id,action,tx,created_at) VALUES ('00000000-0000-4000-8000-000000002901','10000000-0000-4000-8000-000000000011',(SELECT v FROM t WHERE k='eA')+1000,1,repeat('a',64),'probe','probe.write','n5','create',pg_current_xact_id(),now())$q$, 'sync_epoch_mismatch');
-SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,hash_version,request_hash,domain,kind,entity_id,action,outcome,revision,change_cursor,tx,created_at) VALUES ('00000000-0000-4000-8000-000000002901','10000000-0000-4000-8000-000000000012',(SELECT v FROM t WHERE k='eA'),1,repeat('a',64),'probe','probe.write','n5','create','applied',9,9,pg_current_xact_id(),now())$q$, 'sync_receipt_must_open');
-SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,hash_version,request_hash,domain,kind,entity_id,action,tx,created_at) VALUES ('00000000-0000-4000-8000-000000002901','10000000-0000-4000-8000-000000000013',(SELECT v FROM t WHERE k='eA'),1,repeat('a',64),'probe','probe.write','n5','create','1'::xid8,now())$q$, 'sync_receipt_tx_server_only');
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,domain,kind,entity_id,action,intent,tx) VALUES ('00000000-0000-4000-8000-000000002901','10000000-0000-4000-8000-000000000011',(SELECT v FROM t WHERE k='eA')+1000,'probe','probe.write','n5','create','{}',pg_current_xact_id())$q$, 'sync_epoch_mismatch');
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,domain,kind,entity_id,action,intent,outcome,revision,change_cursor,tx) VALUES ('00000000-0000-4000-8000-000000002901','10000000-0000-4000-8000-000000000012',(SELECT v FROM t WHERE k='eA'),'probe','probe.write','n5','create','{}','applied',9,9,pg_current_xact_id())$q$, 'sync_receipt_must_open');
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,domain,kind,entity_id,action,intent,tx) VALUES ('00000000-0000-4000-8000-000000002901','10000000-0000-4000-8000-000000000013',(SELECT v FROM t WHERE k='eA'),'probe','probe.write','n5','create','{}','1'::xid8)$q$, 'sync_receipt_tx_server_only');
+-- FIX-01 (H): an arbitrary request_hash cannot be written; a bad identity or intent is refused by the hash itself
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,domain,kind,entity_id,action,intent,request_hash,tx) VALUES ('00000000-0000-4000-8000-000000002901','10000000-0000-4000-8000-000000000014',(SELECT v FROM t WHERE k='eA'),'probe','probe.write','n5','create','{}',repeat('a',64),pg_current_xact_id())$q$, 'sync_receipt_hash_server_only');
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,domain,kind,entity_id,action,intent,tx) VALUES ('00000000-0000-4000-8000-000000002901','10000000-0000-4000-8000-000000000015',(SELECT v FROM t WHERE k='eA'),'Bad','probe.write','n5','create','{}',pg_current_xact_id())$q$, 'sync_hash_identity_invalid');
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,domain,kind,entity_id,action,tx) VALUES ('00000000-0000-4000-8000-000000002901','10000000-0000-4000-8000-000000000016',(SELECT v FROM t WHERE k='eA'),'probe','probe.write','n5','create',pg_current_xact_id())$q$, 'sync_hash_intent_not_object');
+ROLLBACK;
+BEGIN;
+INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,domain,kind,entity_id,action,intent,tx)
+  VALUES ('00000000-0000-4000-8000-000000002901','10000000-0000-4000-8000-000000000017',(SELECT v FROM t WHERE k='eA'),'probe','probe.write','n5','create','{"body":"x"}',pg_current_xact_id());
+SELECT pg_temp.check_true((SELECT request_hash = sync_internal.request_hash('probe','probe.write','n5','create',NULL,'{"body":"x"}')
+  AND intent IS NULL AND hash_version = 1 FROM sync_internal.command_receipt WHERE operation_id='10000000-0000-4000-8000-000000000017'),
+  'a direct INSERT stores the server hash of exactly its intent and keeps no payload');
 ROLLBACK;
 
 -- 11. An open command cannot touch another account, operation or entity (mismatched identity).
 BEGIN;
 SELECT sync_internal.begin_command('00000000-0000-4000-8000-000000002901','test-project',(SELECT v FROM t WHERE k='eA'),1,2,
-  '10000000-0000-4000-8000-000000000014','probe','probe.write','n6','create',NULL,'{}');
-SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.account_cursor(user_id,data_epoch,head,operation_id,changed_tx) VALUES ('00000000-0000-4000-8000-000000002902',(SELECT v FROM t WHERE k='eB'),1,'10000000-0000-4000-8000-000000000014',pg_current_xact_id())$q$, 'sync_change_identity_mismatch');
-SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.entity_revision(user_id,data_epoch,domain,entity_id,revision,tombstone,operation_id,changed_tx) VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),'probe','other',4,false,'10000000-0000-4000-8000-000000000014',pg_current_xact_id())$q$, 'sync_change_identity_mismatch');
+  '10000000-0000-4000-8000-000000000018','probe','probe.write','n6','create',NULL,'{}');
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.account_cursor(user_id,data_epoch,head,operation_id,changed_tx) VALUES ('00000000-0000-4000-8000-000000002902',(SELECT v FROM t WHERE k='eB'),1,'10000000-0000-4000-8000-000000000018',pg_current_xact_id())$q$, 'sync_change_identity_mismatch');
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.entity_revision(user_id,data_epoch,domain,entity_id,revision,tombstone,operation_id,changed_tx) VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),'probe','other',4,false,'10000000-0000-4000-8000-000000000018',pg_current_xact_id())$q$, 'sync_change_identity_mismatch');
 SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.change_feed VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),4,'10000000-0000-4000-8000-000000000001','probe','n6',4,false,pg_current_xact_id())$q$, 'sync_change_identity_mismatch');
-SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.account_cursor(user_id,data_epoch,head,operation_id,changed_tx) VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA')+1000,1,'10000000-0000-4000-8000-000000000014',pg_current_xact_id())$q$, 'sync_change_identity_mismatch');
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.account_cursor(user_id,data_epoch,head,operation_id,changed_tx) VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA')+1000,1,'10000000-0000-4000-8000-000000000018',pg_current_xact_id())$q$, 'sync_change_identity_mismatch');
 ROLLBACK;
 
--- 12. Hand-made "finishing" that does not match: a revision and cursor without feed (applied, incomplete); a conflict
---     that moved the cursor; an applied receipt whose cursor differs from the allocated one. All refused at the check.
+-- 12. FIX-01: compare-and-set is enforced by the tables. Ordinary DML after an open receipt cannot produce a change that
+--     apply_change would refuse, a different result, or an unjustified conflict. (A live entity c1 at revision 4 first.)
+BEGIN; SELECT pg_temp.w('00000000-0000-4000-8000-000000002901','eA','10000000-0000-4000-8000-000000000120','c1','create',NULL,'live'); COMMIT;
+SELECT pg_temp.check_true((SELECT revision = 4 FROM sync_internal.entity_revision WHERE entity_id='c1'), 'c1 at revision 4');
+-- create over an existing entity
 BEGIN;
-SELECT sync_internal.begin_command('00000000-0000-4000-8000-000000002901','test-project',(SELECT v FROM t WHERE k='eA'),1,2,
-  '10000000-0000-4000-8000-000000000015','probe','probe.write','n7','create',NULL,'{}');
-UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '10000000-0000-4000-8000-000000000015' WHERE user_id = '00000000-0000-4000-8000-000000002901';
-INSERT INTO sync_internal.entity_revision(user_id,data_epoch,domain,entity_id,revision,tombstone,operation_id,changed_tx)
-  VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),'probe','n7',4,false,'10000000-0000-4000-8000-000000000015',pg_current_xact_id());
-UPDATE sync_internal.command_receipt SET outcome = 'applied', revision = 4, change_cursor = 4 WHERE tx = pg_current_xact_id();
-SELECT pg_temp.expect_message('SET CONSTRAINTS ALL IMMEDIATE', 'sync_applied_change_incomplete');
+SELECT pg_temp.open_cmd('10000000-0000-4000-8000-000000000020','c1','create',NULL);
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '10000000-0000-4000-8000-000000000020' WHERE user_id = '00000000-0000-4000-8000-000000002901' AND data_epoch = (SELECT v FROM t WHERE k='eA')$q$, 'sync_cas_violation');
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.entity_revision SET revision = 99, operation_id = '10000000-0000-4000-8000-000000000020' WHERE entity_id = 'c1'$q$, 'sync_cas_violation');
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.entity_revision(user_id,data_epoch,domain,entity_id,revision,tombstone,operation_id,changed_tx) VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),'probe','c1',5,false,'10000000-0000-4000-8000-000000000020',pg_current_xact_id()) ON CONFLICT (user_id,data_epoch,domain,entity_id) DO UPDATE SET revision = 5, operation_id = EXCLUDED.operation_id$q$, 'sync_change_not_cas_result');
+ROLLBACK;
+-- update with a stale expected revision; delete with a wrong one
+BEGIN;
+SELECT pg_temp.open_cmd('10000000-0000-4000-8000-000000000021','c1','update',2);
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '10000000-0000-4000-8000-000000000021' WHERE user_id = '00000000-0000-4000-8000-000000002901' AND data_epoch = (SELECT v FROM t WHERE k='eA')$q$, 'sync_cas_violation');
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.entity_revision SET revision = 5, operation_id = '10000000-0000-4000-8000-000000000021' WHERE entity_id = 'c1'$q$, 'sync_cas_violation');
 ROLLBACK;
 BEGIN;
-SELECT sync_internal.begin_command('00000000-0000-4000-8000-000000002901','test-project',(SELECT v FROM t WHERE k='eA'),1,2,
-  '10000000-0000-4000-8000-000000000016','probe','probe.write','n7','create',NULL,'{}');
-UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '10000000-0000-4000-8000-000000000016' WHERE user_id = '00000000-0000-4000-8000-000000002901';
-UPDATE sync_internal.command_receipt SET outcome = 'conflict', conflict_reason = 'exists' WHERE tx = pg_current_xact_id();
-SELECT pg_temp.expect_message('SET CONSTRAINTS ALL IMMEDIATE', 'sync_conflict_with_changes');
+SELECT pg_temp.open_cmd('10000000-0000-4000-8000-000000000022','c1','delete',3);
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '10000000-0000-4000-8000-000000000022' WHERE user_id = '00000000-0000-4000-8000-000000002901' AND data_epoch = (SELECT v FROM t WHERE k='eA')$q$, 'sync_cas_violation');
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.entity_revision SET revision = 5, tombstone = true, operation_id = '10000000-0000-4000-8000-000000000022' WHERE entity_id = 'c1'$q$, 'sync_cas_violation');
 ROLLBACK;
+-- update of a missing entity
 BEGIN;
-SELECT sync_internal.begin_command('00000000-0000-4000-8000-000000002901','test-project',(SELECT v FROM t WHERE k='eA'),1,2,
-  '10000000-0000-4000-8000-000000000017','probe','probe.write','n7','create',NULL,'{}');
-UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '10000000-0000-4000-8000-000000000017' WHERE user_id = '00000000-0000-4000-8000-000000002901';
-INSERT INTO sync_internal.entity_revision(user_id,data_epoch,domain,entity_id,revision,tombstone,operation_id,changed_tx)
-  VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),'probe','n7',5,false,'10000000-0000-4000-8000-000000000017',pg_current_xact_id());
-INSERT INTO sync_internal.change_feed VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),5,'10000000-0000-4000-8000-000000000017','probe','n7',5,false,pg_current_xact_id());
+SELECT pg_temp.open_cmd('10000000-0000-4000-8000-000000000023','cZ','update',1);
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '10000000-0000-4000-8000-000000000023' WHERE user_id = '00000000-0000-4000-8000-000000002901' AND data_epoch = (SELECT v FROM t WHERE k='eA')$q$, 'sync_cas_violation');
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.entity_revision(user_id,data_epoch,domain,entity_id,revision,tombstone,operation_id,changed_tx) VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),'probe','cZ',5,false,'10000000-0000-4000-8000-000000000023',pg_current_xact_id())$q$, 'sync_cas_violation');
+ROLLBACK;
+-- a CAS-valid change made by hand equals apply_change; any deviation (revision ≠ cursor, feed ≠ cursor, applied with
+-- another cursor, applied without feed, conflict after an allocation) is refused at once
+BEGIN;
+SELECT pg_temp.open_cmd('10000000-0000-4000-8000-000000000024','c1','update',4);
+UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '10000000-0000-4000-8000-000000000024' WHERE user_id = '00000000-0000-4000-8000-000000002901' AND data_epoch = (SELECT v FROM t WHERE k='eA');
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.entity_revision SET revision = 6, operation_id = '10000000-0000-4000-8000-000000000024' WHERE entity_id = 'c1'$q$, 'sync_change_not_cas_result');
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.entity_revision SET revision = 5, tombstone = true, operation_id = '10000000-0000-4000-8000-000000000024' WHERE entity_id = 'c1'$q$, 'sync_change_not_cas_result');
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.command_receipt SET outcome = 'applied', revision = 5, change_cursor = 5 WHERE tx = pg_current_xact_id()$q$, 'sync_applied_change_incomplete');
+UPDATE sync_internal.entity_revision SET revision = 5, operation_id = '10000000-0000-4000-8000-000000000024' WHERE entity_id = 'c1';
+SELECT pg_temp.expect_message($q$INSERT INTO sync_internal.change_feed VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),6,'10000000-0000-4000-8000-000000000024','probe','c1',6,false,pg_current_xact_id())$q$, 'sync_change_not_cas_result');
+INSERT INTO sync_internal.change_feed VALUES ('00000000-0000-4000-8000-000000002901',(SELECT v FROM t WHERE k='eA'),5,'10000000-0000-4000-8000-000000000024','probe','c1',5,false,pg_current_xact_id());
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.command_receipt SET outcome = 'applied', revision = 6, change_cursor = 6 WHERE tx = pg_current_xact_id()$q$, 'sync_applied_change_incomplete');
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.command_receipt SET outcome = 'conflict', conflict_reason = 'revision', conflict_revision = 4 WHERE tx = pg_current_xact_id()$q$, 'sync_conflict_with_changes');
 UPDATE sync_internal.command_receipt SET outcome = 'applied', revision = 5, change_cursor = 5 WHERE tx = pg_current_xact_id();
-SELECT pg_temp.expect_message('SET CONSTRAINTS ALL IMMEDIATE', 'sync_applied_change_mismatch');
+SET CONSTRAINTS ALL IMMEDIATE; -- the exact CAS result passes the commit check too
+SET CONSTRAINTS ALL DEFERRED;
+ROLLBACK;
+-- a false conflict: CAS would pass, or the reason/revision differ from the server's
+BEGIN;
+SELECT pg_temp.open_cmd('10000000-0000-4000-8000-000000000025','c1','update',4);
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.command_receipt SET outcome = 'conflict', conflict_reason = 'revision', conflict_revision = 4 WHERE tx = pg_current_xact_id()$q$, 'sync_conflict_not_justified');
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.open_cmd('10000000-0000-4000-8000-000000000026','c1','update',2);
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.command_receipt SET outcome = 'conflict', conflict_reason = 'revision', conflict_revision = 3 WHERE tx = pg_current_xact_id()$q$, 'sync_conflict_not_justified');
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.command_receipt SET outcome = 'conflict', conflict_reason = 'missing' WHERE tx = pg_current_xact_id()$q$, 'sync_conflict_not_justified');
+UPDATE sync_internal.command_receipt SET outcome = 'conflict', conflict_reason = 'revision', conflict_revision = 4 WHERE tx = pg_current_xact_id();
+SET CONSTRAINTS ALL IMMEDIATE;
+SET CONSTRAINTS ALL DEFERRED;
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.open_cmd('10000000-0000-4000-8000-000000000027','cZ','update',1);
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.command_receipt SET outcome = 'conflict', conflict_reason = 'missing', conflict_revision = 1 WHERE tx = pg_current_xact_id()$q$, 'sync_conflict_not_justified');
+UPDATE sync_internal.command_receipt SET outcome = 'conflict', conflict_reason = 'missing' WHERE tx = pg_current_xact_id();
 ROLLBACK;
 -- a second cursor allocation in one transaction is refused at once
 BEGIN;
-SELECT sync_internal.begin_command('00000000-0000-4000-8000-000000002901','test-project',(SELECT v FROM t WHERE k='eA'),1,2,
-  '10000000-0000-4000-8000-000000000018','probe','probe.write','n8','create',NULL,'{}');
-UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '10000000-0000-4000-8000-000000000018' WHERE user_id = '00000000-0000-4000-8000-000000002901';
-SELECT pg_temp.expect_message($q$UPDATE sync_internal.account_cursor SET head = head + 1 WHERE user_id = '00000000-0000-4000-8000-000000002901'$q$, 'sync_cursor_already_allocated');
-SELECT pg_temp.expect_message($q$UPDATE sync_internal.account_cursor SET head = head + 5, changed_tx = '1'::xid8 WHERE user_id = '00000000-0000-4000-8000-000000002901'$q$, 'sync_cursor_already_allocated');
+SELECT pg_temp.open_cmd('10000000-0000-4000-8000-000000000028','n8','create',NULL);
+UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '10000000-0000-4000-8000-000000000028' WHERE user_id = '00000000-0000-4000-8000-000000002901' AND data_epoch = (SELECT v FROM t WHERE k='eA');
+SELECT pg_temp.expect_message($q$UPDATE sync_internal.account_cursor SET head = head + 1 WHERE user_id = '00000000-0000-4000-8000-000000002901' AND data_epoch = (SELECT v FROM t WHERE k='eA')$q$, 'sync_cursor_already_allocated');
 ROLLBACK;
+SELECT pg_temp.check_true((SELECT head FROM sync_internal.account_cursor WHERE user_id='00000000-0000-4000-8000-000000002901' AND data_epoch=(SELECT v FROM t WHERE k='eA')) = 4
+  AND (SELECT revision FROM sync_internal.entity_revision WHERE entity_id='c1') = 4, 'none of the bypass attempts left a trace');
 
 -- 13. Final receipts, tombstones and the feed are immutable; nothing of a live account is deleted or truncated.
 SELECT pg_temp.expect_message($q$UPDATE sync_internal.command_receipt SET outcome = 'conflict', revision = NULL, change_cursor = NULL, conflict_reason = 'exists' WHERE operation_id = '10000000-0000-4000-8000-000000000001'$q$, 'sync_receipt_immutable');
@@ -253,7 +306,7 @@ ROLLBACK;
 SELECT pg_temp.expect_message($q$SELECT pg_temp.w('00000000-0000-4000-8000-000000002902','eA','10000000-0000-4000-8000-000000000022','n1','create',NULL,'x')$q$, 'sync_epoch_mismatch');
 BEGIN; SELECT pg_temp.w('00000000-0000-4000-8000-000000002902','eB','10000000-0000-4000-8000-000000000001','n1','create',NULL,'b'); COMMIT;
 SELECT pg_temp.check_true((SELECT head FROM sync_internal.account_cursor WHERE user_id='00000000-0000-4000-8000-000000002902') = 1
-  AND (SELECT head FROM sync_internal.account_cursor WHERE user_id='00000000-0000-4000-8000-000000002901') = 3,
+  AND (SELECT head FROM sync_internal.account_cursor WHERE user_id='00000000-0000-4000-8000-000000002901') = 4,
   'accounts have their own cursor; the same operation id in another account is another command');
 UPDATE sync_internal.account_control SET lifecycle = 'resetting' WHERE user_id = '00000000-0000-4000-8000-000000002901';
 SELECT pg_temp.expect_message($q$SELECT pg_temp.w('00000000-0000-4000-8000-000000002901','eA','10000000-0000-4000-8000-000000000023','n1','create',NULL,'x')$q$, 'sync_epoch_mismatch');
@@ -264,7 +317,7 @@ SELECT pg_temp.expect_message($q$SELECT pg_temp.w('00000000-0000-4000-8000-00000
 SELECT pg_temp.expect_message($q$SELECT pg_temp.w('00000000-0000-4000-8000-000000002901','eA2','10000000-0000-4000-8000-000000000001','n1','create',NULL,'first')$q$, 'sync_operation_epoch_mismatch');
 BEGIN; SELECT pg_temp.w('00000000-0000-4000-8000-000000002901','eA2','10000000-0000-4000-8000-000000000025','n1','create',NULL,'new epoch'); COMMIT;
 SELECT pg_temp.check_true((SELECT head FROM sync_internal.account_cursor WHERE user_id='00000000-0000-4000-8000-000000002901' AND data_epoch=(SELECT v FROM t WHERE k='eA2')) = 1
-  AND (SELECT head FROM sync_internal.account_cursor WHERE user_id='00000000-0000-4000-8000-000000002901' AND data_epoch=(SELECT v FROM t WHERE k='eA')) = 3
+  AND (SELECT head FROM sync_internal.account_cursor WHERE user_id='00000000-0000-4000-8000-000000002901' AND data_epoch=(SELECT v FROM t WHERE k='eA')) = 4
   AND (SELECT tombstone FROM sync_internal.entity_revision WHERE entity_id='n1' AND data_epoch=(SELECT v FROM t WHERE k='eA')),
   'new epoch: own cursor from 1; the old epoch rows stay as they were');
 

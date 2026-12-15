@@ -11,7 +11,8 @@ cleanup() {
   code=$?
   if [[ "$code" != 0 ]]; then for out in "$TMP"/*.out; do [[ -f "$out" ]] && { echo "DIAGNOSTIC $out"; tail -8 "$out"; }; done; fi
   for pid in $(jobs -pr); do kill "$pid" 2>/dev/null || true; done
-  rm -f "$TMP"/*.fifo "$TMP"/*.out "$TMP"/*.pid; rmdir "$TMP" 2>/dev/null || true
+  if [[ "${SDB:-}" = ayra_sync03_side_* ]]; then psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $SDB WITH (FORCE)" >/dev/null 2>&1 || true; fi
+  rm -f "$TMP"/*; rmdir "$TMP" 2>/dev/null || true
 }
 trap cleanup EXIT
 q() { psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" -c "$1"; }
@@ -179,14 +180,14 @@ pass "abort after domain mutation, commit without apply_change, duplicate apply_
 # 8. P0-01 barrier: even a DIRECT receipt INSERT (privileged caller) runs the account barrier — it waits behind a
 #    command holding the account and is refused for a stale epoch; cursor/feed rows without an open command are refused.
 hold s21 "$(w "$U" "$E" "$(op 21)" n21 create NULL held)"
-bg s22 "INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,hash_version,request_hash,domain,kind,entity_id,action,tx,created_at)
-  VALUES ('$U','$(op 22)',$E,1,repeat('b',64),'probe','probe.write','n22','create',pg_current_xact_id(),now());"
+bg s22 "INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,domain,kind,entity_id,action,intent,tx)
+  VALUES ('$U','$(op 22)',$E,'probe','probe.write','n22','create','{}',pg_current_xact_id());"
 blocked s22
 release s21 COMMIT
 if finish s22; then fail "a hand-made open receipt committed"; fi
 grep -q sync_command_unfinished "$TMP/s22.out" || fail "direct receipt: $(cat "$TMP/s22.out")"
-out=$(in_tx "INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,hash_version,request_hash,domain,kind,entity_id,action,tx,created_at)
-  VALUES ('$U','$(op 23)',$E - 1,1,repeat('b',64),'probe','probe.write','n23','create',pg_current_xact_id(),now());" || true)
+out=$(in_tx "INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,domain,kind,entity_id,action,intent,tx)
+  VALUES ('$U','$(op 23)',$E - 1,'probe','probe.write','n23','create','{}',pg_current_xact_id());" || true)
 grep -q sync_epoch_mismatch <<<"$out" || fail "stale-epoch receipt: $out"
 out=$(in_tx "INSERT INTO sync_internal.change_feed VALUES ('$U',$E,99,'$(op 1)','probe','n1',99,false,pg_current_xact_id());" || true)
 grep -q sync_change_without_open_command <<<"$out" || fail "feed without command: $out"
@@ -254,4 +255,161 @@ psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/migrations/0029_sync_receipts
 psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/migrations/0029_sync_receipts_feed.sql >/dev/null
 [[ $(q "SELECT count(*) FROM public.account_deletion_coverage()") = 0 ]] || fail "coverage after reapply"
 pass "down: refused on a populated store, succeeds on an empty one (0028 kept); 0029 applies again with full deletion coverage"
+
+# Throwaway side databases: the 0028 chain plus a given 0029 file (the real one or a MUTANT with one guard removed).
+# A mutant is the RED half of a test: the same exploit or race that the real migration refuses must succeed there.
+CHAIN="tests/stub/supabase_stub tests/stub/storage_stub migrations/0001_init migrations/0002_profile_defaults migrations/0003_nickname_cooldown
+  migrations/0004_journal_sync migrations/0005_journal_attachments migrations/0008_market_sync migrations/0011_notifications
+  migrations/0023_account_deletion migrations/0024_account_deletion_reauth migrations/0027_account_deletion_coverage migrations/0028_sync_account_lifecycle"
+REAL=supabase/migrations/0029_sync_receipts_feed.sql
+REAL_DOWN=supabase/migrations/0029_sync_receipts_feed.down.sql
+M=00000000-0000-4000-8000-000000002990   # the side account (active)
+X=00000000-0000-4000-8000-000000002991   # an account without SYNC-03A rows, deleted during a rollback
+mutant() { grep -v -- "-- \[guard:$2\]" "$1" >"$TMP/mut_$2.sql"; [[ $(grep -c -- "\[guard:$2\]" "$1") -gt 0 ]] || fail "no [guard:$2] in $1"; echo "$TMP/mut_$2.sql"; }
+qs() { psql -X -qAt -v ON_ERROR_STOP=1 -d "$SDB" -c "$1"; }
+SYNC02_OBJECTS="SELECT string_agg(x, ',' ORDER BY x) FROM (
+  SELECT 'rel:' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'sync_internal'
+  UNION ALL SELECT 'fn:' || p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'sync_internal' OR p.oid = 'public.sync_account_control(text,integer,integer)'::regprocedure
+  UNION ALL SELECT 'tg:' || t.tgrelid::regclass || '.' || t.tgname FROM pg_trigger t WHERE NOT t.tgisinternal
+    AND t.tgrelid IN ('sync_internal.account_control'::regclass, 'sync_internal.environment'::regclass, 'public.account_deletions'::regclass)
+  UNION ALL SELECT 'seq:' || last_value FROM sync_internal.data_epoch_seq
+  UNION ALL SELECT 'row:' || user_id || ':' || data_epoch || ':' || control_revision || ':' || lifecycle FROM sync_internal.account_control) s(x)"
+# side_db NAME FILE [c1]: chain → SYNC-02 snapshot → FILE → account M (active), account X; with c1: a live entity c1 at revision 1
+side_db() {
+  SDB="ayra_sync03_side_${1}_$$"
+  psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $SDB" -c "CREATE DATABASE $SDB" >/dev/null
+  for f in $CHAIN; do psql -X -q -v ON_ERROR_STOP=1 -d "$SDB" -f "supabase/$f.sql" >/dev/null 2>"$TMP/side.out" || { cat "$TMP/side.out"; fail "side chain $f"; }; done
+  qs "INSERT INTO auth.users(id,email) VALUES ('$M','side-m@test.invalid'),('$X','side-x@test.invalid');
+    INSERT INTO sync_internal.environment(project) VALUES ('test-project');
+    INSERT INTO sync_internal.account_control(user_id,project,lifecycle) VALUES ('$M','test-project','active');" >/dev/null
+  qs "$SYNC02_OBJECTS" >"$TMP/sync02.before"
+  psql -X -q -v ON_ERROR_STOP=1 -d "$SDB" -f "$2" >/dev/null 2>"$TMP/side.out" || { cat "$TMP/side.out"; fail "side 0029 $1"; }
+  SE=$(qs "SELECT data_epoch FROM sync_internal.account_control WHERE user_id='$M'")
+  if [[ "${3:-}" = c1 ]]; then
+    psql -X -qAt -v ON_ERROR_STOP=1 -d "$SDB" <<<"BEGIN; SELECT sync_internal.begin_command('$M','test-project',$SE,1,2,'$(op 900)','probe','probe.write','c1','create',NULL,'{}'); SELECT sync_internal.apply_change(); COMMIT;" >/dev/null
+  fi
+}
+drop_side() { psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $SDB WITH (FORCE)" >/dev/null; }
+side_tx() { psql -X -qAt -v ON_ERROR_STOP=1 -d "$SDB" <<<"BEGIN;
+$1
+COMMIT;" 2>&1; }
+# Session $1 on the side database: $2 is a file with its own BEGIN; it stays open until release_file sends the rest.
+hold_file() {
+  mkfifo "$TMP/$1.fifo"
+  { cat "$2"; printf '%s\n' "SELECT '${1}_ready';"; cat "$TMP/$1.fifo"; } |
+    PGAPPNAME="$1" psql -X -qAt -v ON_ERROR_STOP=1 -d "$SDB" >"$TMP/$1.out" 2>&1 &
+  echo $! >"$TMP/$1.pid"
+  wait_sql "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='$1' AND state='idle in transaction' AND query LIKE '%${1}_ready%')"
+}
+release_file() { cat "$2" >"$TMP/$1.fifo"; local rc=0; wait "$(cat "$TMP/$1.pid")" || rc=$?; rm -f "$TMP/$1.fifo"; return $rc; }
+hold_side() { printf '%s\n' "BEGIN;" "$2" >"$TMP/$1.sql"; hold_file "$1" "$TMP/$1.sql"; }
+bg_side() { PGAPPNAME="$1" psql -X -qAt -v ON_ERROR_STOP=1 -d "$SDB" >"$TMP/$1.out" 2>&1 <<<"$2" & echo $! >"$TMP/$1.pid"; }
+# the down file split before its first DROP: part 1 takes every lock and checks emptiness, part 2 drops and commits
+split_down() { awk '/^DROP FUNCTION IF EXISTS sync_internal.require_applied/{p=1} !p' "$1" >"$2.part1"; awk '/^DROP FUNCTION IF EXISTS sync_internal.require_applied/{p=1} p' "$1" >"$2.part2"; }
+cmd_sql() { echo "SELECT sync_internal.begin_command('$M','test-project',$SE,1,2,'$1','probe','probe.write','$2','create',NULL,'{}'); SELECT sync_internal.apply_change();"; }
+zero29() { [[ $(qs "SELECT to_regclass('sync_internal.command_receipt') IS NULL AND to_regclass('sync_internal.change_feed') IS NULL
+  AND to_regprocedure('sync_internal.begin_command(uuid,text,bigint,integer,integer,uuid,text,text,text,text,bigint,jsonb)') IS NULL
+  AND to_regprocedure('sync_internal.canonical_json(jsonb,integer)') IS NULL") = t ]]; }
+all29() { [[ $(qs "SELECT to_regclass('sync_internal.command_receipt') IS NOT NULL AND to_regclass('sync_internal.entity_revision') IS NOT NULL
+  AND to_regclass('sync_internal.account_cursor') IS NOT NULL AND to_regclass('sync_internal.change_feed') IS NOT NULL
+  AND to_regprocedure('sync_internal.apply_change()') IS NOT NULL AND to_regprocedure('sync_internal.cas_reason(text,bigint,boolean,bigint,boolean)') IS NOT NULL") = t ]]; }
+sync02_kept() { [[ "$(qs "$SYNC02_OBJECTS")" = "$(cat "$TMP/sync02.before")" ]]; }
+
+# 14. FIX-01 on real PostgreSQL: after an open receipt, ordinary DML cannot apply a change CAS refuses, record an
+#     unjustified conflict, or store a request hash of its own. RED: each exploit commits on the mutant without that guard.
+STALE="SELECT sync_internal.begin_command('$M','test-project',\$SE,1,2,'$(op 901)','probe','probe.write','c1','update',99,'{}');
+UPDATE sync_internal.account_cursor SET head = head + 1, operation_id = '$(op 901)' WHERE user_id = '$M';
+UPDATE sync_internal.entity_revision SET revision = 2, operation_id = '$(op 901)' WHERE user_id = '$M' AND entity_id = 'c1';
+INSERT INTO sync_internal.change_feed VALUES ('$M',\$SE,2,'$(op 901)','probe','c1',2,false,pg_current_xact_id());
+UPDATE sync_internal.command_receipt SET outcome = 'applied', revision = 2, change_cursor = 2 WHERE tx = pg_current_xact_id();"
+FALSE_CONFLICT="SELECT sync_internal.begin_command('$M','test-project',\$SE,1,2,'$(op 902)','probe','probe.write','c1','update',1,'{}');
+UPDATE sync_internal.command_receipt SET outcome = 'conflict', conflict_reason = 'revision', conflict_revision = 7 WHERE tx = pg_current_xact_id();"
+FORGED_HASH="INSERT INTO sync_internal.command_receipt(user_id,operation_id,data_epoch,domain,kind,entity_id,action,intent,request_hash,tx)
+  VALUES ('$M','$(op 903)',\$SE,'probe','probe.write','c9','create','{}',repeat('f',64),pg_current_xact_id());
+SELECT sync_internal.apply_change();"
+exploit() { local sql=${1//\$SE/$SE}; side_tx "$sql" || true; }
+side_db cas_real "$REAL" c1
+out=$(exploit "$STALE"); grep -q sync_cas_violation <<<"$out" || fail "stale update via DML on the real migration: $out"
+out=$(exploit "$FALSE_CONFLICT"); grep -q sync_conflict_not_justified <<<"$out" || fail "false conflict on the real migration: $out"
+out=$(exploit "$FORGED_HASH"); grep -q sync_receipt_hash_server_only <<<"$out" || fail "forged hash on the real migration: $out"
+[[ $(qs "SELECT count(*) FROM sync_internal.command_receipt") = 1 && $(qs "SELECT head FROM sync_internal.account_cursor") = 1 ]] || fail "an exploit left rows"
+drop_side
+side_db cas_mut "$(mutant "$REAL" cas)" c1
+exploit "$STALE" >/dev/null
+[[ $(qs "SELECT outcome || ':' || expected_revision || ':' || change_cursor FROM sync_internal.command_receipt WHERE operation_id='$(op 901)'") = applied:99:2 ]] || fail "RED: the CAS mutant did not admit the stale update"
+drop_side
+side_db conflict_mut "$(mutant "$REAL" conflict)" c1
+exploit "$FALSE_CONFLICT" >/dev/null
+[[ $(qs "SELECT outcome || ':' || conflict_revision FROM sync_internal.command_receipt WHERE operation_id='$(op 902)'") = conflict:7 ]] || fail "RED: the conflict mutant did not admit the false conflict"
+drop_side
+side_db hash_mut "$(mutant "$REAL" hash)"
+exploit "$FORGED_HASH" >/dev/null
+[[ $(qs "SELECT request_hash FROM sync_internal.command_receipt WHERE operation_id='$(op 903)'") = ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff ]] || fail "RED: the hash mutant did not keep the forged hash"
+drop_side
+pass "FIX-01: stale update by DML (sync_cas_violation), false conflict (sync_conflict_not_justified), forged hash (sync_receipt_hash_server_only) refused; RED: each commits on the mutant without its guard"
+
+# 15. FIX-03: the REAL 0029.down.sql against concurrent work, independent connections.
+#  a) Command first: the open command holds auth.users (FK) — the rollback waits, then refuses the populated store.
+side_db cmd_first "$REAL"
+hold_side c1first "$(cmd_sql "$(op 910)" d1)"
+bg_side down_a "$(cat "$REAL_DOWN")"
+blocked down_a
+release c1first COMMIT
+if finish down_a; then fail "rollback after a committed command accepted"; fi
+grep -q sync03_rollback_requires_empty_store "$TMP/down_a.out" || fail "rollback after command: $(cat "$TMP/down_a.out")"
+all29 && [[ $(qs "SELECT outcome FROM sync_internal.command_receipt WHERE operation_id='$(op 910)'") = applied ]] || fail "rollback lost data or objects"
+drop_side
+pass "FIX-03 a) command first: the rollback waits for the open command, then refuses the populated store; nothing lost"
+#  b) Rollback first: the command waits behind the rollback's locks and fails safely once the empty 0029 is gone;
+#     every SYNC-02 object and control row is exactly as before 0029.
+side_db rb_first "$REAL"
+split_down "$REAL_DOWN" "$TMP/real_down"
+hold_file rbhold "$TMP/real_down.part1"
+bg_side cmd_b "BEGIN; $(cmd_sql "$(op 911)" d2) COMMIT;"
+blocked cmd_b
+release_file rbhold "$TMP/real_down.part2"
+if finish cmd_b; then fail "a command committed into a dropped 0029"; fi
+zero29 && sync02_kept || fail "rollback first: 0029 left or SYNC-02 changed ($(qs "$SYNC02_OBJECTS") vs $(cat "$TMP/sync02.before"))"
+drop_side
+pass "FIX-03 b) rollback first: the command waits and is refused after the empty 0029 is dropped; SYNC-02 objects, counters and control rows unchanged"
+#  c) Account deletion during the rollback: the real file locks auth.users first, so the deletion waits and then
+#     completes; RED: without that lock (old order) the same race is a deadlock.
+side_db deletion "$REAL"
+hold_file delhold "$TMP/real_down.part1"
+bg_side del_c "DELETE FROM auth.users WHERE id = '$X';"
+blocked del_c
+release_file delhold "$TMP/real_down.part2"
+finish del_c || fail "the deletion failed during the rollback: $(cat "$TMP/del_c.out")"
+! grep -qi deadlock "$TMP/delhold.out" "$TMP/del_c.out" && zero29 && [[ $(qs "SELECT count(*) FROM auth.users WHERE id = '$X'") = 0 ]] || fail "rollback vs deletion"
+drop_side
+side_db deletion_mut "$REAL"
+split_down "$(mutant "$REAL_DOWN" auth-lock)" "$TMP/mut_down"
+hold_file mdelhold "$TMP/mut_down.part1"
+bg_side mdel_c "DELETE FROM auth.users WHERE id = '$X';"
+blocked mdel_c
+release_file mdelhold "$TMP/mut_down.part2" || true
+finish mdel_c || true
+grep -qi "deadlock detected" "$TMP/mdelhold.out" "$TMP/mdel_c.out" || fail "RED: the old lock order did not deadlock: $(cat "$TMP/mdelhold.out" "$TMP/mdel_c.out")"
+drop_side
+pass "FIX-03 c) account deletion during the rollback: waits and completes, no deadlock (auth.users locked first, as 0028); RED: the old order deadlocks"
+#  d) Lock timeout: an open command outlives lock_timeout; the whole rollback is undone, every 0029 object stays.
+side_db timeout "$REAL"
+hold_side c1long "$(cmd_sql "$(op 912)" d3)"
+out=$(psql -X -q -v ON_ERROR_STOP=1 -d "$SDB" -f "$REAL_DOWN" 2>&1 || true)
+grep -q "lock timeout" <<<"$out" || fail "lock timeout: $out"
+all29 || fail "a timed-out rollback dropped objects"
+release c1long ROLLBACK
+[[ $(qs "SELECT count(*) FROM sync_internal.command_receipt") = 0 ]] && all29 || fail "after the timed-out rollback"
+drop_side
+pass "FIX-03 d) lock timeout: the rollback is undone entirely; every 0029 object stays; the waiting command is unaffected"
+#  e) A completed rollback on an empty store keeps SYNC-02 exactly (objects, triggers, counters, control rows) and 0029
+#     applies again.
+side_db kept "$REAL"
+psql -X -q -v ON_ERROR_STOP=1 -d "$SDB" -f "$REAL_DOWN" >/dev/null
+zero29 && sync02_kept || fail "a completed rollback changed SYNC-02"
+psql -X -q -v ON_ERROR_STOP=1 -d "$SDB" -f "$REAL" >/dev/null && all29 || fail "0029 after its rollback"
+drop_side
+pass "FIX-03 e) a completed rollback keeps every SYNC-02 object, trigger, counter and control row; 0029 applies again"
+
 echo 'ALL SYNC-03A POSTGRES TESTS PASSED'
