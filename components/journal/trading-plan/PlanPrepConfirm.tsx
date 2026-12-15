@@ -7,6 +7,7 @@ import { dayKeyInZone } from "@/lib/day-key";
 import { formatString } from "@/lib/i18n";
 import type { TradingPlan } from "@/lib/journal/types";
 import type { DayPlanUpdate } from "./types";
+import { displayTimeZone } from "@/lib/time-zone";
 
 type Props = { plan: TradingPlan; dayStr: string; gameDay: string; timezone: string | undefined; saved: boolean; update: DayPlanUpdate };
 
@@ -20,7 +21,7 @@ export function PlanPrepConfirm({ plan, dayStr, gameDay, timezone: tz, saved, up
   const confirmed = dayOf(plan.prepConfirmedAt) === gameDay;
   const tp = dict.journal.tradingPlan;
   const time = confirmed
-    ? new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: tz || undefined }).format(new Date(plan.prepConfirmedAt!))
+    ? new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone(tz) }).format(new Date(plan.prepConfirmedAt!))
     : "";
   return (
     <div className="card p-4 border border-vi/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-testid="prep-confirm">

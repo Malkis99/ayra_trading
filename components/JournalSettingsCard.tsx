@@ -14,6 +14,7 @@ import { SettingRow } from "@/components/ui/SettingRow";
 import { TimezoneSelect } from "@/components/TimezoneSelect";
 import { settingsHref } from "@/lib/settings/sections";
 import { formatString } from "@/lib/i18n";
+import { isKnownTimeZone } from "@/lib/time-zone";
 
 const LAST_USED = "__last_used__";
 const NO_SESSION = "__none__";
@@ -93,6 +94,11 @@ export function JournalSettingsCard() {
 
         <SettingRow title={t.timezoneTitle} hint={t.timezoneHint} hintLabel={t.hintLabel} data-testid="journal-settings-timezone">
           <TimezoneSelect value={gameState.profile.timezone} onChange={updateTimezone} />
+          {!isKnownTimeZone(gameState.profile.timezone) && (
+            <p role="alert" className="text-[11px] text-danger break-words" data-testid="journal-settings-timezone-unsupported">
+              {formatString(t.timezoneUnsupported, { zone: typeof gameState.profile.timezone === "string" ? gameState.profile.timezone : "—" })}
+            </p>
+          )}
           <p className="text-[11px] text-mu" data-testid="journal-settings-timezone-note">{cloudActive ? t.timezoneCloudNote : t.timezoneLocalNote}</p>
         </SettingRow>
       </div>

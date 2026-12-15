@@ -61,3 +61,19 @@ it("keeps an async check pending until the local write confirms; failure restore
   await act(async () => { resolve(false); });
   expect(box.checked).toBe(false); expect(box.disabled).toBe(false); expect(screen.getByRole('alert').textContent).toBe(ru.journal.planWorkspace.error);
 });
+
+// TIMEZONE-SAFETY (#306): an unknown or damaged saved zone shows the date in the device zone, never a RangeError
+it.each(["Mars/Olympus_Mons", "", " UTC"])("renders with the unknown or damaged zone %j: date in the device zone, checklist write untouched", (tz) => {
+  const p = { ...props(), tz };
+  expect(() => render(<TodayPanel {...p}/>)).not.toThrow();
+  const device = new Intl.DateTimeFormat("ru", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+  expect(screen.getByText(device)).toBeTruthy();
+  expect(screen.getAllByRole("checkbox")).toHaveLength(5);
+});
+it("shows a known zone unchanged next to the device zone (Asia/Tbilisi vs America/New_York at 02:00 UTC)", () => {
+  vi.setSystemTime(new Date("2026-11-30T02:00:00Z"));
+  const { rerender } = render(<TodayPanel {...props()} plan={null} tz="Asia/Tbilisi"/>);
+  expect(screen.getByText("понедельник, 30 ноября")).toBeTruthy();
+  rerender(<TodayPanel {...props()} plan={null} tz="America/New_York"/>);
+  expect(screen.getByText("воскресенье, 29 ноября")).toBeTruthy();
+});

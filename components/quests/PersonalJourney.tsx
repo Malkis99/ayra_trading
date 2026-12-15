@@ -14,6 +14,7 @@ import { cn } from "@/components/ui/cn";
 import { historyTitle } from "./quest-text";
 import { formatDayKey } from "./WeekTab";
 import { errorText } from "./PersonalQuestParts";
+import { displayTimeZone } from "@/lib/time-zone";
 
 // QH-8.3: the daily journey of a personal quest — completion (separate from the calendar), the 30 days, the chapters,
 // today's action, the diary and the mark history. Marks and notes give nothing; data-confirmed days come from the Journal.
@@ -364,7 +365,7 @@ export function Diary({ run, journey, today }: { run: PQRun; journey: PQJourney;
 export function MarkHistory({ journey }: { journey: PQJourney }) {
   const { dict, lang } = useApp();
   const { gameState } = useGame();
-  const tz = gameState.profile?.timezone || undefined;
+  const tz = displayTimeZone(gameState.profile?.timezone);
   const h = dict.personalQuests.path.journey.history;
   const time = (iso: string) => (iso && !Number.isNaN(Date.parse(iso)) ? new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(iso)) : "");
   const marks = [...journey.marks].sort((a, b) => b.day.localeCompare(a.day));

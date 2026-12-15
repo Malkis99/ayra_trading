@@ -19,6 +19,7 @@ import { PlanSteps } from "./PlanSteps";
 import { ModeSwitch } from "./ModeSwitch";
 import { HABIT_QUESTS, questShortTitle, questTitle } from "./quest-text";
 import { VerificationBadge } from "./VerificationBadge";
+import { displayTimeZone } from "@/lib/time-zone";
 
 interface Props {
   core: QuestTemplate[];
@@ -80,7 +81,7 @@ export function TodayView({ core, bonus, replacedFrom, busyId, mode, nextQuestId
   // when a quest was done today: the last entry of the day's history (shown on the row, in the account time zone)
   const doneAt = useMemo(() => {
     const out: Record<string, string> = {};
-    const fmt = new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: tz || undefined });
+    const fmt = new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone(tz) });
     for (const h of gameState.history || []) {
       if (h.completedAt !== gameDay || !h.at) continue;
       const d = new Date(h.at);

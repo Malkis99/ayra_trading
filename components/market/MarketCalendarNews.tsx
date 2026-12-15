@@ -17,6 +17,7 @@ import { OwnCalendar } from "./OwnCalendar";
 import { OfficialNews } from "./OfficialNews";
 import { MarketSyncLine } from "./MarketSyncLine";
 import { TRADINGVIEW_HOME, TradingViewWidget, widgetConfig } from "./TradingViewWidget";
+import { displayTimeZone } from "@/lib/time-zone";
 
 const PHONE_QUERY = "(max-width: 767px)";
 
@@ -126,7 +127,7 @@ export function MarketCalendar() {
 
   if (!loaded || !origin || !device || !view) return <section className="min-h-[480px]" data-testid="market-calendar" aria-busy="true" />;
 
-  const profile = game?.gameState.profile.timezone || device;
+  const profile = displayTimeZone(game?.gameState.profile.timezone, device);
   const now = new Date();
   const differs = !sameClock(device, profile, now);
   const options = eventsOptions(prefs);

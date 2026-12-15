@@ -28,3 +28,11 @@ describe("time zones", () => {
     expect(tzRegion("Etc/GMT+3")).toBe("Other");
   });
 });
+
+describe("an unknown saved zone (TIMEZONE-SAFETY #306)", () => {
+  it("is labelled by its saved id, never as a made-up UTC", () => {
+    expect(timeZoneLabel("Mars/Olympus_Mons", "ru")).toBe("Mars/Olympus_Mons");
+    const option = timeZoneOptions("Mars/Olympus_Mons", "en").find((o) => o.value === "Mars/Olympus_Mons");
+    expect(option?.label).toBe("Mars/Olympus_Mons");
+  });
+});
