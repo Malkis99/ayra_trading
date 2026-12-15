@@ -54,11 +54,16 @@ COMMIT;" 2>&1; }
 # 0. The single-session contract and the shared hash vectors, on real PostgreSQL.
 psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/tests/sync_receipts_feed.sql >/dev/null
 pass "tests/sync_receipts_feed.sql on PostgreSQL $(q 'SHOW server_version')"
-vec=$(psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" -v vectors="$(cat supabase/tests/sync_request_hash_vectors.json)" <<'SQL'
+# Test data reaches psql through a FILE that psql itself reads (\set var `cat file`), never a process argument: a large
+# JSON in argv fails with "Argument list too long".
+vec=$(psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" <<SQL
 \i supabase/tests/sync_request_hash_vectors.sql
+\set vectors \`cat supabase/tests/sync_request_hash_vectors.json\`
 SELECT pg_temp.check_hash_vectors(:'vectors'::jsonb);
 SQL
 )
+[[ "$vec" = "hash vectors: $(node -e 'const v=require("./supabase/tests/sync_request_hash_vectors.json");process.stdout.write(v.valid.length+" valid, "+v.invalid.filter(x=>x.scope!=="client").length+" invalid")')" ]] \
+  || fail "hash vectors did not all arrive: $vec"
 pass "$vec (docs/sync-request-hash-v1.md)"
 
 # The harness-only domain (never in a migration): begin (barrier, replay) → apply (CAS, cursor) → domain write if applied.
@@ -419,11 +424,15 @@ pass "FIX-03 e) a completed rollback keeps every SYNC-02 object, trigger, counte
 #     JSON.stringify(value) (scripts/sync-number-parity.mjs, deterministic 5000 values).
 command -v node >/dev/null || fail "node is required for the number parity"
 node scripts/sync-number-parity.mjs 5000 >"$TMP/parity.json"
-par=$(psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" -v pairs="$(cat "$TMP/parity.json")" <<'SQL'
+[[ $(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).length))' "$TMP/parity.json") = 5000 ]] \
+  || fail "the parity file does not hold 5000 values"
+par=$(psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" <<SQL
 \i supabase/tests/sync_request_hash_vectors.sql
+\set pairs \`cat "$TMP/parity.json"\`
 SELECT pg_temp.check_number_parity(:'pairs'::jsonb);
 SQL
 )
+[[ "$par" = "number parity: 5000 values agree" ]] || fail "not all 5000 parity values were checked: $par"
 pass "FIX-02 $par (JS Number.isSafeInteger vs the exact value on PostgreSQL $(q 'SHOW server_version_num'))"
 #  b) RED → GREEN: the previous IEEE-754 canonicalisation (the exact value rounded to a double, underflow to 0) as a
 #     mutant of 0029. There an exact non-integer is applied and a retry with ANOTHER exact value replays it; the real
