@@ -91,13 +91,22 @@ describe("SYNC request hash v1 — shared vectors", () => {
     expect(() => reference(v)).toThrow();
   });
 
-  it("numbers JSON.parse cannot tell apart hash the same; JS-only edge values agree with the spec", () => {
+  it("equal integers in any notation hash the same; values beyond the safe range are refused", () => {
     const h = (intent: string) => reference({ ...file.valid[0], intent }).hash;
     expect(h('{"n":1}')).toBe(h('{"n":1.0}'));
     expect(h('{"n":1}')).toBe(h('{"n":1e0}'));
     expect(h('{"n":0}')).toBe(h('{"n":-0.0}'));
     expect(() => h('{"n":9007199254740993}')).toThrow(); // JSON.parse rounds it to 2^53: not safe
-    expect(h('{"n":4503599627370497.5}')).toBe(h('{"n":4503599627370498}')); // ties-to-even in IEEE-754, as on the server
+  });
+
+  // Strict contract (owner decision): the server checks the EXACT value; scope "server" texts are exact non-integers that
+  // JSON.parse would round to an integer. A compliant client never sends them: its wire is JSON.stringify of the value it
+  // hashed, and JSON.stringify of a safe integer is that integer's exact digits — never one of these texts.
+  it.each(file.invalid.filter((v) => v.scope === "server").map((v) => [v.name, v] as const))("%s: unreachable from a compliant client", (_, v) => {
+    const parsed = JSON.parse(v.intent) as Record<string, number>;
+    const wire = JSON.stringify(parsed);
+    expect(Object.values(parsed).every((n) => Number.isSafeInteger(n))).toBe(true); // JSON.parse rounded it to an integer …
+    expect(wire).not.toBe(v.intent); // … so the client's wire for that value is a different text, which the server accepts
   });
 
   it("every invalid case names the expected failure and where it applies", () => {

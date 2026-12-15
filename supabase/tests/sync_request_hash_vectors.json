@@ -1,7 +1,7 @@
 {
   "spec": "docs/sync-request-hash-v1.md",
   "version": 1,
-  "note": "intent is raw JSON text; canonical is written by hand from the spec; sha256 = lowercase hex SHA-256 of the canonical UTF-8 bytes. error = what the SERVER reports (parse = the text cannot be read as jsonb/bigint); the client must reject every invalid case of scope all or client. scope: all = both sides see this input; client = a wire form only the client decoder sees (the server takes a bigint).",
+  "note": "intent is raw JSON text; canonical is written by hand from the spec; sha256 = lowercase hex SHA-256 of the canonical UTF-8 bytes. error = what the SERVER reports (parse = the text cannot be read as jsonb/bigint). scope: all = both sides decide this input (the client after JSON.parse of its own value); client = a wire form only the client decoder sees (the server takes a bigint); server = a numeric text JSON.stringify never produces (JSON.parse would round it): the server refuses its exact value and a compliant client never sends it (the wire is JSON.stringify of the value it hashed).",
   "valid": [
     {
       "name": "empty intent, create",
@@ -48,7 +48,7 @@
       "sha256": "a412644212948f914cf5631cbe783b997e41cd941889d8e521a56fbb44a02437"
     },
     {
-      "name": "numbers by value: 1, 1.0, 1.00, 1e0, 1E0 are all 1 (JSON.parse)",
+      "name": "integers by exact value: 1, 1.0, 1.00, 1e0, 1E0 are all 1",
       "domain": "probe",
       "kind": "probe.write",
       "entityId": "n1",
@@ -59,7 +59,7 @@
       "sha256": "855f87c7d2a5621680bf5248653420d3fda15f8c27ed568b44d11b8e187c1259"
     },
     {
-      "name": "numbers by value: 100, 1e2, 1E+2, 100.0, 1.0e2 are all 100",
+      "name": "integers by exact value: 100, 1e2, 1E+2, 100.0, 1.0e2 are all 100",
       "domain": "probe",
       "kind": "probe.write",
       "entityId": "n1",
@@ -90,28 +90,6 @@
       "intent": "{\"max\":9007199254740991.0,\"min\":-9007199254740991.000}",
       "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"max\":9007199254740991,\"min\":-9007199254740991},\"kind\":\"probe.write\",\"v\":1}",
       "sha256": "97ae990d086412f5427db92a647ad72a06ae4efab9c62d0963de3ec6801ba8a1"
-    },
-    {
-      "name": "a value that underflows to 0 in IEEE-754 is 0 (JSON.parse)",
-      "domain": "probe",
-      "kind": "probe.write",
-      "entityId": "n1",
-      "action": "create",
-      "expectedRevision": null,
-      "intent": "{\"z\":1e-400}",
-      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"z\":0},\"kind\":\"probe.write\",\"v\":1}",
-      "sha256": "d5a84d9a6e3c52a9059918289931dda1c852fc2584e89c0d33b23fb0e5177887"
-    },
-    {
-      "name": "IEEE-754 ties-to-even: 4503599627370497.5 is 4503599627370498 (JSON.parse)",
-      "domain": "probe",
-      "kind": "probe.write",
-      "entityId": "n1",
-      "action": "create",
-      "expectedRevision": null,
-      "intent": "{\"n\":4503599627370497.5}",
-      "canonical": "{\"action\":\"create\",\"domain\":\"probe\",\"entityId\":\"n1\",\"expectedRevision\":null,\"intent\":{\"n\":4503599627370498},\"kind\":\"probe.write\",\"v\":1}",
-      "sha256": "c2d668b50a6dfdb7a67c75f3370150b5d9fef82a9255ce5444a0c600ebb23d2f"
     },
     {
       "name": "duplicate keys: the last occurrence wins (JSON.parse and jsonb agree)",
@@ -498,6 +476,72 @@
       "expectedRevision": null,
       "intent": "{\"s\":\"\\ud800a\"}",
       "error": "parse",
+      "scope": "all"
+    },
+    {
+      "name": "exact value 1e-400 is not an integer (no underflow to 0)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"z\":1e-400}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "server"
+    },
+    {
+      "name": "exact value -1e-400 is not an integer (no underflow to 0)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"z\":-1e-400}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "server"
+    },
+    {
+      "name": "exact value 4503599627370497.5 is not an integer (no ties-to-even)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":4503599627370497.5}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "server"
+    },
+    {
+      "name": "exact value 9007199254740990.6 is not an integer (no rounding near the safe bound)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":9007199254740990.6}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "server"
+    },
+    {
+      "name": "exact value 0.99999999999999999 is not an integer (no rounding to 1)",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":0.99999999999999999}",
+      "error": "sync_hash_number_unsupported",
+      "scope": "server"
+    },
+    {
+      "name": "exact value 12.000000000000001 is not an integer",
+      "domain": "probe",
+      "kind": "probe.write",
+      "entityId": "n1",
+      "action": "create",
+      "expectedRevision": null,
+      "intent": "{\"n\":12.000000000000001}",
+      "error": "sync_hash_number_unsupported",
       "scope": "all"
     }
   ]

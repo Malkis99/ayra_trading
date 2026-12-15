@@ -2,6 +2,7 @@
 // then the SQL tests in supabase/tests. PGlite is a dev dependency (runs in CI too):
 //   node scripts/test-migrations.mjs
 import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { installBaseline, readSql, runMetaChecks, seed, snapshot } from "./watchlist-meta-sql-checks.mjs";
 const repo = fileURLToPath(new URL("..", import.meta.url));
@@ -46,7 +47,10 @@ const STORAGE_STUB = `
 // SYNC-03A: the shared request-hash vectors against the server implementation (supabase/tests/sync_request_hash_vectors.*)
 async function hashVectors(d) {
   await d.exec(read("supabase/tests/sync_request_hash_vectors.sql").replace("CREATE FUNCTION pg_temp.check_hash_vectors", "CREATE OR REPLACE FUNCTION pg_temp.check_hash_vectors"));
-  return (await d.query("SELECT pg_temp.check_hash_vectors($1::jsonb) AS r", [readFileSync(`${repo}supabase/tests/sync_request_hash_vectors.json`, "utf8")])).rows[0].r;
+  const vectors = (await d.query("SELECT pg_temp.check_hash_vectors($1::jsonb) AS r", [readFileSync(`${repo}supabase/tests/sync_request_hash_vectors.json`, "utf8")])).rows[0].r;
+  const pairs = execFileSync(process.execPath, [`${repo}scripts/sync-number-parity.mjs`, "5000"], { encoding: "utf8" });
+  const parity = (await d.query("SELECT pg_temp.check_number_parity($1::jsonb) AS r", [pairs])).rows[0].r;
+  return `${vectors}; ${parity}`;
 }
 async function fresh() { const db = new PGlite(); await db.exec(STUB); await db.exec(STORAGE_STUB); return db; }
 const ok = (m) => console.log("PASS", m);

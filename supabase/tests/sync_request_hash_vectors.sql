@@ -47,3 +47,22 @@ BEGIN
   END IF;
   RETURN pg_catalog.format('hash vectors: %s valid, %s invalid', n_ok, n_bad);
 END $$;
+
+-- JS ↔ PostgreSQL parity of the number rule (scripts/sync-number-parity.mjs prints the pairs): for each wire text a
+-- compliant client sends (JSON.stringify of the value it hashed), the server's decision on the EXACT value equals the
+-- client's (Number.isSafeInteger, canonical String(value)).
+CREATE OR REPLACE FUNCTION pg_temp.check_number_parity(p jsonb) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE pair jsonb; got text; n integer := 0;
+BEGIN
+  FOR pair IN SELECT * FROM jsonb_array_elements(p) LOOP
+    BEGIN
+      got := sync_internal.canonical_json((pair->>0)::jsonb, 1);
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLERRM <> 'sync_hash_number_unsupported' THEN RAISE EXCEPTION 'ASSERT: % failed with %', pair->>0, SQLERRM; END IF;
+      got := 'REJECT';
+    END;
+    IF got IS DISTINCT FROM pair->>1 THEN RAISE EXCEPTION 'ASSERT: % → server % / client %', pair->>0, got, pair->>1; END IF;
+    n := n + 1;
+  END LOOP;
+  RETURN pg_catalog.format('number parity: %s values agree', n);
+END $$;

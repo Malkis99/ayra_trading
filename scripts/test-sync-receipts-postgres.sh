@@ -412,4 +412,44 @@ psql -X -q -v ON_ERROR_STOP=1 -d "$SDB" -f "$REAL" >/dev/null && all29 || fail "
 drop_side
 pass "FIX-03 e) a completed rollback keeps every SYNC-02 object, trigger, counter and control row; 0029 applies again"
 
+
+# 16. FIX-02 strict numbers on real PostgreSQL 16. (The domain end to end — refused intents leave no receipt, revision,
+#     cursor, feed or domain row; retries — runs above in tests/sync_receipts_feed.sql section 12b.)
+#  a) JS ↔ PostgreSQL parity: for each value a compliant client may hash, the server decides the same on
+#     JSON.stringify(value) (scripts/sync-number-parity.mjs, deterministic 5000 values).
+command -v node >/dev/null || fail "node is required for the number parity"
+node scripts/sync-number-parity.mjs 5000 >"$TMP/parity.json"
+par=$(psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" -v pairs="$(cat "$TMP/parity.json")" <<'SQL'
+\i supabase/tests/sync_request_hash_vectors.sql
+SELECT pg_temp.check_number_parity(:'pairs'::jsonb);
+SQL
+)
+pass "FIX-02 $par (JS Number.isSafeInteger vs the exact value on PostgreSQL $(q 'SHOW server_version_num'))"
+#  b) RED → GREEN: the previous IEEE-754 canonicalisation (the exact value rounded to a double, underflow to 0) as a
+#     mutant of 0029. There an exact non-integer is applied and a retry with ANOTHER exact value replays it; the real
+#     migration refuses the same intent and leaves nothing.
+IEEE="      v_num := (SELECT CASE WHEN f = pg_catalog.trunc(f) AND pg_catalog.abs(f) <= 9007199254740991 THEN f::bigint::numeric ELSE 0.5 END FROM (SELECT CASE WHEN x <> 0 AND pg_catalog.abs(x) < 1e-300 THEN 0::float8 WHEN pg_catalog.abs(x) > 1e300 THEN 'Infinity'::float8 ELSE x::float8 END AS f FROM (SELECT (p_value #>> '{}')::numeric AS x) a) b); -- IEEE-754 MUTANT"
+awk -v repl="$IEEE" '/\[guard:exact-value\]/{print repl; next} {print}' "$REAL" >"$TMP/mut_ieee.sql"
+[[ $(grep -c "IEEE-754 MUTANT" "$TMP/mut_ieee.sql") = 1 ]] || fail "no [guard:exact-value] line in 0029"
+num_cmd() { echo "SELECT sync_internal.begin_command('$M','test-project',$SE,1,2,'$1','probe','probe.write','q${1: -4}','create',NULL,'{\"n\":$2}'); SELECT sync_internal.apply_change();"; }
+side_db ieee_mut "$TMP/mut_ieee.sql"
+side_tx "$(num_cmd "$(op 920)" 4503599627370497.5)" >/dev/null
+retry=$(side_tx "$(num_cmd "$(op 920)" 4503599627370498)")
+under=$(side_tx "$(num_cmd "$(op 921)" 1e-400)")
+grep -q '"status": "replay"' <<<"$retry" && grep -q '"outcome": "applied"' <<<"$under" \
+  && [[ $(qs "SELECT count(*) FROM sync_internal.command_receipt") = 2 ]] || fail "RED: the IEEE-754 mutant did not reproduce the collisions: $retry / $under"
+drop_side
+side_db strict_real "$REAL"
+for n in 4503599627370497.5 1e-400 9007199254740990.6 0.99999999999999999 9007199254740992; do
+  out=$(side_tx "$(num_cmd "$(op 922)" "$n")" || true)
+  grep -q sync_hash_number_unsupported <<<"$out" || fail "strict: $n accepted: $out"
+done
+[[ $(qs "SELECT (SELECT count(*) FROM sync_internal.command_receipt) + (SELECT count(*) FROM sync_internal.entity_revision)
+  + (SELECT count(*) FROM sync_internal.account_cursor) + (SELECT count(*) FROM sync_internal.change_feed)") = 0 ]] || fail "a refused numeric intent left rows"
+side_tx "$(num_cmd "$(op 923)" 4503599627370498.0)" >/dev/null
+[[ $(side_tx "$(num_cmd "$(op 923)" 4.503599627370498e15)" | grep -c '"status": "replay"') = 1 ]] || fail "an equal integer in another notation did not replay"
+out=$(side_tx "$(num_cmd "$(op 923)" 4503599627370497.5)" || true); grep -q sync_hash_number_unsupported <<<"$out" || fail "a rounded retry replayed: $out"
+drop_side
+pass "FIX-02 RED → GREEN: the IEEE-754 mutant applies 4503599627370497.5, replays it for 4503599627370498 and accepts 1e-400; the strict migration refuses them with no rows, replays only an equal integer"
+
 echo 'ALL SYNC-03A POSTGRES TESTS PASSED'

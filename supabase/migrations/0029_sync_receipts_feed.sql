@@ -132,7 +132,7 @@ REVOKE ALL ON sync_internal.command_receipt, sync_internal.entity_revision, sync
 -- \r \t, other controls \u00xx lowercase, everything else literal), checked by the shared test vectors.
 CREATE OR REPLACE FUNCTION sync_internal.canonical_json(p_value jsonb, p_depth integer) RETURNS text
 LANGUAGE plpgsql IMMUTABLE SET search_path = '' AS $$
-DECLARE t text; k text; parts text[] := '{}'; v_num numeric; v_dbl float8;
+DECLARE t text; k text; parts text[] := '{}'; v_num numeric;
 BEGIN
   CASE pg_catalog.jsonb_typeof(p_value)
     WHEN 'object' THEN
@@ -148,24 +148,14 @@ BEGIN
         INTO t FROM pg_catalog.jsonb_array_elements(p_value) WITH ORDINALITY AS a(e, n);
       RETURN '[' || t || ']';
     WHEN 'number' THEN
-      -- Spec §2: the value of a JSON number is the IEEE-754 double nearest to it (exactly what JSON.parse gives); it must
-      -- be a safe integer. jsonb keeps the exact decimal, and its float8 conversion is correctly rounded like JSON.parse.
-      v_num := (p_value #>> '{}')::numeric;
-      IF v_num <> 0 AND (pg_catalog.abs(v_num) > 1e300 OR pg_catalog.abs(v_num) < 1e-300) THEN
-        BEGIN
-          v_dbl := v_num::float8;
-        EXCEPTION WHEN numeric_value_out_of_range THEN
-          IF pg_catalog.abs(v_num) < 1 THEN v_dbl := 0; -- underflow: JSON.parse gives 0
-          ELSE RAISE EXCEPTION 'sync_hash_number_unsupported' USING ERRCODE = '22023'; -- overflow: JSON.parse gives Infinity
-          END IF;
-        END;
-      ELSE
-        v_dbl := v_num::float8;
-      END IF;
-      IF v_dbl <> pg_catalog.trunc(v_dbl) OR pg_catalog.abs(v_dbl) > 9007199254740991 THEN
+      -- Spec §2: the EXACT value (jsonb keeps it as numeric) must be a mathematical integer within ±(2^53−1). No rounding,
+      -- no underflow to 0: what is hashed is exactly what a domain writer reads. Any notation of an integer (1, 1.0, 1e0)
+      -- gives the same canonical form.
+      v_num := (p_value #>> '{}')::numeric; -- [guard:exact-value]
+      IF v_num <> pg_catalog.trunc(v_num) OR pg_catalog.abs(v_num) > 9007199254740991 THEN
         RAISE EXCEPTION 'sync_hash_number_unsupported' USING ERRCODE = '22023';
       END IF;
-      RETURN (v_dbl::bigint)::text; -- shortest integer form; -0 is 0
+      RETURN (v_num::bigint)::text; -- shortest integer form; -0 is 0
     WHEN 'string' THEN RETURN p_value::text;
     WHEN 'boolean' THEN RETURN p_value::text;
     WHEN 'null' THEN RETURN 'null';

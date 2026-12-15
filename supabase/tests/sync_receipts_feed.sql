@@ -95,6 +95,21 @@ CREATE OR REPLACE FUNCTION pg_temp.open_cmd(p_op text, p_entity text, p_action t
     p_op::uuid,'probe','probe.write',p_entity,p_action,p_expected,'{}') IS NOT NULL;
 $$;
 
+-- A numeric command of account C through the harness domain, which reads the validated value as bigint (section 12b).
+CREATE OR REPLACE FUNCTION pg_temp.wn(p_op text, p_entity text, p_n text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE i jsonb := ('{"n":' || p_n || '}')::jsonb; b jsonb; a jsonb; e bigint := (SELECT v FROM t WHERE k = 'eC');
+BEGIN
+  b := sync_internal.begin_command('00000000-0000-4000-8000-000000002903','test-project',e,1,2,p_op::uuid,'probe','probe.write',
+    p_entity,'create',NULL,i);
+  IF b->>'status' = 'replay' THEN RETURN b; END IF;
+  a := sync_internal.apply_change();
+  IF a->>'outcome' = 'applied' THEN
+    INSERT INTO sync_test_domain.note(user_id, data_epoch, entity_id, body, deleted, revision)
+      VALUES ('00000000-0000-4000-8000-000000002903', e, p_entity, ((i->'n')::numeric::bigint)::text, false, 0); -- exact: validated integral
+  END IF;
+  RETURN a;
+END $$;
+
 -- 3. Create → applied: cursor 1, revision 1, one feed row, the domain row carries the revision (T04 base).
 BEGIN;
 INSERT INTO t SELECT 'r1', (pg_temp.w('00000000-0000-4000-8000-000000002901','eA','10000000-0000-4000-8000-000000000001','n1','create',NULL,'first')->>'revision')::bigint;
@@ -279,6 +294,44 @@ SELECT pg_temp.expect_message($q$UPDATE sync_internal.account_cursor SET head = 
 ROLLBACK;
 SELECT pg_temp.check_true((SELECT head FROM sync_internal.account_cursor WHERE user_id='00000000-0000-4000-8000-000000002901' AND data_epoch=(SELECT v FROM t WHERE k='eA')) = 4
   AND (SELECT revision FROM sync_internal.entity_revision WHERE entity_id='c1') = 4, 'none of the bypass attempts left a trace');
+
+-- 12b. FIX-02 strict numbers, end to end (account C). The domain writer reads the validated value as bigint — what was
+--      hashed. An exact non-integer that IEEE-754 would round (the collisions found under the previous rule), or a
+--      value beyond ±(2^53−1), is refused and leaves no receipt, revision, cursor, feed or domain row. A retry of an
+--      applied operation with such a value is refused, not replayed; an equal integer in another notation replays; a
+--      different integer is an operation conflict.
+BEGIN;
+SELECT pg_temp.expect_message(pg_catalog.format($q$SELECT pg_temp.wn(%L,%L,%L)$q$, '10000000-0000-4000-8000-000000000301', 'q1', '1e-400'), 'sync_hash_number_unsupported');
+SELECT pg_temp.expect_message(pg_catalog.format($q$SELECT pg_temp.wn(%L,%L,%L)$q$, '10000000-0000-4000-8000-000000000302', 'q2', '-1e-400'), 'sync_hash_number_unsupported');
+SELECT pg_temp.expect_message(pg_catalog.format($q$SELECT pg_temp.wn(%L,%L,%L)$q$, '10000000-0000-4000-8000-000000000303', 'q3', '4503599627370497.5'), 'sync_hash_number_unsupported');
+SELECT pg_temp.expect_message(pg_catalog.format($q$SELECT pg_temp.wn(%L,%L,%L)$q$, '10000000-0000-4000-8000-000000000304', 'q4', '9007199254740990.6'), 'sync_hash_number_unsupported');
+SELECT pg_temp.expect_message(pg_catalog.format($q$SELECT pg_temp.wn(%L,%L,%L)$q$, '10000000-0000-4000-8000-000000000305', 'q5', '0.99999999999999999'), 'sync_hash_number_unsupported');
+SELECT pg_temp.expect_message(pg_catalog.format($q$SELECT pg_temp.wn(%L,%L,%L)$q$, '10000000-0000-4000-8000-000000000306', 'q6', '12.000000000000001'), 'sync_hash_number_unsupported');
+SELECT pg_temp.expect_message(pg_catalog.format($q$SELECT pg_temp.wn(%L,%L,%L)$q$, '10000000-0000-4000-8000-000000000307', 'q7', '9007199254740992'), 'sync_hash_number_unsupported');
+SELECT pg_temp.expect_message(pg_catalog.format($q$SELECT pg_temp.wn(%L,%L,%L)$q$, '10000000-0000-4000-8000-000000000308', 'q8', '-9007199254740992'), 'sync_hash_number_unsupported');
+SELECT pg_temp.expect_message(pg_catalog.format($q$SELECT pg_temp.wn(%L,%L,%L)$q$, '10000000-0000-4000-8000-000000000309', 'q9', '1e400'), 'sync_hash_number_unsupported');
+COMMIT;
+SELECT pg_temp.check_true((SELECT count(*) FROM sync_internal.command_receipt WHERE user_id = '00000000-0000-4000-8000-000000002903') = 0
+  AND (SELECT count(*) FROM sync_internal.entity_revision WHERE user_id = '00000000-0000-4000-8000-000000002903') = 0
+  AND (SELECT count(*) FROM sync_internal.account_cursor WHERE user_id = '00000000-0000-4000-8000-000000002903') = 0
+  AND (SELECT count(*) FROM sync_internal.change_feed WHERE user_id = '00000000-0000-4000-8000-000000002903') = 0
+  AND (SELECT count(*) FROM sync_test_domain.note WHERE user_id = '00000000-0000-4000-8000-000000002903') = 0,
+  'a refused numeric intent leaves no receipt, revision, cursor, feed or domain row');
+-- the safe bounds themselves are accepted and stored exactly
+BEGIN; SELECT pg_temp.wn('10000000-0000-4000-8000-000000000310', 'qmax', '9007199254740991.0'); COMMIT;
+BEGIN; SELECT pg_temp.wn('10000000-0000-4000-8000-000000000311', 'qmin', '-9007199254740991'); COMMIT;
+SELECT pg_temp.check_true((SELECT string_agg(body, ',' ORDER BY entity_id) FROM sync_test_domain.note WHERE user_id = '00000000-0000-4000-8000-000000002903')
+  = '9007199254740991,-9007199254740991', 'safe bounds accepted and stored exactly');
+-- replay semantics: the applied value 4503599627370498, then retries of the SAME operationId
+BEGIN; SELECT pg_temp.wn('10000000-0000-4000-8000-000000000312', 'qr', '4503599627370498'); COMMIT;
+SELECT pg_temp.expect_message($q$SELECT pg_temp.wn('10000000-0000-4000-8000-000000000312', 'qr', '4503599627370497.5')$q$, 'sync_hash_number_unsupported');
+SELECT pg_temp.check_true((SELECT pg_temp.wn('10000000-0000-4000-8000-000000000312', 'qr', '4503599627370498.0')->>'status') = 'replay', 'same integer, other notation: replay');
+SELECT pg_temp.check_true((SELECT pg_temp.wn('10000000-0000-4000-8000-000000000312', 'qr', '4.503599627370498e15')->>'status') = 'replay', 'same integer, exponent notation: replay');
+SELECT pg_temp.expect_message($q$SELECT pg_temp.wn('10000000-0000-4000-8000-000000000312', 'qr', '4503599627370499')$q$, 'sync_operation_conflict');
+SELECT pg_temp.check_true((SELECT body FROM sync_test_domain.note WHERE user_id = '00000000-0000-4000-8000-000000002903' AND entity_id = 'qr') = '4503599627370498'
+  AND (SELECT head FROM sync_internal.account_cursor WHERE user_id = '00000000-0000-4000-8000-000000002903') = 3
+  AND (SELECT count(*) FROM sync_internal.change_feed WHERE user_id = '00000000-0000-4000-8000-000000002903') = 3,
+  'the domain keeps the hashed integer; retries added nothing');
 
 -- 13. Final receipts, tombstones and the feed are immutable; nothing of a live account is deleted or truncated.
 SELECT pg_temp.expect_message($q$UPDATE sync_internal.command_receipt SET outcome = 'conflict', revision = NULL, change_cursor = NULL, conflict_reason = 'exists' WHERE operation_id = '10000000-0000-4000-8000-000000000001'$q$, 'sync_receipt_immutable');
