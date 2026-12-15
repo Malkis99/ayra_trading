@@ -9,6 +9,8 @@ import {
   confirmedDays,
   endDayOf,
   phaseOf,
+  readPersonalRuns,
+  runsInPlay,
   rankFor,
   settleRun,
   withAchievement,
@@ -225,4 +227,16 @@ describe("the registry", () => {
     }
   });
 
+  // DATA INTEGRITY FIX-02: a stored run whose 30-day period leaves 9999-12-31 is kept exactly as saved but held out of
+  // play (runsInPlay), so endDayOf never meets it; valid runs (also late in the range) are kept unchanged.
+  it("keeps a stored run whose period cannot fit the supported date range, held out of play", () => {
+    const stored = (startDay: string) => ({ ...run({ startDay }) });
+    const late = [stored("9999-12-30"), stored("9999-12-03")];
+    const held = readPersonalRuns(JSON.parse(JSON.stringify(late)));
+    expect(held).toEqual(late);
+    expect(runsInPlay(held)).toEqual([]);
+    const kept = readPersonalRuns([stored("9999-12-02"), stored(START)]);
+    expect(kept.map((r) => r.startDay)).toEqual(["9999-12-02", START]);
+    expect(kept.map(endDayOf)).toEqual(["9999-12-31", "2026-12-15"]);
+  });
 });

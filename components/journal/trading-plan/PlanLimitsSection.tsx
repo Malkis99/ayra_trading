@@ -6,6 +6,14 @@ import { useApp } from "@/lib/context";
 import { Segmented } from "@/components/ui";
 import type { PlanLimits, RiskLimit, Strategy, TradingPlan } from "@/lib/journal/types";
 import type { DayPlanUpdate } from "./types";
+import { dayLimitProblems } from "@/lib/journal/plan-validation";
+import { LimitHint, limitFieldProps } from "./LimitHint";
+
+/** Only a finite number reaches the plan: an input like "1e400" (Infinity) is treated as empty, not stored. */
+const finiteOrUndefined = (raw: string, parse: (v: string) => number) => {
+  const value = raw ? parse(raw) : undefined;
+  return value != null && Number.isFinite(value) ? value : undefined;
+};
 
 /** A strategy risk limit as shown to the person: «1%» or «1R» (the stored type code is never shown). */
 export const strategyRiskText = (limit: RiskLimit) => `${limit.value}${limit.type === "percent" ? "%" : "R"}`;
@@ -13,6 +21,7 @@ export const strategyRiskText = (limit: RiskLimit) => `${limit.value}${limit.typ
 /** Day limits: max risk per trade (R/%), max daily loss (R/%), max trades. */
 export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingPlan; update: DayPlanUpdate; strategies: Strategy[] }) {
   const { dict } = useApp();
+  const problems = dayLimitProblems(plan);
   // Active strategy default risk tooltip
   const activeStrategyWithLimit = useMemo(() => {
     return strategies.find((s) => !s.archivedAt && s.riskLimit?.value != null);
@@ -62,6 +71,7 @@ export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingP
                     <input
                       type="number"
                       aria-label={dict.journal.tradingPlan.maxRiskPerTrade}
+                      {...limitFieldProps("plan-risk-hint", problems.maxRiskPerTrade)}
                       step="any"
                       value={
                         plan.limits?.maxRiskPerTrade?.value != null
@@ -69,7 +79,7 @@ export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingP
                           : ""
                       }
                       onChange={(e) => {
-                        const val = e.target.value ? parseFloat(e.target.value) : undefined;
+                        const val = finiteOrUndefined(e.target.value, parseFloat);
                         handleUpdateLimits((prev) => ({
                           ...prev,
                           maxRiskPerTrade: val != null
@@ -98,6 +108,7 @@ export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingP
                       ]}
                     />
                   </div>
+                  <LimitHint id="plan-risk-hint" problem={problems.maxRiskPerTrade} />
                 </div>
 
                 {/* Max Daily Loss */}
@@ -109,6 +120,7 @@ export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingP
                     <input
                       type="number"
                       aria-label={dict.journal.tradingPlan.maxDailyLoss}
+                      {...limitFieldProps("plan-loss-hint", problems.maxDailyLoss)}
                       step="any"
                       value={
                         plan.limits?.maxDailyLoss?.value != null
@@ -116,7 +128,7 @@ export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingP
                           : ""
                       }
                       onChange={(e) => {
-                        const val = e.target.value ? parseFloat(e.target.value) : undefined;
+                        const val = finiteOrUndefined(e.target.value, parseFloat);
                         handleUpdateLimits((prev) => ({
                           ...prev,
                           maxDailyLoss: val != null
@@ -145,6 +157,7 @@ export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingP
                       ]}
                     />
                   </div>
+                  <LimitHint id="plan-loss-hint" problem={problems.maxDailyLoss} />
                 </div>
 
                 {/* Max Trades */}
@@ -155,9 +168,10 @@ export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingP
                   <input
                     type="number"
                     aria-label={dict.journal.tradingPlan.maxTrades}
+                    {...limitFieldProps("plan-trades-hint", problems.maxTrades)}
                     value={plan.limits?.maxTrades != null ? plan.limits.maxTrades : ""}
                     onChange={(e) => {
-                      const val = e.target.value ? Number(e.target.value) : undefined;
+                      const val = finiteOrUndefined(e.target.value, Number);
                       handleUpdateLimits((prev) => ({
                         ...prev,
                         maxTrades: val,
@@ -166,6 +180,7 @@ export function PlanLimitsSection({ plan, update, strategies }: { plan: TradingP
                     placeholder="3"
                     className="input text-xs w-full"
                   />
+                  <LimitHint id="plan-trades-hint" problem={problems.maxTrades} />
                 </div>
               </div>
             </div>

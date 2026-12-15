@@ -1,6 +1,7 @@
 import type { ProfileDetails } from "./profile";
 import { GAME_CONFIG } from "./game-config";
 import { dayKeyInZone, mondayOfKey } from "./day-key";
+import { FIRST_GAME_DAY, LAST_GAME_DAY, isGameDay } from "./game-calendar";
 import { APP_CLOSED_QUESTS, JOURNAL_CONFIRMED, getTodaysQuests, pickReplacement, questById } from "./quests";
 import {
   composeSwitchedSet,
@@ -16,7 +17,7 @@ import {
   type WeekChallenge,
 } from "./quest-engine";
 import { readWeekTrophies, trophiesFromWeeks, trophyFor, withWeekTrophy, type WeekTrophy } from "./week-trophies";
-import { abandonRun, completeRun, createRun, markSelfDay, readAchievements, readLedger, readPersonalRuns, restartRun, saveDayNote, withAchievement, type AbandonFailure, type CompleteFailure, type MarkFailure, type NoteFailure, type PQAchievements, type PQCategoryId, type PQLedgerEntry, type PQRank, type PQNoteField, type PQResult, type PQRun, type PQStartInput, type RestartFailure, type StartFailure } from "./personal-quests";
+import { abandonRun, completeRun, createRun, keepHeldRuns, markSelfDay, readAchievements, readLedger, readPersonalRuns, restartRun, runInCalendar, runsInPlay, saveDayNote, withAchievement, type AbandonFailure, type CompleteFailure, type MarkFailure, type NoteFailure, type PQAchievements, type PQCategoryId, type PQLedgerEntry, type PQRank, type PQNoteField, type PQResult, type PQRun, type PQStartInput, type RestartFailure, type StartFailure } from "./personal-quests";
 import { allocateAppMarks, journalRecordCheck } from "./personal-quest-days";
 import { MAX_CORE_MISSIONS_PER_DAY, MISSION_IDS, candidateSources, checkMissions, explainMission, isMissionId, type MissionCheck, type MissionData, type MissionId, type MissionLedger, type MissionReason } from "./missions";
 import {
@@ -218,8 +219,28 @@ export function withCoinLog(state: GameState, entry: CoinLogEntry): GameState {
 
 /* ---------------------------------------------------------- economy on this device (until 0007) */
 
-/** The device clock is behind the latest time it has seen (moved back): rewards wait. */
-export function isClockBehind(state: Pick<GameState, "lastSeenAt">, currentDate: Date): boolean {
+/**
+ * The saved game day is set but is not a game day of the calendar contract (lib/game-calendar.ts): not a calendar day
+ * (storage, cloud or an old save), before 0001-01-01, or so close to 9999-12-31 that the dates derived from it leave the
+ * range. Empty means «no day yet», as before.
+ */
+export function savedGameDayDamaged(state: Partial<Pick<GameState, "lastQuestDate">>): boolean {
+  const day: unknown = state.lastQuestDate;
+  if (day === undefined || day === null || day === "") return false;
+  return !isGameDay(day);
+}
+
+/** The device day cannot become a game day (a clock set outside 0001-01-01 … 9999-12-02): it is never written. */
+export function clockDayOutOfRange(state: Partial<Pick<GameState, "profile">>, currentDate: Date): boolean {
+  return !isGameDay(dayKeyInZone(currentDate, state.profile?.timezone));
+}
+
+/**
+ * The device clock is behind the latest time it has seen (moved back): rewards wait. A damaged saved game day, or a device
+ * day outside the game's range, is held the same way: no new day, no rewards and nothing saved is changed.
+ */
+export function isClockBehind(state: Pick<GameState, "lastSeenAt"> & Partial<Pick<GameState, "lastQuestDate" | "profile">>, currentDate: Date): boolean {
+  if (savedGameDayDamaged(state) || clockDayOutOfRange(state, currentDate)) return true;
   return typeof state.lastSeenAt === "number" && currentDate.getTime() < state.lastSeenAt - GAME_CONFIG.CLOCK_BACK_TOLERANCE_MS;
 }
 
@@ -490,11 +511,15 @@ export function migrateState(rawState: any): GameState {
 /**
  * The game day: the calendar date in the account's time zone, never earlier than the day already started
  * (docs/quests-2.0-plan.md, 4.2). A closed day is never opened again: after midnight, a time zone change,
- * a restart or in another tab.
+ * a restart or in another tab. A damaged saved day is not used: the calculations take the real day (and isClockBehind
+ * holds the game until the saved day is valid).
  */
 export function gameDayKey(state: Pick<GameState, "lastQuestDate" | "profile">, currentDate: Date): string {
   const key = dayKeyInZone(currentDate, state.profile?.timezone);
-  return state.lastQuestDate && key < state.lastQuestDate ? state.lastQuestDate : key;
+  const saved = state.lastQuestDate && !savedGameDayDamaged(state) ? state.lastQuestDate : "";
+  // a device day outside the range is held (isClockBehind): the calculations keep the saved day, else the nearest edge
+  if (!isGameDay(key)) return saved || (currentDate.getTime() > 0 ? LAST_GAME_DAY : FIRST_GAME_DAY);
+  return saved && key < saved ? saved : key;
 }
 
 export function checkAndApplyDateResets(
@@ -1817,26 +1842,35 @@ export type PersonalQuestFailure = StartFailure | AbandonFailure | RestartFailur
  * history, no chronicle. The same `input.id` again returns the saved run (no double creation).
  */
 export function createPersonalQuest(state: GameState, input: PQStartInput & { id: string }, currentDate: Date = new Date()): { state: GameState; ok: boolean; runId?: string; reason?: PersonalQuestFailure } {
+  // a held calendar (damaged saved day, device day out of range) starts no 30-day period; the state is returned untouched
+  if (savedGameDayDamaged(state) || clockDayOutOfRange(state, currentDate)) return { state, ok: false, reason: "outOfRange" };
   const s = checkAndApplyDateResets(state, currentDate);
-  const res = createRun(s.personalRuns ?? [], input, gameDayKey(s, currentDate), currentDate.toISOString());
-  if ("failure" in res) return { state: s, ok: false, reason: res.failure };
-  return { state: res.duplicate ? s : { ...s, personalRuns: res.runs }, ok: true, runId: res.run.id };
+  // a held run keeps its id: a new run never takes it
+  if (heldIds(s).has(input.id)) return { state: s, ok: false, reason: "badId" };
+  const res = createRun(runsInPlay(s.personalRuns ?? []), input, gameDayKey(s, currentDate), currentDate.toISOString());
+  if ("failure" in res) return { state: res.failure === "outOfRange" ? state : s, ok: false, reason: res.failure };
+  return { state: res.duplicate ? s : { ...s, personalRuns: keepHeldRuns(s.personalRuns ?? [], res.runs) }, ok: true, runId: res.run.id };
 }
+
+/** Ids of held runs (lib/personal-quests.ts runInCalendar): kept as saved, never reused by a new run. */
+const heldIds = (s: GameState) => new Set((s.personalRuns ?? []).filter((r) => !runInCalendar(r)).map((r) => r.id));
 
 /** Abandons a personal quest: kept in the history, its slot is free at once. Gives and takes nothing. */
 export function abandonPersonalQuest(state: GameState, runId: string, currentDate: Date = new Date()): { state: GameState; ok: boolean; reason?: PersonalQuestFailure } {
   const s = checkAndApplyDateResets(state, currentDate);
-  const res = abandonRun(s.personalRuns ?? [], runId, gameDayKey(s, currentDate), currentDate.toISOString());
+  const res = abandonRun(runsInPlay(s.personalRuns ?? []), runId, gameDayKey(s, currentDate), currentDate.toISOString());
   if ("failure" in res) return { state: s, ok: false, reason: res.failure };
-  return { state: { ...s, personalRuns: res.runs }, ok: true };
+  return { state: { ...s, personalRuns: keepHeldRuns(s.personalRuns ?? [], res.runs) }, ok: true };
 }
 
 /** Starts an abandoned quest again (В-22): a new run with `newId`, its own 30 days from today, no progress. */
 export function restartPersonalQuest(state: GameState, runId: string, newId: string, currentDate: Date = new Date()): { state: GameState; ok: boolean; runId?: string; reason?: PersonalQuestFailure } {
+  if (savedGameDayDamaged(state) || clockDayOutOfRange(state, currentDate)) return { state, ok: false, reason: "outOfRange" };
   const s = checkAndApplyDateResets(state, currentDate);
-  const res = restartRun(s.personalRuns ?? [], runId, newId, gameDayKey(s, currentDate), currentDate.toISOString());
-  if ("failure" in res) return { state: s, ok: false, reason: res.failure };
-  return { state: res.duplicate ? s : { ...s, personalRuns: res.runs }, ok: true, runId: res.run.id };
+  if (heldIds(s).has(newId)) return { state: s, ok: false, reason: "badId" };
+  const res = restartRun(runsInPlay(s.personalRuns ?? []), runId, newId, gameDayKey(s, currentDate), currentDate.toISOString());
+  if ("failure" in res) return { state: res.failure === "outOfRange" ? state : s, ok: false, reason: res.failure };
+  return { state: res.duplicate ? s : { ...s, personalRuns: keepHeldRuns(s.personalRuns ?? [], res.runs) }, ok: true, runId: res.run.id };
 }
 
 /**
@@ -1846,9 +1880,9 @@ export function restartPersonalQuest(state: GameState, runId: string, newId: str
 export function markPersonalQuestDay(state: GameState, runId: string, currentDate: Date = new Date()): { state: GameState; ok: boolean; reason?: PersonalQuestFailure } {
   const s = checkAndApplyDateResets(state, currentDate);
   if (isClockBehind(s, currentDate)) return { state: s, ok: false, reason: "clockBehind" };
-  const res = markSelfDay(s.personalRuns ?? [], runId, gameDayKey(s, currentDate), currentDate.toISOString());
+  const res = markSelfDay(runsInPlay(s.personalRuns ?? []), runId, gameDayKey(s, currentDate), currentDate.toISOString());
   if ("failure" in res) return { state: s, ok: false, reason: res.failure };
-  return { state: res.duplicate ? s : { ...s, personalRuns: res.runs }, ok: true };
+  return { state: res.duplicate ? s : { ...s, personalRuns: keepHeldRuns(s.personalRuns ?? [], res.runs) }, ok: true };
 }
 
 /** QH-8.3: the quest diary entry of today or yesterday (a note about yesterday never confirms it). Gives nothing. */
@@ -1860,9 +1894,9 @@ export function savePersonalQuestNote(
 ): { state: GameState; ok: boolean; reason?: PersonalQuestFailure } {
   const s = checkAndApplyDateResets(state, currentDate);
   if (isClockBehind(s, currentDate)) return { state: s, ok: false, reason: "clockBehind" };
-  const res = saveDayNote(s.personalRuns ?? [], runId, input, gameDayKey(s, currentDate), currentDate.toISOString());
+  const res = saveDayNote(runsInPlay(s.personalRuns ?? []), runId, input, gameDayKey(s, currentDate), currentDate.toISOString());
   if ("failure" in res) return { state: s, ok: false, reason: res.failure };
-  return { state: { ...s, personalRuns: res.runs }, ok: true };
+  return { state: { ...s, personalRuns: keepHeldRuns(s.personalRuns ?? [], res.runs) }, ok: true };
 }
 
 /**
@@ -1894,7 +1928,7 @@ export function completePersonalQuest(
 } {
   const s = checkAndApplyDateResets(state, currentDate);
   if (isClockBehind(s, currentDate)) return { state: s, ok: false, reason: "clockBehind" };
-  const runs = s.personalRuns ?? [];
+  const runs = runsInPlay(s.personalRuns ?? []);
   const run = runs.find((r) => r.id === runId);
   if (!run) return { state: s, ok: false, reason: "notFound" };
   const today = gameDayKey(s, currentDate);
@@ -1921,7 +1955,7 @@ export function completePersonalQuest(
     chronicle = addChronicleEvent(chronicle, { type: "levelUp", level });
   }
   return {
-    state: { ...s, xp: newXp, level, chronicle, personalRuns: res.runs, personalLedger: [...(s.personalLedger ?? []), res.entry], personalAchievements: ach.next },
+    state: { ...s, xp: newXp, level, chronicle, personalRuns: keepHeldRuns(s.personalRuns ?? [], res.runs), personalLedger: [...(s.personalLedger ?? []), res.entry], personalAchievements: ach.next },
     ok: true,
     result: res.result,
     upgraded: ach.upgraded,

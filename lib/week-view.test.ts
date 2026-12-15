@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { INITIAL_GAME_STATE, checkAndApplyDateResets, completeQuest, completeSelfReportQuest, setDayMode, type GameState } from "./game";
 import { clampWeek, dayDetail, defaultDay, earliestWeek, weekSummary, weekView } from "./week-view";
 import { journalOnDay } from "./quest-engine";
+import { mondayOfKey } from "./day-key";
 
 const at = (iso: string) => new Date(iso);
 
@@ -107,5 +108,36 @@ describe("QH-4 week view: days from snapshots, the history, or nothing", () => {
     weekView(s, "2026-11-02", "2026-11-05");
     for (const k of ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]) dayDetail(s, k, "2026-11-05");
     expect(JSON.stringify(s)).toBe(before);
+  });
+
+  // PLAN-SAFETY FIX-02: the address and the stored game state are checked before calendar arithmetic, so the edges of
+  // the supported range (0000-01-01 … 9999-12-31) and impossible dates never throw and never yield a cut key.
+  it("clamps a week from the address at both edges of the range and for impossible dates", () => {
+    const first = "2026-10-12", current = "2026-11-02";
+    for (const raw of ["0000-01-01", "0000-01-02", "0000-01-03", "0001-01-01", "2026-10-11"]) expect(clampWeek(raw, first, current)).toBe(first);
+    for (const raw of ["9999-12-31", "9999-12-27", "2026-11-09"]) expect(clampWeek(raw, first, current)).toBe(current);
+    for (const raw of ["2026-02-31", "2026-13-01", "2026-10-00", "10000-01-01", "-000001-12-27", "", null, undefined]) expect(clampWeek(raw, first, current)).toBe(current);
+    expect(clampWeek("2026-10-25", first, current)).toBe("2026-10-19");
+  });
+
+  it("the first week ignores stored dates that are no calendar day and stays a whole week at the start of the range", () => {
+    const today = "2026-11-05";
+    const base = { createdAt: "2026-10-15T08:00:00Z", history: [], questDays: [] } as unknown as GameState;
+    expect(earliestWeek(base, today)).toBe("2026-10-12");
+    // garbage is ignored (it used to reach the arithmetic and throw)
+    for (const bad of ["1x", "2026-02-31", "garbage", "10000-01-01"]) {
+      expect(earliestWeek({ ...base, createdAt: bad } as GameState, today)).toBe(mondayOfKey(today));
+      expect(earliestWeek({ ...base, history: [{ completedAt: bad }] } as unknown as GameState, today)).toBe("2026-10-12");
+      expect(earliestWeek({ ...base, questDays: [{ day: bad }] } as unknown as GameState, today)).toBe("2026-10-12");
+    }
+    // 0000-01-01 is a Saturday: its Monday is outside the range, so the first whole week of the range opens
+    for (const edge of ["0000-01-01", "0000-01-02"]) {
+      expect(earliestWeek({ ...base, createdAt: `${edge}T00:00:00Z` } as GameState, today)).toBe("0000-01-03");
+      expect(earliestWeek({ ...base, history: [{ completedAt: edge }] } as unknown as GameState, today)).toBe("0000-01-03");
+      expect(earliestWeek({ ...base, questDays: [{ day: edge }] } as unknown as GameState, today)).toBe("0000-01-03");
+    }
+    expect(earliestWeek({ ...base, createdAt: "0000-01-05T00:00:00Z" } as GameState, today)).toBe("0000-01-03");
+    // the week built from it opens without errors
+    expect(weekView(base, clampWeek("0000-01-01", "0000-01-03", mondayOfKey(today)), today)).toHaveLength(7);
   });
 });

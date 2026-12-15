@@ -1,5 +1,6 @@
 "use client";
-import { withPlanLock } from "@/lib/journal/plan-persistence";
+import { saveTodayChecklist } from "@/lib/journal/today-checklist";
+import { savedProfileTimezone } from "@/lib/saved-profile-zone";
 
 import { PlanProgress } from "./PlanProgress";
 import React, { useState, useMemo, useSyncExternalStore } from "react";
@@ -31,6 +32,7 @@ import { TodayPanel } from "./TodayPanel";
 import { AppStorage } from "@/lib/storage";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 import type { TradingPlan } from "@/lib/journal/types";
+import { planShapeBroken } from "@/lib/journal/plan-validation";
 import { DashboardAverageValues } from "./DashboardAverageValues";
 import { DashboardKpiScale } from "./DashboardKpiScale";
 
@@ -111,14 +113,14 @@ const DashboardWorkspace: React.FC<DashboardTabProps & { scope: string }> = ({
   const filteredTrades = useMemo(() => dashboardTrades(trades, { account: filterAccount, period: filterPeriod, verified: false, instrument: filterInstrument }, new Date(), timezone), [trades, filterAccount, filterPeriod, filterInstrument, timezone]);
   const today = dayKeyInZone(new Date(), timezone);
 
-  const todayPlan = isDemoMode ? undefined : plans.find(plan => plan.date === today);
+  // A damaged plan shows no checklist or review status here and is never saved from here (the plan tab shows it protected).
+  const todayPlan = isDemoMode ? undefined : plans.find(plan => plan.date === today && !planShapeBroken(plan));
+  // One atomic read-check-write under the plan lock (lib/journal/today-checklist.ts); a refusal reloads the shown data.
   const saveTodayPlan = async (next: TradingPlan): Promise<boolean> => {
-    if (isDemoMode || !ready || !cloudSettled || AppStorage.getActiveSpaceId() !== scope || next.date !== today || today !== dayKeyInZone(new Date(), timezone)) return false;
-    try { return await withPlanLock(scope, () => {
-      const live = getTradingPlan(today);
-      if (!live || JSON.stringify(live.checklist) !== JSON.stringify(todayPlan?.checklist)) { refresh(); return false; }
-      saveTradingPlan({ ...live, checklist: next.checklist, updatedAt: next.updatedAt }); return true;
-    }); } catch { refresh(); return false; }
+    if (isDemoMode || !ready || !cloudSettled) return false;
+    const saved = await saveTodayChecklist({ scope, date: today, timezone, readTimezone: savedProfileTimezone, shown: todayPlan?.checklist, next, read: getTradingPlan, save: saveTradingPlan });
+    if (!saved) refresh();
+    return saved;
   };
   const recent = useMemo(() => [...filteredTrades].sort((a,b) => tradeInstant(b)-tradeInstant(a)).slice(0,4),[filteredTrades]);
   const analytics = useMemo(() => calculateJournalAnalytics(filteredTrades, accounts), [filteredTrades, accounts]);

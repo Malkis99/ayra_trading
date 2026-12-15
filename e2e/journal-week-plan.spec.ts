@@ -208,11 +208,14 @@ test("an out-of-range percent limit stays editable, is not saved with other edit
   const loss = page.locator("#week-max-loss");
   await expect(loss).toHaveValue("150");
   await expect(page.getByRole("radio", { name: "%" })).toBeChecked();
+  await expect(loss).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#week-max-loss-hint")).toHaveText(en.journal.planWorkspace.limitProblems.percentOver100);
   await page.getByLabel(formatString(en.journal.weekPlan.goal, { n: 1 }), { exact: true }).fill("Edited while invalid");
   await expect(status(page)).toHaveText(en.journal.planWorkspace.error);
   expect(await week(page, "2026-12-07")).toEqual(over); // never written with the invalid limit
   await loss.fill("50"); // the corrected value is saved together with the edit kept in the form
   await expect(status(page)).toHaveText(en.journal.planWorkspace.saved);
+  await expect(page.locator("#week-max-loss-hint")).toHaveCount(0);
   expect(await week(page, "2026-12-07")).toMatchObject({ goals: ["Edited while invalid"], limits: { maxLoss: { type: "percent", value: 50 } } });
   expect(errors).toEqual([]);
 });

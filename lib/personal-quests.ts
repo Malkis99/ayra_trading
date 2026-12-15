@@ -13,7 +13,8 @@
  * repeated or worse run never lowers it or adds a duplicate.
  */
 
-import { addDaysToKey } from "./day-key";
+import { addDaysToKey, tryAddDaysToKey } from "./day-key";
+import { PQ_PERIOD_DAYS, questStartFits } from "./game-calendar";
 
 /* ------------------------------------------------------------------ categories (an extensible registry) */
 
@@ -56,7 +57,7 @@ export const categoryOf = (id: string): PQCategory | undefined => PQ_CATEGORIES.
 
 /* ------------------------------------------------------------------ the run */
 
-export const PQ_PERIOD_DAYS = 30;
+export { PQ_PERIOD_DAYS } from "./game-calendar";
 /** At most this many personal quests are active at a time (В-20), and at most one of each category. */
 export const PQ_MAX_ACTIVE = 3;
 /** Shortest own text of the final report (as a session review note, MISSION_TEXT_MIN.sessionNote). */
@@ -178,6 +179,7 @@ export const rankXp = (rank: PQRank | null, verification: PQVerification, rates:
 
 export const endDayOf = (run: Pick<PQRun, "startDay">) => addDaysToKey(run.startDay, PQ_PERIOD_DAYS - 1);
 
+
 /**
  * Confirms an app mark against the real data: the record behind `mark.sourceKey` exists in the saved Journal, was saved
  * on `mark.day` and passes one of the category's Quest Hub checks (PQCategory.appChecks). QH-8.3 must implement it with
@@ -218,7 +220,7 @@ export function phaseOf(run: PQRun, today: string): PQStatus {
 
 /* ------------------------------------------------------------------ starting a run */
 
-export type StartFailure = "maxActive" | "sameQuestActive" | "categoryActive" | "unknownCategory" | "verificationNotAllowed" | "missingFields" | "tooLong";
+export type StartFailure = "maxActive" | "sameQuestActive" | "categoryActive" | "unknownCategory" | "verificationNotAllowed" | "missingFields" | "tooLong" | "outOfRange";
 
 /** The text fields of a run and their longest length (a UX limit, not a business number). */
 export const PQ_FIELD_MAX = { title: 80, goal: 200, dailyAction: 140, startState: 300, expectedResult: 300 } as const;
@@ -340,6 +342,9 @@ export function createRun(
   const same = runs.find((r) => r.id === input.id);
   if (same) return { runs: [...runs], run: same, duplicate: true };
   if (!/^[A-Za-z0-9_-]{6,80}$/.test(input.id) || !/^[A-Za-z0-9_-]{6,80}$/.test(input.questId)) return { failure: "badId" };
+  // the whole life must fit: 30 days of marks and the report from day 31 are all game days (lib/game-calendar.ts), so a
+  // created run passes readPersonalRuns and can be completed
+  if (!questStartFits(today)) return { failure: "outOfRange" };
   const clean = { ...input, ...Object.fromEntries(PQ_FIELDS.map((f) => [f, cleanField(input[f])])) } as typeof input;
   const failure = canStart([...runs], clean, today);
   if (failure) return { failure };
@@ -435,8 +440,46 @@ export function readLedger(raw: unknown): PQLedgerEntry[] {
 const STATUSES: readonly PQStatus[] = ["active", "awaitingReport", "completed", "abandoned"];
 
 /**
+ * A run the calculations can read: its 30-day period fits the calendar (endDayOf, phases, marks and the report need it).
+ * A stored run outside it (only damaged or foreign data, e.g. a start of 9999-12-03) is held: kept as saved, never shown
+ * as active, never counted, marked, settled or paid.
+ */
+export const runInCalendar = (run: Pick<PQRun, "startDay">): boolean => tryAddDaysToKey(run.startDay, PQ_PERIOD_DAYS - 1) !== null;
+
+/** The runs every calculation and view reads: the saved list without held runs. */
+export const runsInPlay = (runs: readonly PQRun[]): PQRun[] => runs.filter(runInCalendar);
+
+/**
+ * The saved list after a change made on runsInPlay(all). The changed list is kept exactly, order included (a new or
+ * restarted run comes first: the newest attempt of a quest is the first one found), so
+ * runsInPlay(keepHeldRuns(all, changed)) equals `changed`. Each held run stays unchanged just before the run in play that
+ * followed it in `all`; with no such run left (none followed it, or it is gone) it goes last, in its saved order.
+ * Invalid data is never a reason to delete it.
+ */
+export function keepHeldRuns(all: readonly PQRun[], changed: readonly PQRun[]): PQRun[] {
+  if (all.every(runInCalendar)) return [...changed];
+  const before = new Map<string, PQRun[]>();
+  let pending: PQRun[] = [];
+  for (const r of all) {
+    if (!runInCalendar(r)) {
+      pending.push(r);
+    } else if (pending.length) {
+      before.set(r.id, pending);
+      pending = [];
+    }
+  }
+  const out: PQRun[] = [];
+  for (const r of changed) {
+    out.push(...(before.get(r.id) ?? []), r);
+    before.delete(r.id);
+  }
+  return [...out, ...[...before.values()].flat(), ...pending];
+}
+
+/**
  * Runs from a saved game state (an old save has none). A damaged entry is dropped, never guessed; a repeated id keeps
- * the first copy. Marks are kept as saved (QH-8.3 reads them).
+ * the first copy. Marks are kept as saved (QH-8.3 reads them). A well-formed run whose period leaves the calendar is kept
+ * exactly as saved (every field, unknown ones included) and held out of play (runInCalendar).
  */
 export function readPersonalRuns(raw: unknown): PQRun[] {
   if (!Array.isArray(raw)) return [];
@@ -450,6 +493,11 @@ export function readPersonalRuns(raw: unknown): PQRun[] {
     if (typeof x.startDay !== "string" || !DAY_RE.test(x.startDay) || !STATUSES.includes(x.status as PQStatus)) continue;
     if (!PQ_FIELDS.every((f) => typeof x[f] === "string")) continue;
     if (out.some((o) => o.id === x.id)) continue;
+    // a period that would end after 9999-12-31: kept verbatim (no field normalized or dropped), held out of play
+    if (!runInCalendar({ startDay: x.startDay })) {
+      out.push(r as PQRun);
+      continue;
+    }
     const marks = Array.isArray(x.marks)
       ? x.marks.filter((m): m is PQMark => !!m && typeof m === "object" && typeof m.day === "string" && typeof m.savedOn === "string" && (m.source === "app" || m.source === "self"))
       : [];

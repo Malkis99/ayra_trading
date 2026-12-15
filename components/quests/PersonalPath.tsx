@@ -7,7 +7,7 @@ import { useGame } from "@/lib/game-context";
 import { formatString } from "@/lib/i18n";
 import { dayKeyInZone } from "@/lib/day-key";
 import type { MissionData } from "@/lib/missions";
-import { PQ_MAX_ACTIVE, PQ_PERIOD_DAYS, PQ_RANK_XP, activeRuns, dayNumber, daysLeft, endDayOf, phaseOf, type PQRun } from "@/lib/personal-quests";
+import { PQ_MAX_ACTIVE, PQ_PERIOD_DAYS, PQ_RANK_XP, activeRuns, dayNumber, daysLeft, endDayOf, phaseOf, runsInPlay, type PQRun } from "@/lib/personal-quests";
 import { journeysOf, type PQJourney } from "@/lib/personal-quest-days";
 import { Modal } from "@/components/ui/Modal";
 import { buttonClasses } from "@/components/ui/Button";
@@ -31,7 +31,8 @@ export function PathMain({ journal }: { journal: MissionData | null }) {
   const { gameState, gameDay } = useGame();
   const p = dict.personalQuests.path;
   const tz = gameState.profile?.timezone;
-  const runs = useMemo(() => gameState.personalRuns ?? [], [gameState.personalRuns]);
+  // held runs (a period outside the calendar) stay saved but are never shown or counted
+  const runs = useMemo(() => runsInPlay(gameState.personalRuns ?? []), [gameState.personalRuns]);
   const active = activeRuns(runs, gameDay);
   const past = runs.filter((r) => !active.includes(r));
   // the Journal's records are shared out once among all runs (В-24: one record confirms at most one personal quest)

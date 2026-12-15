@@ -95,6 +95,50 @@ test.describe("Quest Hub interactive week (QH-4)", () => {
     await expect.poll(() => param(page, "tab")).toBe("week");
   });
 
+  // PLAN-SAFETY FIX-02: the address and saved dates are checked before calendar arithmetic. The edges of the supported
+  // range (0000-01-01 … 9999-12-31) and impossible dates open a week, never a blank page; nothing saved changes.
+  test("week addresses at the edges of the date range or impossible dates open a week instead of a blank page", async ({ context, page }) => {
+    const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+    await seedGame(context, seed());
+    const firstWeek = add(lastMonday, -14); // the account start (a Monday)
+    for (const [week, shown] of [["0000-01-01", firstWeek], ["0001-01-01", firstWeek], ["9999-12-31", monday], ["2026-02-31", monday], ["10000-01-01", monday]]) {
+      await page.goto(`/quests?tab=week&week=${week}`);
+      await expect(page.getByTestId(`week-day-${shown}`)).toBeVisible();
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test("saved dates at the start or end of the range still open the quests (first whole week, damaged run ignored)", async ({ context, page }) => {
+    const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+    const run = { id: "pq-edge", questId: "q1", category: "physical", title: "Edge", goal: "Goal", dailyAction: "Walk", startState: "", expectedResult: "", verification: "self", startDay: "9999-12-30", marks: [], status: "active" };
+    await seedGame(context, { ...seed(), createdAt: "0000-01-01", personalRuns: [run] });
+    await page.goto("/quests?tab=week&week=0000-01-01");
+    await expect(page.getByTestId("week-day-0000-01-03")).toBeVisible();
+    await page.goto("/quests");
+    await expect(page.getByRole("tab", { name: /Сегодня/ })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  // Final hardening: a saved game day at 9999-12-31 (or not a date) is held like «clock moved back»: the pages open on the
+  // real day, no reward is given and nothing saved changes.
+  for (const saved of ["9999-12-31", "zzzz"]) {
+    test(`a damaged saved game day (${saved}) opens the quests without errors and changes nothing saved`, async ({ context, page }) => {
+      const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+      await seedGame(context, { ...seed(), lastQuestDate: saved });
+      for (const q of ["/quests", "/quests?tab=week", `/quests?tab=week&week=${lastMonday}`, "/"]) {
+        await page.goto(q);
+        await expect(page.locator("main")).toBeVisible();
+      }
+      await page.goto("/quests?tab=week");
+      await expect(page.getByTestId(`week-day-${today}`)).toBeVisible();
+      const g = await readGame(page);
+      expect(g.lastQuestDate).toBe(saved);
+      expect([g.xp, g.level, g.coins]).toEqual([40, 5, 200]);
+      expect(g.history).toHaveLength(3);
+      expect(errors).toEqual([]);
+    });
+  }
+
   test("a snapshot day: missions with status, source, time and reward; replacement; journal of the day; total; no buttons", async ({ context, page }) => {
     await seedGame(context, seed());
     await page.goto(`/quests?tab=week&week=${snapDay < monday ? lastMonday : monday}&day=${snapDay}`);

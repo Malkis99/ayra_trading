@@ -27,6 +27,7 @@ import { questShortTitle } from "@/components/quests/quest-text";
 import { TITLES, FRAMES, ITEMS } from "@/lib/items";
 import { dayKeyInZone } from "@/lib/day-key";
 import { chosenBias } from "@/lib/journal/types";
+import { planShapeBroken } from "@/lib/journal/plan-validation";
 
 export default function HomePage() {
   const { setAddTradeModalOpen, showToast, dict, lang } = useApp();
@@ -461,7 +462,8 @@ export default function HomePage() {
 
           {/* Today's Plan Block (T6c-2a Integration) */}
           {(() => {
-            const todayPlan = getTradingPlan(todayIso);
+            const storedPlan = getTradingPlan(todayIso);
+            const todayPlan = storedPlan && !planShapeBroken(storedPlan) ? storedPlan : undefined; // a damaged plan is shown protected in the Journal
 
             const checklistDoneCount = todayPlan?.checklist
               ? todayPlan.checklist.filter((c) => c.done).length

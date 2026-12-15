@@ -32,4 +32,10 @@ describe('plan backup and validation',()=>{
   const repo=new LocalStorageJournalRepository();AppStorage.setUserId('00000000-0000-4000-8000-00000000000a');repo.restorePlanRecords({plans:[p],weekPlans:[]});expect(repo.getTradingPlan(p.date)?.firstSavedAt).toBeUndefined();
   AppStorage.setUserId(null);expect(repo.getTradingPlan(p.date)).toBeNull();
  });
+ it('restore refuses a damaged review without writing it (PLAN-SAFETY FIX-01)',()=>{
+  const repo=new LocalStorageJournalRepository();
+  const broken=[{...p,review:{rating:3,followedPlan:'yes' as const,emotions:[],lesson:{toString:null} as never}},{...p,date:'2026-11-30',review:{rating:3,followedPlan:'yes' as const,emotions:[],completedAt:{} as never}}];
+  for(const plan of broken)expect(()=>repo.restorePlanRecords({plans:[plan],weekPlans:[]})).toThrow('Invalid plan backup');
+  expect(repo.getAllRecords().plans).toEqual([]);
+ });
 });
