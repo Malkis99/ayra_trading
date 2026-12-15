@@ -440,23 +440,37 @@ pass "FIX-02 $par (JS Number.isSafeInteger vs the exact value on PostgreSQL $(q 
 IEEE="      v_num := (SELECT CASE WHEN f = pg_catalog.trunc(f) AND pg_catalog.abs(f) <= 9007199254740991 THEN f::bigint::numeric ELSE 0.5 END FROM (SELECT CASE WHEN x <> 0 AND pg_catalog.abs(x) < 1e-300 THEN 0::float8 WHEN pg_catalog.abs(x) > 1e300 THEN 'Infinity'::float8 ELSE x::float8 END AS f FROM (SELECT (p_value #>> '{}')::numeric AS x) a) b); -- IEEE-754 MUTANT"
 awk -v repl="$IEEE" '/\[guard:exact-value\]/{print repl; next} {print}' "$REAL" >"$TMP/mut_ieee.sql"
 [[ $(grep -c "IEEE-754 MUTANT" "$TMP/mut_ieee.sql") = 1 ]] || fail "no [guard:exact-value] line in 0029"
-num_cmd() { echo "SELECT sync_internal.begin_command('$M','test-project',$SE,1,2,'$1','probe','probe.write','q${1: -4}','create',NULL,'{\"n\":$2}'); SELECT sync_internal.apply_change();"; }
-side_db ieee_mut "$TMP/mut_ieee.sql"
-side_tx "$(num_cmd "$(op 920)" 4503599627370497.5)" >/dev/null
-retry=$(side_tx "$(num_cmd "$(op 920)" 4503599627370498)")
-under=$(side_tx "$(num_cmd "$(op 921)" 1e-400)")
-grep -q '"status": "replay"' <<<"$retry" && grep -q '"outcome": "applied"' <<<"$under" \
-  && [[ $(qs "SELECT count(*) FROM sync_internal.command_receipt") = 2 ]] || fail "RED: the IEEE-754 mutant did not reproduce the collisions: $retry / $under"
+# The command shape of sync_conc.write (the transactional contract): begin_command → "replay" returns the stored
+# result, "open" → apply_change, any other status is a harness error. Created in each side database of this section.
+num_fn() { qs "CREATE SCHEMA sync_side;
+CREATE FUNCTION sync_side.write_num(p_op uuid, p_entity text, p_n text) RETURNS jsonb LANGUAGE plpgsql AS \$\$
+DECLARE b jsonb; e bigint := (SELECT data_epoch FROM sync_internal.account_control WHERE user_id = '$M');
+BEGIN
+  b := sync_internal.begin_command('$M','test-project',e,1,2,p_op,'probe','probe.write',p_entity,'create',NULL,
+    ('{\"n\":' || p_n || '}')::jsonb);
+  IF b->>'status' = 'replay' THEN RETURN b; END IF;
+  IF b->>'status' IS DISTINCT FROM 'open' THEN RAISE EXCEPTION 'harness: unexpected begin_command status %', b; END IF;
+  RETURN sync_internal.apply_change();
+END \$\$;" >/dev/null; }
+num_cmd() { echo "SELECT sync_side.write_num('$1','q${1: -4}','$2');"; }
+side_db ieee_mut "$TMP/mut_ieee.sql"; num_fn
+first=$(side_tx "$(num_cmd "$(op 920)" 4503599627370497.5)") || fail "RED, first command: $first"
+retry=$(side_tx "$(num_cmd "$(op 920)" 4503599627370498)") || fail "RED, retry with another exact value: $retry"
+under=$(side_tx "$(num_cmd "$(op 921)" 1e-400)") || fail "RED, underflow: $under"
+grep -q '"outcome": "applied"' <<<"$first" && grep -q '"status": "replay"' <<<"$retry" && grep -q '"outcome": "applied"' <<<"$under" \
+  && [[ $(qs "SELECT count(*) FROM sync_internal.command_receipt") = 2 ]] || fail "RED: the IEEE-754 mutant did not reproduce the collisions: $first / $retry / $under"
 drop_side
-side_db strict_real "$REAL"
+side_db strict_real "$REAL"; num_fn
 for n in 4503599627370497.5 1e-400 9007199254740990.6 0.99999999999999999 9007199254740992; do
   out=$(side_tx "$(num_cmd "$(op 922)" "$n")" || true)
   grep -q sync_hash_number_unsupported <<<"$out" || fail "strict: $n accepted: $out"
 done
 [[ $(qs "SELECT (SELECT count(*) FROM sync_internal.command_receipt) + (SELECT count(*) FROM sync_internal.entity_revision)
   + (SELECT count(*) FROM sync_internal.account_cursor) + (SELECT count(*) FROM sync_internal.change_feed)") = 0 ]] || fail "a refused numeric intent left rows"
-side_tx "$(num_cmd "$(op 923)" 4503599627370498.0)" >/dev/null
-[[ $(side_tx "$(num_cmd "$(op 923)" 4.503599627370498e15)" | grep -c '"status": "replay"') = 1 ]] || fail "an equal integer in another notation did not replay"
+eq=$(side_tx "$(num_cmd "$(op 923)" 4503599627370498.0)") || fail "GREEN, an equal integer: $eq"
+grep -q '"outcome": "applied"' <<<"$eq" || fail "GREEN: 4503599627370498.0 was not applied: $eq"
+rep=$(side_tx "$(num_cmd "$(op 923)" 4.503599627370498e15)") || fail "GREEN, replay: $rep"
+grep -q '"status": "replay"' <<<"$rep" || fail "an equal integer in another notation did not replay: $rep"
 out=$(side_tx "$(num_cmd "$(op 923)" 4503599627370497.5)" || true); grep -q sync_hash_number_unsupported <<<"$out" || fail "a rounded retry replayed: $out"
 drop_side
 pass "FIX-02 RED → GREEN: the IEEE-754 mutant applies 4503599627370497.5, replays it for 4503599627370498 and accepts 1e-400; the strict migration refuses them with no rows, replays only an equal integer"
