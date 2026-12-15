@@ -43,6 +43,11 @@ const STORAGE_STUB = `
   GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
   GRANT SELECT ON storage.buckets TO anon, authenticated;
   GRANT ALL ON storage.objects TO anon, authenticated;`;
+// SYNC-03A: the shared request-hash vectors against the server implementation (supabase/tests/sync_request_hash_vectors.*)
+async function hashVectors(d) {
+  await d.exec(read("supabase/tests/sync_request_hash_vectors.sql").replace("CREATE FUNCTION pg_temp.check_hash_vectors", "CREATE OR REPLACE FUNCTION pg_temp.check_hash_vectors"));
+  return (await d.query("SELECT pg_temp.check_hash_vectors($1::jsonb) AS r", [readFileSync(`${repo}supabase/tests/sync_request_hash_vectors.json`, "utf8")])).rows[0].r;
+}
 async function fresh() { const db = new PGlite(); await db.exec(STUB); await db.exec(STORAGE_STUB); return db; }
 const ok = (m) => console.log("PASS", m);
 // PGlite resets process.exitCode when a database closes, so failures are counted and the exit code is set at the end
@@ -979,10 +984,12 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
       'public.account_deletion_guarded(oid,text)']) f`)).rows[0];
   fx.closed ? ok("Z: the four functions of 0027 are nobody's from the API (owner only)") : fail("Z: 0027 functions reachable from the API");
 
-  for (const t of ["account_deletion", "account_deletion_reauth", "age_group_rpc", "journal_sync_rls", "journal_attachments_rls", "notifications_rls", "sync_account_lifecycle"]) {
+  for (const t of ["account_deletion", "account_deletion_reauth", "age_group_rpc", "journal_sync_rls", "journal_attachments_rls", "notifications_rls", "sync_account_lifecycle", "sync_receipts_feed"]) {
     try { await db.exec(read(`supabase/tests/${t}.sql`)); ok(`Z: tests/${t}.sql pass on the future Production chain`); }
     catch (e) { await db.exec("ROLLBACK").catch(() => {}); fail(`Z: ${t} on the future Production chain: ${e.message}`); }
   }
+  try { ok(`Z: SYNC-03A ${await hashVectors(db)} (shared with the client, docs/sync-request-hash-v1.md)`); }
+  catch (e) { fail(`Z: SYNC-03A hash vectors: ${e.message}`); }
 
   // later tables of a person's data (AYRA Core, a new schema), found by STRUCTURE, not by a column name (security review
   // F2-A): user_id; an owner column under another name (owner_id → auth.users, author_id → profiles); two owner columns
@@ -1067,6 +1074,32 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
   await full.exec(read("supabase/migrations/0028_sync_account_lifecycle.sql"));
   await full.exec(read("supabase/tests/sync_account_lifecycle.sql"));
   ok("SYNC-02: empty-environment rollback/reapply, no epoch metadata lost");
+  // SYNC-03A on the full Q4 chain: contract tests, the shared hash vectors, rollback on an EMPTY store then reapply,
+  // and the rollback refused once a command exists (receipts are the dedup / anti-resurrection record).
+  try {
+    await full.exec(read("supabase/migrations/0029_sync_receipts_feed.sql"));
+    await full.exec(read("supabase/migrations/0029_sync_receipts_feed.sql")); // re-running the migration is safe
+    await full.exec(read("supabase/tests/sync_receipts_feed.sql"));
+    ok(`SYNC-03A: full Q4 chain contract tests; ${await hashVectors(full)}`);
+    await full.exec(read("supabase/migrations/0029_sync_receipts_feed.down.sql"));
+    await full.exec(read("supabase/migrations/0029_sync_receipts_feed.sql"));
+    await full.exec(read("supabase/tests/sync_receipts_feed.sql"));
+    ok("SYNC-03A: rollback of an empty store, then reapply and the contract tests again");
+    await full.exec(`INSERT INTO auth.users(id,email) VALUES ('00000000-0000-4000-8000-000000002999','s3down@test.invalid');
+      INSERT INTO sync_internal.account_control(user_id,project,lifecycle) VALUES ('00000000-0000-4000-8000-000000002999','test-project','active');
+      BEGIN;
+      SELECT sync_internal.begin_command('00000000-0000-4000-8000-000000002999','test-project',
+        (SELECT data_epoch FROM sync_internal.account_control WHERE user_id='00000000-0000-4000-8000-000000002999'),1,2,
+        gen_random_uuid(),'probe','probe.write','n1','create',NULL,'{}');
+      SELECT sync_internal.apply_change();
+      COMMIT;`);
+    let refused = "";
+    try { await full.exec(read("supabase/migrations/0029_sync_receipts_feed.down.sql")); } catch (e) { refused = e.message; await full.exec("ROLLBACK").catch(() => {}); }
+    const kept = (await full.query("SELECT count(*)::int AS n FROM sync_internal.command_receipt")).rows[0].n;
+    refused.includes("sync03_rollback_requires_empty_store") && kept === 1
+      ? ok("SYNC-03A: rollback refused on a populated store; the receipt stays")
+      : fail(`SYNC-03A: populated rollback: ${refused || "accepted"}, receipts ${kept}`);
+  } catch (e) { await full.exec("ROLLBACK").catch(() => {}); fail(`SYNC-03A on the full Q4 chain: ${e.message}`); }
   await full.close();
 }
 
