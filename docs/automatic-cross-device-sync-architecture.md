@@ -455,3 +455,9 @@ Receipts, ревизии сущностей, tombstones, курсор аккау
 применённое изменение; отложенная проверка точного соответствия при COMMIT. Hash намерения — только серверный, формат
 [v1](sync-request-hash-v1.md). Контракт, инварианты и проверки: [SYNC-03A report](sync-03a-receipts-feed.md).
 Не применено к Production; SYNC-03B (чтение feed, API, клиентский hash) — после утверждения 03A.
+
+### SYNC-03B (15.12.2026)
+
+Клиентский request hash v1, read-only `public.sync_changes` (миграция 0030) и `GET /api/sync/changes` с клиентским
+декодером страницы и защитой от поздних ответов. Без write RPC и без применения доменных изменений:
+[SYNC-03B report](sync-03b-protocol-api.md). Не применено к Production.

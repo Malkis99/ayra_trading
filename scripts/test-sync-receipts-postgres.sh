@@ -475,4 +475,62 @@ out=$(side_tx "$(num_cmd "$(op 923)" 4503599627370497.5)" || true); grep -q sync
 drop_side
 pass "FIX-02 RED → GREEN: the IEEE-754 mutant applies 4503599627370497.5, replays it for 4503599627370498 and accepts 1e-400; the strict migration refuses them with no rows, replays only an equal integer"
 
-echo 'ALL SYNC-03A POSTGRES TESTS PASSED'
+
+# 17. SYNC-03B change feed (public.sync_changes) on real PostgreSQL 16, independent connections.
+psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/tests/sync_changes.sql >/dev/null
+pass "tests/sync_changes.sql on PostgreSQL $(q 'SHOW server_version_num')"
+U7=$(user 07); provision "$U7"; E7=$(epoch "$U7")
+cmd7() { echo "SELECT sync_internal.begin_command('$U7','test-project',$E7,1,2,'$1','probe','probe.write','f${1: -4}','create',NULL,'{}'); SELECT sync_internal.apply_change();"; }
+# one page as the authenticated account: "head|c1,c2,…" (the UID comes only from the JWT claim)
+read_page() {
+  psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" -c "SELECT set_config('request.jwt.claim.sub','$U7',false)" -c "SET ROLE authenticated" \
+    -c "SELECT r->>'head', COALESCE((SELECT string_agg(x->>'cursor', ',' ORDER BY (x->>'cursor')::bigint) FROM jsonb_array_elements(r->'changes') x), '')
+        FROM (SELECT public.sync_changes('test-project',1,2,$E7,$1,$2) r) s" | tail -1
+}
+#  a) an uncommitted change is invisible (cursor allocated, not committed); visible after COMMIT
+hold r17a "$(cmd7 "$(op 1001)")"
+[[ $(read_page 0 10) = "0|" ]] || fail "an uncommitted change was visible: $(read_page 0 10)"
+release r17a COMMIT
+[[ $(read_page 0 10) = "1|1" ]] || fail "the committed change is not visible: $(read_page 0 10)"
+#  b) an abort after the cursor allocation leaves no hole
+hold r17b "$(cmd7 "$(op 1002)")"
+release r17b ROLLBACK
+out=$(in_tx "$(cmd7 "$(op 1003)")") || fail "writer after abort: $out"
+[[ $(read_page 0 10) = "2|1,2" ]] || fail "abort left a hole: $(read_page 0 10)"
+#  c) a reader holding its transaction open does not block a writer (no row lock, shared deletion lock only)
+hold r17c "SELECT set_config('request.jwt.claim.sub','$U7',true); SET LOCAL ROLE authenticated; SELECT public.sync_changes('test-project',1,2,$E7,0,10);"
+out=$(timeout 10 psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" <<<"BEGIN; $(cmd7 "$(op 1004)") COMMIT;" 2>&1) || fail "a writer was blocked by an open reader: $out"
+release r17c COMMIT
+pass "SYNC-03B: uncommitted changes invisible, an abort leaves no hole, an open reader does not block a writer"
+#  d) 40 writers commit while a reader pages with limit 3: every page is contiguous from its cursor, nothing is skipped
+#     or repeated, and the reader ends with exactly 1..head
+( for i in $(seq 1 40); do psql -X -qAt -v ON_ERROR_STOP=1 -d "$DB" <<<"BEGIN; $(cmd7 "$(op $((1100 + i)))") COMMIT;" >/dev/null || exit 1; done ) &
+writers=$!
+after=0; got=""; spins=0
+while :; do
+  page=$(read_page "$after" 3) || fail "page read failed after $after"
+  head=${page%%|*}; cs=${page#*|}
+  if [[ -n "$cs" ]]; then
+    expect=$((after + 1))
+    for c in ${cs//,/ }; do [[ "$c" = "$expect" ]] || fail "page after $after is not contiguous: $cs"; expect=$((expect + 1)); done
+    got="${got:+$got,}$cs"; after=${cs##*,}
+  fi
+  (( after <= head )) || fail "cursor $after above head $head"
+  if ! kill -0 "$writers" 2>/dev/null && [[ "$after" = "$head" ]]; then break; fi
+  spins=$((spins + 1)); (( spins < 5000 )) || fail "reader did not converge"
+done
+wait "$writers" || fail "a concurrent writer failed"
+final=$(read_page "$after" 3)
+[[ "$final" = "$after|" && "$got" = "$(seq -s, 1 "$after")" && "$after" = 43 ]] || fail "paging under concurrent writes: after=$after final=$final"
+[[ $(q "SELECT count(*) FROM sync_internal.change_feed WHERE user_id='$U7'") = 43 ]] || fail "feed rows"
+pass "SYNC-03B: 40 concurrent writers vs a paging reader (limit 3): every page contiguous, 1..43 exactly, no skip, no repeat"
+#  e) rollback of 0030 on a populated store drops only the RPC; data stays; reapply restores the read
+receipts=$(q "SELECT count(*) FROM sync_internal.command_receipt")
+psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/migrations/0030_sync_changes_read.down.sql >/dev/null
+[[ $(q "SELECT to_regprocedure('public.sync_changes(text,integer,integer,bigint,bigint,integer)') IS NULL") = t && $(q "SELECT count(*) FROM sync_internal.command_receipt") = "$receipts" ]] || fail "0030 rollback"
+psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/migrations/0030_sync_changes_read.sql >/dev/null
+[[ $(read_page 40 10) = "43|41,42,43" ]] || fail "read after 0030 reapply: $(read_page 40 10)"
+q "DELETE FROM auth.users WHERE id='$U7'" >/dev/null
+pass "SYNC-03B: rollback of 0030 drops only the RPC (receipts, feed kept); reapply restores the read"
+
+echo 'ALL SYNC-03A/03B POSTGRES TESTS PASSED'
