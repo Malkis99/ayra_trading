@@ -1,19 +1,10 @@
 import { AppStorage } from "@/lib/storage";
+import { isKnownTimeZone as knownZone } from "@/lib/time-zone";
 
 const GAME_KEY = "ayra_demo_v1";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** An IANA zone id the runtime knows, exactly as stored (no trimming, no coercion). */
-function knownZone(zone: unknown): zone is string {
-  if (typeof zone !== "string" || !zone || zone.trim() !== zone) return false;
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: zone });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * The account's time zone as saved right now in the active space: the game profile every tab writes through

@@ -7,6 +7,7 @@ import type { Dictionary } from "@/lib/i18n/types";
 import { executionEvidence, tradeInstant } from "@/lib/journal/dashboard";
 import type { JournalAnalytics } from "@/lib/journal/stats";
 import styles from "./Dashboard.module.css";
+import { journalTimeZone } from "@/lib/time-zone";
 
 export function DashboardTradeList({ trades, accounts, dict, lang, onOpen, timezone = "UTC", unit, basis }: { trades: Trade[]; accounts: Account[]; dict: Dictionary; lang: string; onOpen: (trade: Trade) => void; timezone?: string; unit?: DashboardUnit; basis?: FinanceBasis }) {
   return <div className={styles.rows}>{trades.map(trade => {
@@ -16,7 +17,7 @@ export function DashboardTradeList({ trades, accounts, dict, lang, onOpen, timez
     const selected = unit ? financeTradeValue(trade,unit,rowBasis) : null;
     const value = unit ? formatFinance(selected,unit,rowBasis.currency,lang) : formatFinance(trade.pnlMoney ?? null,"money",currency ?? null,lang);
     return <button key={trade.id} className={styles.trade} onClick={() => onOpen(trade)}>
-      <span><strong>{trade.instrument}</strong><small>{dict.journal.syncConflict[trade.direction === "long" ? "long" : "short"]} · {new Date(tradeInstant(trade)).toLocaleDateString(lang, { timeZone: timezone })}</small></span>
+      <span><strong>{trade.instrument}</strong><small>{dict.journal.syncConflict[trade.direction === "long" ? "long" : "short"]} · {new Date(tradeInstant(trade)).toLocaleDateString(lang, { timeZone: journalTimeZone(timezone) })}</small></span>
       <span className="text-right"><strong className={(unit ? selected : trade.pnlMoney) == null ? "text-tx" : (unit ? selected! : trade.pnlMoney!) < 0 ? "text-short" : "text-long"}>{value}</strong><small>{unit ? currency || "—" : typeof trade.rMultiple === "number" && Number.isFinite(trade.rMultiple) ? `${trade.rMultiple.toFixed(2)} R` : "—"}</small></span>
     </button>;
   })}</div>;

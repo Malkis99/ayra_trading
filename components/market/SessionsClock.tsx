@@ -5,7 +5,8 @@ import { ChevronDown, Clock, Settings2 } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { useOptionalGame } from "@/lib/game-context";
 import { formatDate, formatString } from "@/lib/i18n";
-import { browserTimeZone, timeZoneLabel, timeZoneOffsetLabel } from "@/lib/timezones";
+import { timeZoneLabel, timeZoneOffsetLabel } from "@/lib/timezones";
+import { displayTimeZone } from "@/lib/time-zone";
 import { Button, cn } from "@/components/ui";
 import { useClock } from "@/lib/market/live-clock";
 import { useMarketSettings } from "@/lib/market/settings-store";
@@ -73,7 +74,7 @@ export function SessionsClock() {
   const { dict, lang } = useApp();
   const game = useOptionalGame();
   const t = dict.market.sessions;
-  const profileZone = game?.gameState.profile.timezone || browserTimeZone();
+  const profileZone = displayTimeZone(game?.gameState.profile.timezone);
   const [settings, setSettings, settingsLoaded] = useMarketSettings();
   const zone = displayZoneOf(settings.display, profileZone);
   const showMine = zone !== profileZone;

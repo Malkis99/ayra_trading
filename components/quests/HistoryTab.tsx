@@ -10,6 +10,7 @@ import { cn } from "@/components/ui/cn";
 import { VerificationBadge } from "./VerificationBadge";
 import { historyTitle } from "./quest-text";
 import { formatDayKey } from "./WeekTab";
+import { displayTimeZone } from "@/lib/time-zone";
 
 const CATEGORIES: QuestCategory[] = ["Trading", "Discipline", "Psychology", "Physical", "Mental", "Social", "Lifestyle"];
 
@@ -35,7 +36,7 @@ export function HistoryTab() {
     if (!at) return date;
     let time = "";
     try {
-      time = new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: tz || undefined }).format(new Date(at));
+      time = new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone(tz) }).format(new Date(at));
     } catch {
       return date;
     }

@@ -15,6 +15,7 @@ import { cn } from "@/components/ui/cn";
 import { historyTitle, questShortTitle } from "./quest-text";
 import { formatDayKey } from "./WeekTab";
 import { MODE_ICONS } from "./ModeSwitch";
+import { displayTimeZone } from "@/lib/time-zone";
 
 type Mark = "done" | "open" | "passed" | "replaced";
 
@@ -64,7 +65,7 @@ export function DayPanel({ detail, snapshot, onOpenToday }: { detail: DayDetail;
   const p = dict.questsPage.q2.page;
   const tz = gameState.profile?.timezone;
   const date = formatDayKey(detail.key, lang, { weekday: "long", day: "numeric", month: "long" });
-  const time = (iso?: string) => (iso ? new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: tz || undefined }).format(new Date(iso)) : "");
+  const time = (iso?: string) => (iso ? new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone(tz) }).format(new Date(iso)) : "");
   const reward = (xp?: number, coins?: number) => (xp == null ? undefined : coins ? `+${xp} XP · +${coins} Coins` : `+${xp} XP`);
   const titleOf = (id: string, saved?: string) => {
     const tpl = questById(id);

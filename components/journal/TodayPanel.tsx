@@ -6,6 +6,7 @@ import type { Trade, TradingPlan } from "@/lib/journal/types";
 import { chosenBias } from "@/lib/journal/types";
 import { summarizeToday } from "@/lib/journal/overview";
 import { dayKeyInZone } from "@/lib/day-key";
+import { displayTimeZone } from "@/lib/time-zone";
 import { AppStorage } from "@/lib/storage";
 import { planLimitText } from "@/lib/journal/plan-workspace";
 import { formatString } from "@/lib/i18n";
@@ -47,7 +48,7 @@ export function TodayPanel({ trades, plan, onSavePlan, tz, dict, lang, formatTra
     } catch { setErrorOwner(owner); }
   };
   return <aside className={styles.today} data-testid="today-panel" aria-label={t.todayTitle}>
-    <header><h2>{t.todayTitle}</h2><time dateTime={dayKeyInZone(now, tz)}>{new Intl.DateTimeFormat(lang, { timeZone: tz, weekday: "long", day: "numeric", month: "long" }).format(now)}</time></header>
+    <header><h2>{t.todayTitle}</h2><time dateTime={dayKeyInZone(now, tz)}>{new Intl.DateTimeFormat(lang, { timeZone: displayTimeZone(tz), weekday: "long", day: "numeric", month: "long" }).format(now)}</time></header>
     <section className={styles.todaySection} aria-label={t.todayPlan}>
       <h3>{t.todayPlan}</h3>
       {plan && chosenBias(plan.bias).length ? <ul className={styles.biasList}>{chosenBias(plan.bias).map((bias, i) => <li key={i}>{bias.instrument} · {t.bias[bias.direction]}</li>)}</ul> : <p>{plan ? d.savedPlan : t.noPlan}</p>}

@@ -3,6 +3,8 @@
  * current UTC offset, grouped by region. Only the IANA id is ever stored.
  */
 
+import { browserTimeZone, isKnownTimeZone } from "./time-zone";
+
 /** Used when Intl.supportedValuesOf is not available (older browsers). */
 const FALLBACK_ZONES = [
   "UTC",
@@ -26,14 +28,8 @@ const FALLBACK_ZONES = [
 export const TZ_REGIONS = ["Europe", "Asia", "America", "Africa", "Australia", "Pacific", "Atlantic", "Indian", "Antarctica", "Arctic", "Other"] as const;
 export type TzRegion = (typeof TZ_REGIONS)[number];
 
-/** The browser's own zone (never empty). */
-export function browserTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-}
+/** The browser's own zone (never empty); it lives with the zone check in lib/time-zone.ts. */
+export { browserTimeZone };
 
 /** All zones: the browser list when available, always including UTC and the current one. */
 export function allTimeZones(current?: string): string[] {
@@ -107,6 +103,8 @@ export function offsetMinutes(label: string): number {
 
 /** Localised zone name ("Грузия, стандартное время") with its UTC offset. */
 export function timeZoneLabel(timeZone: string, lang: string, date: Date = new Date()): string {
+  // a saved id this browser does not know has no offset: show it as saved, never as a made-up «UTC»
+  if (!isKnownTimeZone(timeZone)) return String(timeZone);
   const offset = timeZoneOffsetLabel(timeZone, date);
   let name = "";
   try {

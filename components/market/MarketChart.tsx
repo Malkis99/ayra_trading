@@ -5,7 +5,6 @@ import { ChevronDown, Info, Maximize2, Minimize2, SlidersHorizontal, Star } from
 import { useApp } from "@/lib/context";
 import { useOptionalGame } from "@/lib/game-context";
 import { formatString } from "@/lib/i18n";
-import { browserTimeZone } from "@/lib/timezones";
 import { cn } from "@/components/ui";
 import { useOutsideClose } from "@/components/ui/forms/popover";
 import { categoryOf, INSTRUMENTS, instrumentBySymbol, type ChartInterval, type InstrumentId, instrumentName } from "@/lib/market/instruments";
@@ -27,6 +26,7 @@ import { HOTKEY_COUNT, studiesOf } from "@/lib/market/chart-tools";
 import { SourceLine } from "./SourceLine";
 import { ChartShot, useCanShoot } from "./ChartShot";
 import { TradingViewWidget, widgetConfig } from "./TradingViewWidget";
+import { displayTimeZone } from "@/lib/time-zone";
 
 /** The site's surfaces for TradingView's `backgroundColor` and `gridColor` (candle colours cannot be set there). */
 const CHART_BACKGROUND = "#18171f";
@@ -243,7 +243,7 @@ export function MarketChart() {
   const name = instrumentName(id, t.instruments);
   const inList = watchlist.ids.includes(id);
   const listFull = !inList && isFull(watchlist);
-  const profileZone = game?.gameState.profile.timezone || browserTimeZone();
+  const profileZone = displayTimeZone(game?.gameState.profile.timezone);
   const zone = displayZoneOf(settings.display, profileZone);
   const mainDefs = sessionDefs(settings.sessions);
 

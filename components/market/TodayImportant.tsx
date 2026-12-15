@@ -15,6 +15,7 @@ import { useMarketEvents } from "@/lib/market/feeds/use-market-events";
 import { useMarketNews } from "@/lib/market/feeds/use-market-news";
 import { Countdown } from "./LiveTimer";
 import { NewsModal, whenIn } from "./NewsModal";
+import { displayTimeZone } from "@/lib/time-zone";
 
 const DOT = { high: "bg-short", medium: "bg-amber-300", low: "bg-mu" } as const;
 /** How far ahead «the nearest important event» is looked for when today has none. */
@@ -35,7 +36,7 @@ export function useUserZone(): string {
   const game = useOptionalGame();
   const [fallback, setFallback] = useState("UTC");
   useEffect(() => setFallback(browserTimeZone()), []);
-  return game?.gameState.profile.timezone || fallback;
+  return displayTimeZone(game?.gameState.profile.timezone, fallback);
 }
 
 function Trust({ source }: { source: string }) {

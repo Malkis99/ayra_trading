@@ -23,7 +23,9 @@ type Props = {
 export function TimezoneSelect({ value, onChange, label, hint, disabled, className, id }: Props) {
   const { dict, lang } = useApp();
   const regions = dict.timezones.regions as Record<string, string>;
-  const current = value || browserTimeZone();
+  // a damaged saved value that is not a string (another version, broken data) is shown as the browser's zone and is
+  // never written back: only the person's choice changes the saved zone (TIMEZONE-SAFETY #306)
+  const current = typeof value === "string" && value ? value : browserTimeZone();
 
   useEffect(() => {
     if (!value) onChange(current);
