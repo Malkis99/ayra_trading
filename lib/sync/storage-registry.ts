@@ -56,6 +56,12 @@ export const DATABASE_CONTRACTS = Object.freeze({
   "ayra-journal-risk-v1": Object.freeze({ spaces: entry("legacy", "legacy-archive", "space-record") }),
   ayra_game_sync: Object.freeze({ commits: entry("device", "transport-only", "space-record") }),
   ayra_space_fence: Object.freeze({ spaces: entry("device", "transport-only", "space-record"), records: entry("device", "split-by-field", "space-record") }),
+  // SYNC-04 local sync store (lib/sync/local): owner/epoch-keyed sync transport, never uploaded as user state
+  ayra_sync_v1: Object.freeze({
+    accounts: entry("device", "transport-only", "space-record"), entities: entry("device", "transport-only", "space-record"),
+    outbox: entry("device", "transport-only", "space-record"), receipts: entry("device", "transport-only", "space-record"),
+    cursors: entry("device", "transport-only", "space-record"), quarantine: entry("device", "transport-only", "space-record"),
+  }),
 });
 export const FENCED_RECORD_CONTRACTS = Object.freeze({
   "academy-progress": entry("academy", "domain-adapter", "space-record"),
