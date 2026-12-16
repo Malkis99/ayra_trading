@@ -988,7 +988,7 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
       'public.account_deletion_guarded(oid,text)']) f`)).rows[0];
   fx.closed ? ok("Z: the four functions of 0027 are nobody's from the API (owner only)") : fail("Z: 0027 functions reachable from the API");
 
-  for (const t of ["account_deletion", "account_deletion_reauth", "age_group_rpc", "journal_sync_rls", "journal_attachments_rls", "notifications_rls", "sync_account_lifecycle", "sync_receipts_feed"]) {
+  for (const t of ["account_deletion", "account_deletion_reauth", "age_group_rpc", "journal_sync_rls", "journal_attachments_rls", "notifications_rls", "sync_account_lifecycle", "sync_receipts_feed", "sync_changes"]) {
     try { await db.exec(read(`supabase/tests/${t}.sql`)); ok(`Z: tests/${t}.sql pass on the future Production chain`); }
     catch (e) { await db.exec("ROLLBACK").catch(() => {}); fail(`Z: ${t} on the future Production chain: ${e.message}`); }
   }
@@ -1104,6 +1104,20 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
       ? ok("SYNC-03A: rollback refused on a populated store; the receipt stays")
       : fail(`SYNC-03A: populated rollback: ${refused || "accepted"}, receipts ${kept}`);
   } catch (e) { await full.exec("ROLLBACK").catch(() => {}); fail(`SYNC-03A on the full Q4 chain: ${e.message}`); }
+  // SYNC-03B: the read-only change feed RPC — re-runnable, contract tests, rollback (owns no data) and reapply
+  try {
+    await full.exec(read("supabase/migrations/0030_sync_changes_read.sql"));
+    await full.exec(read("supabase/migrations/0030_sync_changes_read.sql"));
+    await full.exec(read("supabase/tests/sync_changes.sql"));
+    const before = (await full.query("SELECT count(*)::int AS n FROM sync_internal.command_receipt")).rows[0].n;
+    await full.exec(read("supabase/migrations/0030_sync_changes_read.down.sql"));
+    const gone = (await full.query("SELECT to_regprocedure('public.sync_changes(text,integer,integer,bigint,bigint,integer)') IS NULL AS g")).rows[0].g;
+    const after = (await full.query("SELECT count(*)::int AS n FROM sync_internal.command_receipt")).rows[0].n;
+    await full.exec(read("supabase/migrations/0030_sync_changes_read.sql"));
+    await full.exec(read("supabase/tests/sync_changes.sql"));
+    gone && before === after ? ok("SYNC-03B: full Q4 chain contract tests; rollback drops only the RPC (0029 data kept); reapply and tests again")
+      : fail(`SYNC-03B rollback: gone=${gone} receipts ${before} → ${after}`);
+  } catch (e) { await full.exec("ROLLBACK").catch(() => {}); fail(`SYNC-03B on the full Q4 chain: ${e.message}`); }
   await full.close();
 }
 

@@ -9,7 +9,7 @@ export const INTENT_DOMAINS = Object.freeze({
   "notifications.preferences": "notifications",
 } as const satisfies Record<string, SyncDomain>);
 export type IntentKind = keyof typeof INTENT_DOMAINS;
-interface CommandHeader {
+export interface CommandHeader {
   readonly protocolVersion: typeof SYNC_PROTOCOL_VERSION;
   readonly operationId: string;
   readonly project: string;

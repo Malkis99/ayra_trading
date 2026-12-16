@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { hashRequest, RequestHashError, type CommandAction, type CommandIdentity } from "./request-hash";
 
 // SYNC-03A (P0-02): the shared request-hash vectors are self-consistent. Each canonical text was written by hand from
 // docs/sync-request-hash-v1.md; here an independent SHA-256 (node:crypto) confirms every stored hash, and the canonical
@@ -13,6 +14,7 @@ const file = JSON.parse(readFileSync("supabase/tests/sync_request_hash_vectors.j
   invalid: (Vector & { error: string; scope: "all" | "server" | "client" })[];
 };
 const sha256 = (s: string) => createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
+const nodeDigest = async (bytes: Uint8Array) => { const b = createHash("sha256").update(bytes).digest(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
 
 describe("SYNC request hash v1 — shared vectors", () => {
   it("is version 1 with valid and invalid cases", () => {
@@ -50,53 +52,29 @@ describe("SYNC request hash v1 — shared vectors", () => {
     expect(uni.nfc.normalize("NFC")).toBe(uni.nfd.normalize("NFC"));
   });
 
-  // FIX-02: a REFERENCE client canonicaliser written only from the spec (test code, not the SYNC-03B client). It works on
-  // the value JSON.parse gives — the value a JS client holds — and must reproduce every server decision: the same
-  // canonical text and hash for each valid vector, a rejection for each invalid one of scope all/client.
-  const KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-  const reject = (code: string): never => { throw new Error(code); };
-  const str = (s: string) => {
-    if (s.includes("\u0000") || !(s as string & { isWellFormed(): boolean }).isWellFormed()) reject("sync_hash_string_unsupported");
-    return JSON.stringify(s); // for well-formed strings the spec's escaping is exactly JSON.stringify's
-  };
-  const canon = (v: unknown, depth: number): string => {
-    if (v === null) return "null";
-    if (typeof v === "boolean") return String(v);
-    if (typeof v === "number") return Number.isSafeInteger(v) ? String(v === 0 ? 0 : v) : reject("sync_hash_number_unsupported");
-    if (typeof v === "string") return str(v);
-    if (depth > 16) reject("sync_hash_too_deep");
-    if (Array.isArray(v)) return `[${v.map((x) => canon(x, depth + 1)).join(",")}]`;
-    const keys = Object.keys(v as object);
-    for (const k of keys) if (!KEY.test(k)) reject("sync_hash_key_unsupported");
-    return `{${keys.sort().map((k) => `${str(k)}:${canon((v as Record<string, unknown>)[k], depth + 1)}`).join(",")}}`;
-  };
-  const reference = (v: Vector) => {
-    const idOk = /^[a-z][a-z0-9_]{1,31}$/.test(v.domain) && /^[a-z][a-z0-9_.]{1,63}$/.test(v.kind)
-      && /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,159}$/.test(v.entityId) && ["create", "update", "delete"].includes(v.action)
-      && (v.action === "create" ? v.expectedRevision === null
-        : v.expectedRevision !== null && /^[1-9][0-9]{0,18}$/.test(v.expectedRevision) && BigInt(v.expectedRevision) <= BigInt("9223372036854775807"));
-    if (!idOk) reject("sync_hash_identity_invalid");
-    const intent = JSON.parse(v.intent) as unknown;
-    if (!intent || typeof intent !== "object" || Array.isArray(intent)) reject("sync_hash_intent_not_object");
-    const text = `{"action":${str(v.action)},"domain":${str(v.domain)},"entityId":${str(v.entityId)},"expectedRevision":${v.expectedRevision === null ? "null" : str(v.expectedRevision)},"intent":${canon(intent, 1)},"kind":${str(v.kind)},"v":1}`;
-    if (Buffer.byteLength(text, "utf8") > 65536) reject("sync_hash_too_large");
-    return { text, hash: sha256(text) };
+  // SYNC-03B: the PRODUCTION client canonicaliser (lib/sync/request-hash.ts) on the value JSON.parse gives — the value a
+  // JS client holds — reproduces every server decision: the same canonical text and hash for each valid vector, a
+  // rejection for each invalid one of scope all/client. (The server runs the same file on PGlite and PostgreSQL 16.)
+  const identity = (v: Vector): CommandIdentity => ({ domain: v.domain, kind: v.kind, entityId: v.entityId, action: v.action as CommandAction, expectedRevision: v.expectedRevision });
+  const client = async (v: Vector) => {
+    const r = await hashRequest(identity(v), JSON.parse(v.intent), nodeDigest);
+    return { text: r.canonical, hash: r.hash };
   };
 
-  it.each(file.valid.map((v) => [v.name, v] as const))("reference client agrees with the server on %s", (_, v) => {
-    expect(reference(v)).toEqual({ text: v.canonical, hash: v.sha256 });
+  it.each(file.valid.map((v) => [v.name, v] as const))("the client agrees with the server on %s", async (_, v) => {
+    expect(await client(v)).toEqual({ text: v.canonical, hash: v.sha256 });
   });
 
-  it.each(file.invalid.filter((v) => v.scope !== "server").map((v) => [v.name, v] as const))("reference client rejects %s", (_, v) => {
-    expect(() => reference(v)).toThrow();
+  it.each(file.invalid.filter((v) => v.scope !== "server").map((v) => [v.name, v] as const))("the client rejects %s", async (_, v) => {
+    await expect(client(v)).rejects.toBeInstanceOf(RequestHashError);
   });
 
-  it("equal integers in any notation hash the same; values beyond the safe range are refused", () => {
-    const h = (intent: string) => reference({ ...file.valid[0], intent }).hash;
-    expect(h('{"n":1}')).toBe(h('{"n":1.0}'));
-    expect(h('{"n":1}')).toBe(h('{"n":1e0}'));
-    expect(h('{"n":0}')).toBe(h('{"n":-0.0}'));
-    expect(() => h('{"n":9007199254740993}')).toThrow(); // JSON.parse rounds it to 2^53: not safe
+  it("equal integers in any notation hash the same; values beyond the safe range are refused", async () => {
+    const h = async (intent: string) => (await client({ ...file.valid[0], intent })).hash;
+    expect(await h('{"n":1}')).toBe(await h('{"n":1.0}'));
+    expect(await h('{"n":1}')).toBe(await h('{"n":1e0}'));
+    expect(await h('{"n":0}')).toBe(await h('{"n":-0.0}'));
+    await expect(h('{"n":9007199254740993}')).rejects.toThrow("sync_hash_number_unsupported"); // JSON.parse gives 2^53: not safe
   });
 
   // Strict contract (owner decision): the server checks the EXACT value; scope "server" texts are exact non-integers that
