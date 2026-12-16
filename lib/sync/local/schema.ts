@@ -68,7 +68,8 @@ export const SCHEMA_V1: Readonly<Record<StoreName, StoreSpec>> = Object.freeze({
   },
   receipts: { keyPath: "operationId", autoIncrement: false, indexes: [{ name: "byOwner", keyPath: OWNER, unique: false }] },
   cursors: { keyPath: SCOPE, autoIncrement: false, indexes: [{ name: "byOwner", keyPath: OWNER, unique: false }] },
-  quarantine: { keyPath: "id", autoIncrement: true, indexes: [{ name: "byOwner", keyPath: OWNER, unique: false }] },
+  // byKey: an operationId moved to quarantine stays reserved (it is looked up before every enqueue)
+  quarantine: { keyPath: "id", autoIncrement: true, indexes: [{ name: "byOwner", keyPath: OWNER, unique: false }, { name: "byKey", keyPath: "key", unique: false }] },
 });
 
 export type UpgradeStep = (db: IDBDatabase, tx: IDBTransaction) => void;

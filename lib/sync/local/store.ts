@@ -17,17 +17,17 @@
  * Fail closed: a record that does not decode is corrupt. It is never coerced or treated as empty; the operations that
  * would depend on it refuse (`corrupt`) until quarantineCorrupt moves it, with its raw value, to the quarantine store.
  */
-import { changesReplyBelongs, nextAfter, type ChangesPage, type ChangesReadScope } from "../changes";
+import { changesReplyBelongs, decodeChangesPage, nextAfter, type ChangesPage, type ChangesReadScope } from "../changes";
 import { commandAnswerBelongs, decodeCommandAnswer, type CommandAnswer } from "../receipt";
 import { hashRequest, REQUEST_HASH_VERSION, type CommandIdentity } from "../request-hash";
 import { isProjectKey, isServerCounter, isUserId, syncAnswerBelongs, type AccountSyncScope, type ServerCounter, type SyncOwnerContext } from "../scope";
 import { OPEN_STATES, PRUNABLE_STATES, transition, sameImmutable, type CommandEvent } from "./machine";
 import {
   attribution, decodeAccount, decodeCursor, decodeEntity, decodeOutbox, decodeReceipt, isOperationId, RECORD_VERSION, sameResult,
-  type AccountRecord, type CursorRecord, type EntityRecord, type OutboxRecord, type QuarantineRecord, type RejectionCode, REJECTION_CODES,
+  type AccountRecord, type CursorRecord, type EntityRecord, type OutboxRecord, type QuarantineRecord, type ReceiptRecord, type RejectionCode, REJECTION_CODES,
 } from "./records";
 import {
-  ALL_STORES, idbAdd, idbDelete, idbEntries, idbGet, idbPut, openSyncDatabase, STORE, SyncStoreError, transact,
+  ALL_STORES, idbAdd, idbDelete, idbEntries, idbGet, idbGetAll, idbPut, openSyncDatabase, STORE, SyncStoreError, transact,
   type OpenOptions, type StoreName,
 } from "./schema";
 
@@ -99,9 +99,26 @@ const CLAIM_ATTEMPTS = 5;
 const ownerKey = (project: string, account: string) => IDBKeyRange.only([project, account]);
 const err = (reason: ConstructorParameters<typeof SyncStoreError>[0], message?: string) => new SyncStoreError(reason, message);
 
-function validScope(scope: AccountSyncScope): void {
+/**
+ * Validates the scope and returns an independent frozen copy, captured ONCE at the call: every later step of the call
+ * (after awaits, in later transactions) uses this snapshot, so mutating the caller's object cannot re-attribute it.
+ */
+function validScope<S extends AccountSyncScope>(input: S): S {
+  const scope = Object.freeze({ ...input });
   if (!isProjectKey(scope.project) || !isUserId(scope.account) || scope.account !== scope.account.toLowerCase()
     || !isServerCounter(scope.dataEpoch) || scope.dataEpoch === "0") throw err("invalid", "Invalid sync scope");
+  return scope;
+}
+/** Is this operationId held by a record moved to quarantine (a damaged command or receipt)? */
+async function quarantinedOperation(tx: IDBTransaction, operationId: string): Promise<boolean> {
+  const held = await idbGetAll<QuarantineRecord>(tx.objectStore(STORE.quarantine).index("byKey"), IDBKeyRange.only(operationId));
+  return held.some((q) => q.source === STORE.outbox || q.source === STORE.receipts);
+}
+/** A decoded receipt that is exactly this command's (owner, epoch, request hash, operationId). */
+function receiptOf(raw: unknown, c: OutboxRecord): ReceiptRecord | null {
+  const r = raw === undefined ? null : decodeReceipt(raw);
+  return r && r.operationId === c.operationId && r.project === c.project && r.account === c.account && r.dataEpoch === c.dataEpoch
+    && r.requestHash === c.requestHash ? r : null;
 }
 /** The live owner context still is exactly this scope (account, project, epoch, generations, lifecycle active). */
 function ownerHolds(scope: AccountSyncScope, now: OwnerNow): void {
@@ -195,8 +212,8 @@ export class SyncLocalStore {
   }
 
   /** Records the account at the scope's epoch, or confirms it. A different epoch is never adopted implicitly. */
-  bindAccount(scope: AccountSyncScope, now: OwnerNow): Promise<AccountRecord> {
-    validScope(scope);
+  async bindAccount(scope: AccountSyncScope, now: OwnerNow): Promise<AccountRecord> {
+    scope = validScope(scope);
     return this.run([STORE.accounts], "readwrite", async (tx) => {
       const row = await readAccount(tx, scope.project, scope.account);
       ownerHolds(scope, now);
@@ -213,8 +230,8 @@ export class SyncLocalStore {
    * and cursors are dropped (derivable server data; local intents stay in the retired commands), the epoch moves up.
    * A lower epoch is a late/stale context and is refused; the same epoch changes nothing.
    */
-  switchEpoch(scope: AccountSyncScope, now: OwnerNow): Promise<{ readonly retired: number }> {
-    validScope(scope);
+  async switchEpoch(scope: AccountSyncScope, now: OwnerNow): Promise<{ readonly retired: number }> {
+    scope = validScope(scope);
     return this.run([STORE.accounts, STORE.outbox, STORE.entities, STORE.cursors], "readwrite", async (tx) => {
       const row = await readAccount(tx, scope.project, scope.account);
       const { mine, corrupt } = await scanOutbox(tx, scope.project, scope.account);
@@ -245,7 +262,7 @@ export class SyncLocalStore {
 
   /** Hash v1 of the command (SYNC-03B snapshot): async, OUTSIDE any transaction. The wire is fixed from here on. */
   async prepareCommand(scope: AccountSyncScope, operationId: string, identity: CommandIdentity, intent: unknown, now: OwnerNow): Promise<PreparedCommand> {
-    validScope(scope);
+    scope = validScope(scope);
     if (!isOperationId(operationId)) throw err("invalid", "operationId must be a lowercase UUID");
     ownerHolds(scope, now);
     const hashed = await hashRequest(identity, intent, this.digest);
@@ -258,13 +275,16 @@ export class SyncLocalStore {
    * ONE transaction: the outbox command (state pending, next seq) and the entity's local overlay. A duplicate
    * operationId (outbox or an existing receipt) aborts everything. "Saved on this device" is true only after this resolves.
    */
-  commitLocalChange(scope: AccountSyncScope, prepared: PreparedCommand, now: OwnerNow): Promise<OutboxRecord> {
-    validScope(scope);
+  async commitLocalChange(scope: AccountSyncScope, prepared: PreparedCommand, now: OwnerNow): Promise<OutboxRecord> {
+    scope = validScope(scope);
+    prepared = Object.freeze({ ...prepared, identity: Object.freeze({ ...prepared.identity }) }); // captured once, like the scope
     if (prepared.project !== scope.project || prepared.account !== scope.account || prepared.dataEpoch !== scope.dataEpoch) throw err("invalid", "The command was prepared for another scope");
     const id = prepared.identity;
-    return this.run([STORE.accounts, STORE.outbox, STORE.receipts, STORE.entities], "readwrite", async (tx) => {
+    return this.run([STORE.accounts, STORE.outbox, STORE.receipts, STORE.entities, STORE.quarantine], "readwrite", async (tx) => {
       const row = requireBound(await readAccount(tx, scope.project, scope.account), scope);
+      // an operationId is reserved by its command (outbox: every state), its receipt, or its quarantined command/receipt
       if (await idbGet(tx.objectStore(STORE.receipts), prepared.operationId) !== undefined) throw err("duplicate", "operationId already has a receipt");
+      if (await quarantinedOperation(tx, prepared.operationId)) throw err("duplicate", "operationId is held by a quarantined record");
       const key: [string, string, string, string, string] = [scope.project, scope.account, scope.dataEpoch, id.domain, id.entityId];
       const entity = (await readEntityTx(tx, key)) ?? freshEntity(scope.project, scope.account, scope.dataEpoch, id.domain, id.entityId);
       ownerHolds(scope, now);
@@ -288,7 +308,7 @@ export class SyncLocalStore {
    * on the same entity) for one delivery attempt. Does not send anything. Null = nothing deliverable now.
    */
   async claimNext(scope: AccountSyncScope, now: OwnerNow): Promise<OutboxRecord | null> {
-    validScope(scope);
+    scope = validScope(scope);
     const read = async (tx: IDBTransaction) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const { mine, corrupt } = await scanOutbox(tx, scope.project, scope.account);
@@ -320,8 +340,8 @@ export class SyncLocalStore {
   }
 
   /** The delivery attempt ended without a known result (network error, timeout): `unknown`, retried with the same id. */
-  markSendUnknown(scope: AccountSyncScope, operationId: string, claimId: string, now: OwnerNow): Promise<{ readonly superseded: boolean }> {
-    validScope(scope);
+  async markSendUnknown(scope: AccountSyncScope, operationId: string, claimId: string, now: OwnerNow): Promise<{ readonly superseded: boolean }> {
+    scope = validScope(scope);
     return this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const c = await this.readCommand(tx, scope, operationId);
@@ -340,7 +360,7 @@ export class SyncLocalStore {
    * kept in quarantine and reported as `receipt_mismatch`; the command stays as it was.
    */
   async recordAnswer(scope: AccountSyncScope, operationId: string, answer: unknown, now: OwnerNow): Promise<AnswerResult> {
-    validScope(scope);
+    scope = validScope(scope);
     const decoded = decodeCommandAnswer(answer);
     if (!decoded) throw err("invalid", "Invalid command answer");
     const plain: CommandAnswer = { ...decoded };
@@ -354,10 +374,10 @@ export class SyncLocalStore {
       try { ctx = now(); } catch { throw err("owner_changed"); }
       if (c.dataEpoch !== scope.dataEpoch || !commandAnswerBelongs(scope, { operationId, dataEpoch: c.dataEpoch, project: c.project }, plain, ctx)) throw err("owner_changed");
       if (storedRaw !== undefined) {
-        const stored = decodeReceipt(storedRaw);
-        if (!stored) throw err("corrupt", "Corrupt receipt record");
+        const stored = receiptOf(storedRaw, c);
+        if (!stored) throw err("corrupt", "The stored receipt is damaged or not this command's");
         if (sameResult(stored.answer, plain)) return { kind: "duplicate" as const, command: c };
-        const q: QuarantineRecord = { v: RECORD_VERSION, project: c.project, account: c.account, dataEpoch: c.dataEpoch, source: STORE.receipts,
+        const q: QuarantineRecord = { v: RECORD_VERSION, project: c.project, account: c.account, dataEpoch: c.dataEpoch, source: STORE.receipts, key: operationId,
           reason: "receipt_mismatch", raw: { stored: stored.answer, received: plain }, at: this.clock() };
         await idbAdd(tx.objectStore(STORE.quarantine), q);
         return { kind: "mismatch" as const };
@@ -378,8 +398,8 @@ export class SyncLocalStore {
   }
 
   /** A typed, non-retryable refusal of the server for this delivery (the command keeps its data; decision required). */
-  recordRejection(scope: AccountSyncScope, operationId: string, claimId: string, code: RejectionCode, now: OwnerNow): Promise<OutboxRecord> {
-    validScope(scope);
+  async recordRejection(scope: AccountSyncScope, operationId: string, claimId: string, code: RejectionCode, now: OwnerNow): Promise<OutboxRecord> {
+    scope = validScope(scope);
     if (!REJECTION_CODES.includes(code)) throw err("invalid", "Unknown rejection code");
     return this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
@@ -396,8 +416,8 @@ export class SyncLocalStore {
    * Crash recovery: a `sending` claim older than `olderThanMs` (its tab closed, crashed or lost the answer) becomes
    * `unknown` — never `applied` — and is delivered again later with the SAME operationId, hash and wire.
    */
-  recoverInterrupted(scope: AccountSyncScope, olderThanMs: number, now: OwnerNow): Promise<number> {
-    validScope(scope);
+  async recoverInterrupted(scope: AccountSyncScope, olderThanMs: number, now: OwnerNow): Promise<number> {
+    scope = validScope(scope);
     if (!Number.isSafeInteger(olderThanMs) || olderThanMs < 0) throw err("invalid");
     return this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
@@ -415,8 +435,8 @@ export class SyncLocalStore {
   }
 
   /** An explicit decision to give up a conflicted, rejected or retired command (never automatic). */
-  abandon(scope: AccountSyncScope, operationId: string, now: OwnerNow): Promise<OutboxRecord> {
-    validScope(scope);
+  async abandon(scope: AccountSyncScope, operationId: string, now: OwnerNow): Promise<OutboxRecord> {
+    scope = validScope(scope);
     return this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const c = await this.readCommand(tx, scope, operationId, true);
@@ -432,15 +452,17 @@ export class SyncLocalStore {
    * Explicitly removes applied commands whose receipt is stored: the receipt keeps the operationId reserved. Abandoned
    * (and every other) command stays in the outbox, since nothing else would reserve its operationId. No automatic GC.
    */
-  pruneSettled(scope: AccountSyncScope, now: OwnerNow): Promise<number> {
-    validScope(scope);
+  async pruneSettled(scope: AccountSyncScope, now: OwnerNow): Promise<number> {
+    scope = validScope(scope);
     return this.run([STORE.accounts, STORE.outbox, STORE.receipts], "readwrite", async (tx) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const { mine } = await scanOutbox(tx, scope.project, scope.account);
       ownerHolds(scope, now);
       let n = 0;
       for (const c of mine) {
-        if (!PRUNABLE_STATES.includes(c.state) || (await idbGet(tx.objectStore(STORE.receipts), c.operationId)) === undefined) continue;
+        if (!PRUNABLE_STATES.includes(c.state)) continue;
+        const receipt = receiptOf(await idbGet(tx.objectStore(STORE.receipts), c.operationId), c);
+        if (!receipt || receipt.answer.outcome !== "applied") continue; // only a valid applied receipt keeps the id reserved
         await idbDelete(tx.objectStore(STORE.outbox), c.operationId);
         n++;
       }
@@ -454,8 +476,10 @@ export class SyncLocalStore {
    * must continue exactly at the stored cursor: a lower `after` (regression) or a higher one (gap) is refused, and so
    * is a lower head. The cursor never advances without the entries' metadata being stored in the same commit.
    */
-  applyChangesPage(request: ChangesReadScope, page: ChangesPage, now: OwnerNow): Promise<CursorRecord> {
-    validScope(request);
+  async applyChangesPage(request: ChangesReadScope, input: ChangesPage, now: OwnerNow): Promise<CursorRecord> {
+    request = validScope(request);
+    const page = decodeChangesPage(input, request); // a frozen copy: the caller's object is not read again
+    if (!page) throw err("owner_changed", "The page is not the answer to this request"); // same refusal as changesReplyBelongs
     return this.run([STORE.accounts, STORE.cursors, STORE.entities], "readwrite", async (tx) => {
       requireBound(await readAccount(tx, request.project, request.account), request);
       const cursorKey = [request.project, request.account, request.dataEpoch];
@@ -487,11 +511,11 @@ export class SyncLocalStore {
     });
   }
 
-  readAccount(project: string, account: string): Promise<AccountRecord | null> {
+  async readAccount(project: string, account: string): Promise<AccountRecord | null> {
     return this.run([STORE.accounts], "readonly", (tx) => readAccount(tx, project, account));
   }
-  readCursor(scope: AccountSyncScope): Promise<CursorRecord | null> {
-    validScope(scope);
+  async readCursor(scope: AccountSyncScope): Promise<CursorRecord | null> {
+    scope = validScope(scope);
     return this.run([STORE.cursors], "readonly", async (tx) => {
       const raw = await idbGet(tx.objectStore(STORE.cursors), [scope.project, scope.account, scope.dataEpoch]);
       if (raw === undefined) return null;
@@ -500,12 +524,12 @@ export class SyncLocalStore {
       return row;
     });
   }
-  readEntity(scope: AccountSyncScope, domain: string, entityId: string): Promise<EntityRecord | null> {
-    validScope(scope);
+  async readEntity(scope: AccountSyncScope, domain: string, entityId: string): Promise<EntityRecord | null> {
+    scope = validScope(scope);
     return this.run([STORE.entities], "readonly", (tx) => readEntityTx(tx, [scope.project, scope.account, scope.dataEpoch, domain, entityId]));
   }
-  readReceipt(scope: AccountSyncScope, operationId: string) {
-    validScope(scope);
+  async readReceipt(scope: AccountSyncScope, operationId: string) {
+    scope = validScope(scope);
     return this.run([STORE.receipts], "readonly", async (tx) => {
       const raw = await idbGet(tx.objectStore(STORE.receipts), operationId);
       if (raw === undefined) return null;
@@ -514,8 +538,8 @@ export class SyncLocalStore {
       return row.project === scope.project && row.account === scope.account && row.dataEpoch === scope.dataEpoch ? row : null;
     });
   }
-  readQueue(scope: AccountSyncScope): Promise<QueueView> {
-    validScope(scope);
+  async readQueue(scope: AccountSyncScope): Promise<QueueView> {
+    scope = validScope(scope);
     return this.run([STORE.outbox], "readonly", (tx) => scanOutbox(tx, scope.project, scope.account)).then(async ({ mine, corrupt }) => {
       const valid: OutboxRecord[] = [];
       let damaged = corrupt;
@@ -523,7 +547,7 @@ export class SyncLocalStore {
       return Object.freeze({ commands: valid.filter((c) => c.dataEpoch === scope.dataEpoch), otherEpochs: valid.filter((c) => c.dataEpoch !== scope.dataEpoch), corrupt: damaged });
     });
   }
-  readQuarantine(project: string, account: string): Promise<QuarantineRecord[]> {
+  async readQuarantine(project: string, account: string): Promise<QuarantineRecord[]> {
     return this.run([STORE.quarantine], "readonly", async (tx) =>
       (await idbEntries(tx.objectStore(STORE.quarantine).index("byOwner"), ownerKey(project, account))).map(([, v]) => v as QuarantineRecord));
   }
@@ -533,9 +557,11 @@ export class SyncLocalStore {
    * raw value, in one transaction. Nothing is repaired or guessed; delivery resumes only over valid records.
    */
   async quarantineCorrupt(scope: AccountSyncScope, now: OwnerNow): Promise<number> {
-    validScope(scope);
+    scope = validScope(scope);
+    // NOT accounts: an unreadable account row may be a deletion mark and is never removed (only markAccountDeleted, a
+    // server-confirmed deletion, may replace it); it keeps failing closed (`corrupt`)
     const decoders: Partial<Record<StoreName, (v: unknown) => unknown>> = {
-      accounts: decodeAccount, entities: decodeEntity, outbox: decodeOutbox, receipts: decodeReceipt, cursors: decodeCursor,
+      entities: decodeEntity, outbox: decodeOutbox, receipts: decodeReceipt, cursors: decodeCursor,
     };
     // decodable commands whose stored hash is wrong: SHA-256 outside the transaction, re-checked inside it
     const { mine } = await this.run([STORE.outbox], "readonly", (tx) => scanOutbox(tx, scope.project, scope.account));
@@ -559,7 +585,7 @@ export class SyncLocalStore {
       const at = this.clock();
       for (const [name, key, raw] of found) {
         const a = attribution(raw);
-        await idbAdd(tx.objectStore(STORE.quarantine), { v: RECORD_VERSION, ...a, source: name, reason: "corrupt", raw, at } satisfies QuarantineRecord);
+        await idbAdd(tx.objectStore(STORE.quarantine), { v: RECORD_VERSION, ...a, source: name, key, reason: "corrupt", raw, at } satisfies QuarantineRecord);
         await idbDelete(tx.objectStore(name), key);
       }
       return found.length;
@@ -570,7 +596,7 @@ export class SyncLocalStore {
    * The server confirmed the account's deletion: an add-only mark (never cleared) that refuses every later write of the
    * account on this device, and every non-terminal command of the account is retired in the same transaction.
    */
-  markAccountDeleted(project: string, account: string): Promise<{ readonly retired: number }> {
+  async markAccountDeleted(project: string, account: string): Promise<{ readonly retired: number }> {
     if (!isProjectKey(project) || !isUserId(account) || account !== account.toLowerCase()) throw err("invalid");
     return this.run([STORE.accounts, STORE.outbox, STORE.quarantine], "readwrite", async (tx) => {
       const raw = await idbGet(tx.objectStore(STORE.accounts), [project, account]);
@@ -583,7 +609,7 @@ export class SyncLocalStore {
         if (t.ok) { await this.putCommand(tx, c, t.record); retired++; }
       }
       // a damaged account row cannot hold the mark: replace it by the mark (the damaged value goes to quarantine)
-      if (raw !== undefined && !row) await idbAdd(tx.objectStore(STORE.quarantine), { v: RECORD_VERSION, ...attribution(raw), source: STORE.accounts, reason: "corrupt", raw, at } satisfies QuarantineRecord);
+      if (raw !== undefined && !row) await idbAdd(tx.objectStore(STORE.quarantine), { v: RECORD_VERSION, ...attribution(raw), source: STORE.accounts, key: [project, account], reason: "corrupt", raw, at } satisfies QuarantineRecord);
       await idbPut(tx.objectStore(STORE.accounts), row
         ? { ...row, deleted: true, updatedAt: at }
         : { v: RECORD_VERSION, project, account, dataEpoch: null, nextSeq: 1, deleted: true, updatedAt: at } satisfies AccountRecord);
@@ -596,7 +622,7 @@ export class SyncLocalStore {
    * cursors, quarantine). The account row survives only as the deletion mark. NOT wired into the account erase flow in
    * this stage (lib/storage/account-erase.ts is a protected contract): that wiring comes with runtime integration.
    */
-  eraseAccount(project: string, account: string): Promise<void> {
+  async eraseAccount(project: string, account: string): Promise<void> {
     if (!isProjectKey(project) || !isUserId(account) || account !== account.toLowerCase()) throw err("invalid");
     return this.run(ALL_STORES, "readwrite", async (tx) => {
       const rawRow = await idbGet(tx.objectStore(STORE.accounts), [project, account]);

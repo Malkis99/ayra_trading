@@ -161,6 +161,34 @@ for (const [engine, type] of ENGINES) {
       await context.close();
     });
 
+    test("final review: an operationId stays reserved through quarantine, a second tab and reload", async () => {
+      const context = await fresh();
+      const [p1, p2] = [await harnessPage(context), await harnessPage(context)];
+      expect(await call(p1, "open")).toBe("ok"); expect(await call(p2, "open")).toBe("ok");
+      expect(await call(p1, "commitMany", 1, 2)).toEqual(["ok", "ok"]);
+      await call(p1, "tamperHash", 1);
+      expect(await Promise.all([call(p1, "quarantineCorrupt"), call(p2, "commit", 1)])).toEqual([1, "duplicate"]);
+      expect(await call(p1, "commit", 1)).toBe("duplicate");
+      await p2.reload(); await p2.addScriptTag({ content: bundle });
+      expect(await call(p2, "open")).toBe("ok");
+      expect(await call(p2, "commit", 1)).toBe("duplicate");
+      await context.close();
+    });
+
+    test("final review: a damaged deletion mark is never removed and never re-activates the account, also after reload", async () => {
+      const context = await fresh();
+      const p1 = await harnessPage(context);
+      expect(await call(p1, "open")).toBe("ok");
+      await call(p1, "deleteThenDamageMark");
+      expect(await call(p1, "quarantineCorrupt")).toBe(0); // the damaged account row is never removed
+      const attempts = (await call(p1, "reactivationAttempts")) as Record<string, string>;
+      for (const k of ["bind", "switchEpoch", "commit"]) expect(attempts[k]).not.toBe("ok");
+      expect(attempts.erase).toBe("corrupt");
+      await p1.reload(); await p1.addScriptTag({ content: bundle });
+      expect(await call(p1, "open")).not.toBe("ok"); // still not active after a reload
+      await context.close();
+    });
+
     test("quota exceeded: the failing transaction is rolled back whole", async () => {
       test.skip(engine !== "chromium", `${engine}: no quota control in Playwright — covered in Chromium (real) and unit (injected)`);
       const context = await fresh();

@@ -117,6 +117,23 @@ const harness = {
     try { await store.bindAccount(scope(), now); } catch (e) { rebind = reasonOf(e); }
     return { deleted: row?.deleted ?? null, quarantined, rebind };
   },
+  /** Final review FIX-06: record the deletion, then damage the stored mark. */
+  async deleteThenDamageMark() {
+    await store.markAccountDeleted(ctx.project, A);
+    await rawTx("accounts", "readwrite", (s) => s.put({ project: ctx.project, account: A, deleted: "yes?" }));
+    return true;
+  },
+  /** Every way the account could come back: bind, a higher epoch, an enqueue, erase. */
+  async reactivationAttempts() {
+    const tryIt = async (f: () => Promise<unknown>) => { try { await f(); return "ok"; } catch (e) { return reasonOf(e); } };
+    const ctx9 = { ...ctx, dataEpoch: "9" };
+    return {
+      bind: await tryIt(() => store.bindAccount(scope(), now)),
+      switchEpoch: await tryIt(() => store.switchEpoch(captureSyncScope(ctx9)!, () => ctx9)),
+      commit: await harness.commit(77),
+      erase: await tryIt(() => store.eraseAccount(ctx.project, A)),
+    };
+  },
   /** A foreign connection that ignores versionchange (blocks any upgrade until released). */
   async holdForeign() {
     held = await new Promise<IDBDatabase>((res, rej) => { const r = indexedDB.open("ayra_sync_v1"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });

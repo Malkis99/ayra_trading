@@ -121,6 +121,8 @@ export interface QuarantineRecord {
   readonly account: string | null;
   readonly dataEpoch: ServerCounter | null;
   readonly source: string;
+  /** the record's primary key in `source` (for outbox/receipts: its operationId, which stays reserved) */
+  readonly key: IDBValidKey | null;
   readonly reason: QuarantineReason;
   /** the original value exactly as found (structured clone) */
   readonly raw: unknown;
