@@ -4,6 +4,7 @@ import path from "node:path";
 import ts from "typescript";
 import { DOMAIN_CONTRACTS, GAME_FIELD_CONTRACTS, PROFILE_FIELD_CONTRACTS, JOURNAL_FIELD_CONTRACTS, gameFieldContract, isSyncDomain } from "./registry";
 import { DATABASE_CONTRACTS, FENCED_RECORD_CONTRACTS, localKeyContract, databaseStoreContract } from "./storage-registry";
+import { ALL_STORES } from "./local/schema";
 import { DEVICE_KEYS } from "@/lib/storage/device-keys";
 function interfaceFields(file: string, name: string): string[] {
   const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -48,6 +49,10 @@ describe("SYNC-01 registry coverage and authority", () => {
     expect(DATABASE_CONTRACTS.ayra_space_fence.records.handling).toBe("split-by-field");
     expect(FENCED_RECORD_CONTRACTS["academy-progress"].domain).toBe("academy");
     expect(DATABASE_CONTRACTS.ayra_game_sync.commits.handling).toBe("transport-only");
+    // SYNC-04: every store of the local sync database is classified, and only those
+    expect(Object.keys(DATABASE_CONTRACTS.ayra_sync_v1).sort()).toEqual([...ALL_STORES].sort());
+    for (const store of ALL_STORES) expect(databaseStoreContract("ayra_sync_v1", store)).toMatchObject({ handling: "transport-only", owner: "space-record" });
+    expect(databaseStoreContract("ayra_sync_v1", "unknown")).toBeNull();
   });
   it("rejects unknown databases/stores and requires a known fenced record", () => {
     expect(databaseStoreContract("__proto__", "records")).toBeNull();
