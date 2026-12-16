@@ -54,7 +54,7 @@ const harness = {
   async commit(n: number, pad = 0): Promise<string> {
     try {
       const intent = pad ? { n, pad: noise(pad) } : { n };
-      const prepared = await store.prepareCommand(scope(), op(n), { domain: "journal", kind: "journal.mutate", entityId: `t${n}`, action: "create", expectedRevision: null }, intent);
+      const prepared = await store.prepareCommand(scope(), op(n), { domain: "journal", kind: "journal.mutate", entityId: `t${n}`, action: "create", expectedRevision: null }, intent, now);
       await store.commitLocalChange(scope(), prepared, now);
       return "ok";
     } catch (e) { return reasonOf(e); }
@@ -98,6 +98,24 @@ const harness = {
   async corruptEntity(n: number) {
     await rawTx("entities", "readwrite", (s) => s.put({ project: ctx.project, account: A, dataEpoch: ctx.dataEpoch, domain: "journal", entityId: `t${n}`, junk: true }));
     return true;
+  },
+  /** Replaces a command's requestHash by another well-formed hex value (review FIX-03). */
+  async tamperHash(n: number) {
+    const c = (await rawTx<Record<string, unknown>>("outbox", "readonly", (s) => s.get(op(n)) as IDBRequest<Record<string, unknown>>))!;
+    await rawTx("outbox", "readwrite", (s) => s.put({ ...c, requestHash: "0".repeat(64) }));
+    return true;
+  },
+  async claimReason() { try { const c = await store.claimNext(scope(), now); return c ? c.operationId : "none"; } catch (e) { return reasonOf(e); } },
+  async quarantineCorrupt() { try { return await store.quarantineCorrupt(scope(), now); } catch (e) { return reasonOf(e); } },
+  /** Damages the account row, then records the server-confirmed deletion (review FIX-01). */
+  async deleteWithDamagedRow() {
+    await rawTx("accounts", "readwrite", (s) => s.put({ project: ctx.project, account: A, junk: true }));
+    try { await store.markAccountDeleted(ctx.project, A); } catch (e) { return reasonOf(e); }
+    const row = await store.readAccount(ctx.project, A);
+    const quarantined = (await store.readQuarantine(ctx.project, A)).map((q) => q.source);
+    let rebind = "ok";
+    try { await store.bindAccount(scope(), now); } catch (e) { rebind = reasonOf(e); }
+    return { deleted: row?.deleted ?? null, quarantined, rebind };
   },
   /** A foreign connection that ignores versionchange (blocks any upgrade until released). */
   async holdForeign() {

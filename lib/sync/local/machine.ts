@@ -11,7 +11,7 @@
  *   conflict|rejected|retired ──abandon──▶ abandoned  (an explicit decision; never automatic)
  *
  * `pending` can never become `applied`: a command is confirmed only by a receipt of a delivery that was recorded first.
- * Only `applied` and `abandoned` may ever be pruned, and only by an explicit call.
+ * Only `applied` (which has a receipt) may ever be pruned, and only by an explicit call.
  */
 import { IMMUTABLE_COMMAND_FIELDS, type CommandState, type OutboxRecord, type RejectionCode } from "./records";
 
@@ -37,7 +37,8 @@ const EDGES: Readonly<Record<CommandState, Partial<Record<CommandEventType, Comm
   abandoned: {},
 });
 
-export const PRUNABLE_STATES: readonly CommandState[] = ["applied", "abandoned"];
+/** Only an applied command may be pruned (its receipt keeps the operationId reserved); an abandoned one has no receipt. */
+export const PRUNABLE_STATES: readonly CommandState[] = ["applied"];
 /** States in which the command may still reach the server (or already has, without a known result). */
 export const OPEN_STATES: readonly CommandState[] = ["pending", "sending", "unknown"];
 

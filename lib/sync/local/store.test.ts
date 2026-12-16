@@ -16,7 +16,7 @@ async function bound() {
   return { ...s, o };
 }
 async function enqueue(t: Awaited<ReturnType<typeof bound>>, n: number, entityId = `t${n}`, intent: unknown = { n }) {
-  const prepared = await t.store.prepareCommand(t.o.scope(), op(n), identity(entityId), intent);
+  const prepared = await t.store.prepareCommand(t.o.scope(), op(n), identity(entityId), intent, t.o.now);
   return t.store.commitLocalChange(t.o.scope(), prepared, t.o.now);
 }
 
@@ -67,12 +67,12 @@ describe("SYNC-04 atomic local change + outbox", () => {
   it("keeps hash and wire immutable: caller mutation, retries and recovery never change them", async () => {
     const t = await bound();
     const intent = { n: 1, nested: { list: [1, 2] } };
-    const prepared = await t.store.prepareCommand(t.o.scope(), op(1), identity("t1"), intent);
+    const prepared = await t.store.prepareCommand(t.o.scope(), op(1), identity("t1"), intent, t.o.now);
     intent.n = 2; intent.nested.list.push(3);
     const c = await t.store.commitLocalChange(t.o.scope(), prepared, t.o.now);
     expect(c.wire).toBe('{"n":1,"nested":{"list":[1,2]}}');
     const first = (await t.store.claimNext(t.o.scope(), t.o.now))!;
-    await t.store.markSendUnknown(t.o.scope(), first.operationId, first.claimId!);
+    await t.store.markSendUnknown(t.o.scope(), first.operationId, first.claimId!, t.o.now);
     const second = (await t.store.claimNext(t.o.scope(), t.o.now))!;
     for (const k of ["operationId", "requestHash", "wire", "canonical", "seq", "createdAt"] as const) expect(second[k]).toBe(c[k]);
     expect(second.attempts).toBe(2); expect(second.claimId).not.toBe(first.claimId);
@@ -155,7 +155,7 @@ describe("SYNC-04 change-feed cursor", () => {
     const t = await bound();
     const p = feedPage(t.o.get(), 0, 4, [{ cursor: 1, entityId: "t1" }, { cursor: 2, entityId: "x" }, { cursor: 3, entityId: "y" }, { cursor: 4, entityId: "t1", tombstone: true }]);
     await t.store.applyChangesPage(p.request, p.page, t.o.now);
-    const prepared = await t.store.prepareCommand(t.o.scope(), op(1), identity("t1", "update", "1"), { n: 1 });
+    const prepared = await t.store.prepareCommand(t.o.scope(), op(1), identity("t1", "update", "1"), { n: 1 }, t.o.now);
     await t.store.commitLocalChange(t.o.scope(), prepared, t.o.now);
     await t.store.claimNext(t.o.scope(), t.o.now);
     await t.store.recordAnswer(t.o.scope(), op(1), conflict(op(1), "revision", "2"), t.o.now); // stale lower revision
@@ -180,7 +180,7 @@ describe("SYNC-04 account and epoch isolation", () => {
     await enqueue(t, 1);
     const old = t.o.scope();
     const claimed = (await t.store.claimNext(old, t.o.now))!;
-    const prepared = await t.store.prepareCommand(old, op(2), identity("t2"), { n: 2 });
+    const prepared = await t.store.prepareCommand(old, op(2), identity("t2"), { n: 2 }, t.o.now);
     t.o.set(guest()); t.o.set(asAccount(B, 2)); t.o.set(asAccount(A, 3));
     expect(await reason(t.store.recordAnswer(old, op(1), applied(op(1), "7"), t.o.now))).toBe("owner_changed");
     expect(await reason(t.store.commitLocalChange(old, prepared, t.o.now))).toBe("owner_changed");
@@ -214,7 +214,7 @@ describe("SYNC-04 account and epoch isolation", () => {
     await enqueue(t, 1);
     const b = liveOwner(asAccount(B, 1));
     await t.store.bindAccount(b.scope(), b.now);
-    await t.store.commitLocalChange(b.scope(), await t.store.prepareCommand(b.scope(), op(50), identity("b1"), { b: 1 }), b.now);
+    await t.store.commitLocalChange(b.scope(), await t.store.prepareCommand(b.scope(), op(50), identity("b1"), { b: 1 }, b.now), b.now);
     expect(await t.store.markAccountDeleted("test-project", A)).toEqual({ retired: 1 });
     expect(await reason(enqueue(t, 2))).toBe("deleted");
     expect(await reason(t.store.bindAccount(t.o.scope(), t.o.now))).toBe("deleted");

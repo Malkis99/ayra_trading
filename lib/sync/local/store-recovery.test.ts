@@ -15,7 +15,7 @@ async function bound() {
   return { ...s, o };
 }
 async function enqueue(t: Awaited<ReturnType<typeof bound>>, n: number, store = t.store) {
-  const prepared = await store.prepareCommand(t.o.scope(), op(n), identity(`t${n}`), { n });
+  const prepared = await store.prepareCommand(t.o.scope(), op(n), identity(`t${n}`), { n }, t.o.now);
   return store.commitLocalChange(t.o.scope(), prepared, t.o.now);
 }
 
@@ -31,7 +31,7 @@ describe("SYNC-04 crash recovery and reopen", () => {
     expect(await reopened.recoverInterrupted(t.o.scope(), 0, t.o.now)).toBe(1);
     const retry = (await reopened.claimNext(t.o.scope(), t.o.now))!;
     expect([retry.operationId, retry.requestHash, retry.wire, retry.attempts]).toEqual([claimed.operationId, claimed.requestHash, claimed.wire, 2]);
-    expect((await reopened.markSendUnknown(t.o.scope(), op(1), claimed.claimId!)).superseded).toBe(true); // the dead attempt cannot settle it
+    expect((await reopened.markSendUnknown(t.o.scope(), op(1), claimed.claimId!, t.o.now)).superseded).toBe(true); // the dead attempt cannot settle it
     await reopened.recordAnswer(t.o.scope(), op(1), applied(op(1), "3", "5", "replay"), t.o.now);
     expect((await reopened.readQueue(t.o.scope())).commands[0]).toMatchObject({ state: "applied", attempts: 2 });
   });

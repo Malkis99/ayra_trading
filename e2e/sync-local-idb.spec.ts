@@ -146,6 +146,21 @@ for (const [engine, type] of ENGINES) {
       await context.close();
     });
 
+    test("review: a wrong but well-formed requestHash is never claimed; deletion with a damaged account row is atomic and final", async () => {
+      const context = await fresh();
+      const page = await harnessPage(context);
+      expect(await call(page, "open")).toBe("ok");
+      expect(await call(page, "commitMany", 1, 2)).toEqual(["ok", "ok"]);
+      await call(page, "tamperHash", 1);
+      expect(await call(page, "claimReason")).toBe("corrupt"); // SHA-256 by the browser's Web Crypto
+      expect(await call(page, "quarantineCorrupt")).toBe(1);
+      expect(await call(page, "claimReason")).toBe("20000000-0000-4000-8000-000000000002");
+      expect(await call(page, "deleteWithDamagedRow")).toEqual({ deleted: true, quarantined: ["outbox", "accounts"], rebind: "deleted" }); // insertion order
+      await page.reload(); await page.addScriptTag({ content: bundle });
+      expect(await call(page, "open")).toBe("deleted"); // the mark survives a reload
+      await context.close();
+    });
+
     test("quota exceeded: the failing transaction is rolled back whole", async () => {
       test.skip(engine !== "chromium", `${engine}: no quota control in Playwright — covered in Chromium (real) and unit (injected)`);
       const context = await fresh();

@@ -59,8 +59,9 @@ conflict|rejected|retired ──abandon──▶ abandoned   (только яв�
 - Других переходов нет; таблица переходов проверяется тестом целиком.
 - `pending` не может стать `applied`: подтверждение — только receipt после зафиксированной отправки.
 - Результат устаревшей попытки (`claimId` другой) не завершает новую.
-- Удалять можно только `applied`/`abandoned` и только явным `pruneSettled`. Receipt остаётся: `operationId` никогда
-  не используется повторно.
+- Удалять можно только `applied` с сохранённым receipt и только явным `pruneSettled`. Receipt остаётся, поэтому
+  `operationId` никогда не используется повторно. `abandoned` и все остальные команды остаются в outbox: у них нет
+  receipt, и иначе ничто не резервировало бы их `operationId` (ревью FIX-02). Автоматического GC/retention нет.
 
 ## 4. Границы транзакций
 
@@ -70,10 +71,15 @@ conflict|rejected|retired ──abandon──▶ abandoned   (только яв�
 | `recordAnswer` | receipt + состояние команды + проверенные серверные метаданные сущности |
 | `applyChangesPage` | метаданные всех записей страницы (ревизия/tombstone, `stale`) + cursor |
 | `switchEpoch` | retire команд старых epoch + удаление их производного кэша и cursor + новый epoch аккаунта |
-| `markAccountDeleted` | add-only метка + retire всех незавершённых команд |
-| `eraseAccount` | все записи аккаунта во всех stores (строка аккаунта остаётся только как метка удаления) |
+| `markAccountDeleted` | add-only метка + retire всех незавершённых команд + повреждённая строка аккаунта в карантин (ревью FIX-01) |
+| `eraseAccount` | все записи аккаунта во всех stores (строка аккаунта остаётся только как метка удаления); нечитаемая строка аккаунта → `corrupt`, ничего не стирается |
 
 - Хеширование (`prepareCommand`) — до транзакции. Внутри транзакций нет сети, таймеров и digest.
+- **Целостность hash (ревью FIX-03).** `claimNext` в два шага: (1) вне транзакции SHA-256 `canonical` каждой открытой
+  команды epoch сравнивается с `requestHash`; (2) в одной readwrite-транзакции следующая доставляемая команда должна
+  совпадать с записью, проверенной на шаге 1 (все неизменяемые поля). Неверный hash → `corrupt`, команда не
+  становится `sending`; запись, изменённая между шагами, не захватывается. `readQueue` считает такие команды
+  повреждёнными, `quarantineCorrupt` переносит их в карантин (повторно проверив неизменность внутри транзакции).
 - Любая ошибка (quota, constraint, повреждение, отказ fence) откатывает всю транзакцию. Durability — `strict`, где браузер
   поддерживает подсказку.
 - Cursor продвигается только если страница начинается ровно с сохранённого cursor (иначе `cursor_mismatch`:
@@ -85,6 +91,14 @@ conflict|rejected|retired ──abandon──▶ abandoned   (только яв�
 - Каждая запись по владельцу получает синхронный `now()` и проверяет его **внутри** транзакции перед записью
   (`syncAnswerBelongs`/`commandAnswerBelongs`/`changesReplyBelongs` SYNC-01/03B). После A → Guest → B → A, reset или
   удаления поздний вызов или ответ прежнего контекста отвергается (`owner_changed`) и ничего не пишет.
+- Ревью FIX-04: **каждый** изменяющий метод по владельцу (`commitLocalChange`, `claimNext`, `markSendUnknown`,
+  `recordAnswer`, `recordRejection`, `recoverInterrupted`, `abandon`, `pruneSettled`, `applyChangesPage`,
+  `quarantineCorrupt`) проверяет внутри транзакции и fence владельца, и сохранённое состояние аккаунта: метку
+  удаления (`deleted`) и сохранённый epoch (`epoch_stale`/`epoch_mismatch`). Поэтому вкладка с устаревшим контекстом
+  ничего не меняет после смены epoch или удаления в другом соединении. `prepareCommand` проверяет владельца до и
+  после асинхронного hash.
+- Ревью FIX-05: `readReceipt` возвращает receipt только текущего epoch scope; receipts старых epoch этим путём не
+  читаются (отдельный исторический архив архитектурой не требуется).
 - Другой epoch никогда не принимается неявно: меньший → `epoch_stale`, больший → только явный `switchEpoch`.
 - Команды старого epoch становятся `retired`: они сохранены, не отправляются и не переносятся в новый epoch.
 - Метка удаления только добавляется; любая последующая запись аккаунта → `deleted`.
@@ -113,6 +127,8 @@ conflict|rejected|retired ──abandon──▶ abandoned   (только яв�
   upgrade, перезапуск браузера (persistent profile). Реальная quota — только Chromium (CDP
   `Storage.overrideQuotaForOrigin`); у Firefox/WebKit в Playwright нет управления quota — в unit она инъецируется.
 - Мутационный RED: 11 мутантов, каждый пойман.
+- Ревью: `lib/sync/local/store-review.test.ts` (11 тестов, 9 RED на `76da516`) и браузерный тест «review» во всех
+  трёх движках (RED на `76da516`: команда с подменённым hash захватывалась).
 
 ## 8. Не входит в SYNC-04
 

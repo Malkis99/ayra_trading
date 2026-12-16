@@ -38,6 +38,8 @@ export interface SyncLocalOptions extends Omit<OpenOptions, "onClosed"> {
   readonly clock?: () => number;
   /** random id source for delivery claims */
   readonly newId?: () => string;
+  /** SHA-256 (Web Crypto by default); tests inject one to act during the asynchronous hash */
+  readonly digest?: (bytes: Uint8Array) => Promise<ArrayBuffer>;
 }
 
 /** A command hashed OUTSIDE any transaction: identity, hash and the immutable wire, frozen. */
@@ -76,6 +78,24 @@ export function newOperationId(): string {
 }
 
 const big = (v: ServerCounter) => BigInt(v);
+const webDigest = (bytes: Uint8Array): Promise<ArrayBuffer> => {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return Promise.reject(new SyncStoreError("unavailable", "Web Crypto is not available"));
+  return subtle.digest("SHA-256", new Uint8Array(bytes));
+};
+/** The next deliverable command: pending/unknown, lowest seq, no earlier unsettled command on its entity. */
+function deliverable(mine: readonly OutboxRecord[], dataEpoch: ServerCounter): OutboxRecord | null {
+  const blockedEntities = new Set<string>();
+  for (const c of mine) {
+    if (c.dataEpoch !== dataEpoch) continue;
+    const entity = JSON.stringify([c.domain, c.entityId]);
+    if ((c.state === "pending" || c.state === "unknown") && !blockedEntities.has(entity)) return c;
+    if (c.state !== "applied" && c.state !== "abandoned" && c.state !== "retired") blockedEntities.add(entity);
+  }
+  return null;
+}
+/** How many times claimNext re-verifies when a command it has not verified yet appeared between its two steps. */
+const CLAIM_ATTEMPTS = 5;
 const ownerKey = (project: string, account: string) => IDBKeyRange.only([project, account]);
 const err = (reason: ConstructorParameters<typeof SyncStoreError>[0], message?: string) => new SyncStoreError(reason, message);
 
@@ -143,9 +163,17 @@ export class SyncLocalStore {
   private connection: Promise<IDBDatabase> | null = null;
   private readonly clock: () => number;
   private readonly newId: () => string;
+  private readonly digest: (bytes: Uint8Array) => Promise<ArrayBuffer>;
   constructor(private readonly options: SyncLocalOptions) {
     this.clock = options.clock ?? (() => Date.now());
     this.newId = options.newId ?? newOperationId;
+    this.digest = options.digest ?? webDigest;
+  }
+
+  /** SHA-256 of the stored canonical text equals the stored requestHash (async: never inside a transaction). */
+  private async hashHolds(c: OutboxRecord): Promise<boolean> {
+    const sum = new Uint8Array(await this.digest(new TextEncoder().encode(c.canonical)));
+    return Array.from(sum, (b) => b.toString(16).padStart(2, "0")).join("") === c.requestHash;
   }
 
   private database(): Promise<IDBDatabase> {
@@ -216,10 +244,12 @@ export class SyncLocalStore {
   }
 
   /** Hash v1 of the command (SYNC-03B snapshot): async, OUTSIDE any transaction. The wire is fixed from here on. */
-  async prepareCommand(scope: AccountSyncScope, operationId: string, identity: CommandIdentity, intent: unknown): Promise<PreparedCommand> {
+  async prepareCommand(scope: AccountSyncScope, operationId: string, identity: CommandIdentity, intent: unknown, now: OwnerNow): Promise<PreparedCommand> {
     validScope(scope);
     if (!isOperationId(operationId)) throw err("invalid", "operationId must be a lowercase UUID");
-    const hashed = await hashRequest(identity, intent);
+    ownerHolds(scope, now);
+    const hashed = await hashRequest(identity, intent, this.digest);
+    ownerHolds(scope, now); // the owner may have changed during the asynchronous hash
     return Object.freeze({ project: scope.project, account: scope.account, dataEpoch: scope.dataEpoch, operationId, identity: hashed.identity,
       hashVersion: hashed.version, requestHash: hashed.hash, canonical: hashed.canonical, wire: hashed.wire });
   }
@@ -257,34 +287,45 @@ export class SyncLocalStore {
    * Claims the next deliverable command of the scope (pending or unknown, lowest seq, and no earlier unsettled command
    * on the same entity) for one delivery attempt. Does not send anything. Null = nothing deliverable now.
    */
-  claimNext(scope: AccountSyncScope, now: OwnerNow): Promise<OutboxRecord | null> {
+  async claimNext(scope: AccountSyncScope, now: OwnerNow): Promise<OutboxRecord | null> {
     validScope(scope);
-    return this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
+    const read = async (tx: IDBTransaction) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const { mine, corrupt } = await scanOutbox(tx, scope.project, scope.account);
       ownerHolds(scope, now);
       if (corrupt) throw err("corrupt", "Corrupt outbox records: delivery is stopped until they are quarantined");
-      const blockedEntities = new Set<string>();
-      for (const c of mine) {
-        if (c.dataEpoch !== scope.dataEpoch) continue;
-        const entity = `${c.domain}\u0000${c.entityId}`;
-        if ((c.state === "pending" || c.state === "unknown") && !blockedEntities.has(entity)) {
-          const t = transition(c, { type: "claim", claimId: this.newId(), at: this.clock() });
-          if (!t.ok) throw err("transition");
-          await this.putCommand(tx, c, t.record);
-          return t.record;
-        }
-        if (c.state !== "applied" && c.state !== "abandoned" && c.state !== "retired") blockedEntities.add(entity);
+      return mine;
+    };
+    for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
+      // 1. SHA-256 of every open command of the epoch, outside any transaction (other tabs may claim meanwhile)
+      const verified = new Map<string, { readonly record: OutboxRecord; readonly ok: boolean }>();
+      for (const c of await this.run([STORE.accounts, STORE.outbox], "readonly", read)) {
+        if (c.dataEpoch === scope.dataEpoch && (c.state === "pending" || c.state === "unknown")) verified.set(c.operationId, { record: c, ok: await this.hashHolds(c) });
       }
-      return null;
-    });
+      // 2. one transaction: the next deliverable command must be exactly a record verified in step 1
+      const result = await this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
+        const current = deliverable(await read(tx), scope.dataEpoch);
+        if (!current) return { claimed: null, retry: false };
+        const check = verified.get(current.operationId);
+        if (!check || !sameImmutable(check.record, current)) return { claimed: null, retry: true }; // new or changed since step 1
+        if (!check.ok) throw err("corrupt", "The stored requestHash does not match the canonical text");
+        const t = transition(current, { type: "claim", claimId: this.newId(), at: this.clock() });
+        if (!t.ok) throw err("transition");
+        await this.putCommand(tx, current, t.record);
+        return { claimed: t.record, retry: false };
+      });
+      if (!result.retry) return result.claimed;
+    }
+    return null;
   }
 
   /** The delivery attempt ended without a known result (network error, timeout): `unknown`, retried with the same id. */
-  markSendUnknown(scope: AccountSyncScope, operationId: string, claimId: string): Promise<{ readonly superseded: boolean }> {
+  markSendUnknown(scope: AccountSyncScope, operationId: string, claimId: string, now: OwnerNow): Promise<{ readonly superseded: boolean }> {
     validScope(scope);
-    return this.run([STORE.outbox], "readwrite", async (tx) => {
+    return this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
+      requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const c = await this.readCommand(tx, scope, operationId);
+      ownerHolds(scope, now);
       const t = transition(c, { type: "send_unknown", claimId, at: this.clock() });
       if (!t.ok) { if (t.reason === "superseded") return { superseded: true }; throw err("transition"); }
       await this.putCommand(tx, c, t.record);
@@ -340,7 +381,8 @@ export class SyncLocalStore {
   recordRejection(scope: AccountSyncScope, operationId: string, claimId: string, code: RejectionCode, now: OwnerNow): Promise<OutboxRecord> {
     validScope(scope);
     if (!REJECTION_CODES.includes(code)) throw err("invalid", "Unknown rejection code");
-    return this.run([STORE.outbox], "readwrite", async (tx) => {
+    return this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
+      requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const c = await this.readCommand(tx, scope, operationId);
       ownerHolds(scope, now);
       const t = transition(c, { type: "rejected", claimId, code, at: this.clock() });
@@ -375,7 +417,8 @@ export class SyncLocalStore {
   /** An explicit decision to give up a conflicted, rejected or retired command (never automatic). */
   abandon(scope: AccountSyncScope, operationId: string, now: OwnerNow): Promise<OutboxRecord> {
     validScope(scope);
-    return this.run([STORE.outbox], "readwrite", async (tx) => {
+    return this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
+      requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const c = await this.readCommand(tx, scope, operationId, true);
       ownerHolds(scope, now);
       const t = transition(c, { type: "abandon", at: this.clock() });
@@ -385,14 +428,22 @@ export class SyncLocalStore {
     });
   }
 
-  /** Explicitly removes settled commands (applied/abandoned). Receipts stay: an operationId is never reusable. */
+  /**
+   * Explicitly removes applied commands whose receipt is stored: the receipt keeps the operationId reserved. Abandoned
+   * (and every other) command stays in the outbox, since nothing else would reserve its operationId. No automatic GC.
+   */
   pruneSettled(scope: AccountSyncScope, now: OwnerNow): Promise<number> {
     validScope(scope);
-    return this.run([STORE.outbox], "readwrite", async (tx) => {
+    return this.run([STORE.accounts, STORE.outbox, STORE.receipts], "readwrite", async (tx) => {
+      requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const { mine } = await scanOutbox(tx, scope.project, scope.account);
       ownerHolds(scope, now);
       let n = 0;
-      for (const c of mine) if (PRUNABLE_STATES.includes(c.state)) { await idbDelete(tx.objectStore(STORE.outbox), c.operationId); n++; }
+      for (const c of mine) {
+        if (!PRUNABLE_STATES.includes(c.state) || (await idbGet(tx.objectStore(STORE.receipts), c.operationId)) === undefined) continue;
+        await idbDelete(tx.objectStore(STORE.outbox), c.operationId);
+        n++;
+      }
       return n;
     });
   }
@@ -460,14 +511,16 @@ export class SyncLocalStore {
       if (raw === undefined) return null;
       const row = decodeReceipt(raw);
       if (!row) throw err("corrupt", "Corrupt receipt record");
-      return row.project === scope.project && row.account === scope.account ? row : null;
+      return row.project === scope.project && row.account === scope.account && row.dataEpoch === scope.dataEpoch ? row : null;
     });
   }
   readQueue(scope: AccountSyncScope): Promise<QueueView> {
     validScope(scope);
-    return this.run([STORE.outbox], "readonly", async (tx) => {
-      const { mine, corrupt } = await scanOutbox(tx, scope.project, scope.account);
-      return Object.freeze({ commands: mine.filter((c) => c.dataEpoch === scope.dataEpoch), otherEpochs: mine.filter((c) => c.dataEpoch !== scope.dataEpoch), corrupt });
+    return this.run([STORE.outbox], "readonly", (tx) => scanOutbox(tx, scope.project, scope.account)).then(async ({ mine, corrupt }) => {
+      const valid: OutboxRecord[] = [];
+      let damaged = corrupt;
+      for (const c of mine) { if (await this.hashHolds(c)) valid.push(c); else damaged++; }
+      return Object.freeze({ commands: valid.filter((c) => c.dataEpoch === scope.dataEpoch), otherEpochs: valid.filter((c) => c.dataEpoch !== scope.dataEpoch), corrupt: damaged });
     });
   }
   readQuarantine(project: string, account: string): Promise<QuarantineRecord[]> {
@@ -479,15 +532,28 @@ export class SyncLocalStore {
    * Moves every undecodable record of this owner (or of no attributable owner) from every store to quarantine, with its
    * raw value, in one transaction. Nothing is repaired or guessed; delivery resumes only over valid records.
    */
-  quarantineCorrupt(scope: AccountSyncScope, now: OwnerNow): Promise<number> {
+  async quarantineCorrupt(scope: AccountSyncScope, now: OwnerNow): Promise<number> {
     validScope(scope);
     const decoders: Partial<Record<StoreName, (v: unknown) => unknown>> = {
       accounts: decodeAccount, entities: decodeEntity, outbox: decodeOutbox, receipts: decodeReceipt, cursors: decodeCursor,
     };
+    // decodable commands whose stored hash is wrong: SHA-256 outside the transaction, re-checked inside it
+    const { mine } = await this.run([STORE.outbox], "readonly", (tx) => scanOutbox(tx, scope.project, scope.account));
+    const wrongHash: OutboxRecord[] = [];
+    for (const c of mine) if (!(await this.hashHolds(c))) wrongHash.push(c);
     return this.run(ALL_STORES, "readwrite", async (tx) => {
+      const rawAccount = await idbGet(tx.objectStore(STORE.accounts), [scope.project, scope.account]);
+      const account = rawAccount === undefined ? null : decodeAccount(rawAccount);
+      // a readable account row must be live at this epoch; an unreadable one is exactly what may need quarantine
+      if (rawAccount === undefined || account) requireBound(account, scope);
       const found: Array<[StoreName, IDBValidKey, unknown]> = [];
       for (const [name, decode] of Object.entries(decoders) as Array<[StoreName, (v: unknown) => unknown]>) {
         for (const [key, raw] of await idbEntries(tx.objectStore(name))) if (!decode(raw) && !notMine(raw, scope.project, scope.account)) found.push([name, key, raw]);
+      }
+      for (const bad of wrongHash) {
+        const raw = await idbGet(tx.objectStore(STORE.outbox), bad.operationId);
+        const current = raw === undefined ? null : decodeOutbox(raw);
+        if (current && sameImmutable(current, bad)) found.push([STORE.outbox, bad.operationId, raw]); // still the verified-wrong record
       }
       ownerHolds(scope, now);
       const at = this.clock();
@@ -506,7 +572,7 @@ export class SyncLocalStore {
    */
   markAccountDeleted(project: string, account: string): Promise<{ readonly retired: number }> {
     if (!isProjectKey(project) || !isUserId(account) || account !== account.toLowerCase()) throw err("invalid");
-    return this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
+    return this.run([STORE.accounts, STORE.outbox, STORE.quarantine], "readwrite", async (tx) => {
       const raw = await idbGet(tx.objectStore(STORE.accounts), [project, account]);
       const row = raw === undefined ? null : decodeAccount(raw);
       const { mine } = await scanOutbox(tx, project, account);
@@ -533,6 +599,9 @@ export class SyncLocalStore {
   eraseAccount(project: string, account: string): Promise<void> {
     if (!isProjectKey(project) || !isUserId(account) || account !== account.toLowerCase()) throw err("invalid");
     return this.run(ALL_STORES, "readwrite", async (tx) => {
+      const rawRow = await idbGet(tx.objectStore(STORE.accounts), [project, account]);
+      // an unreadable row could be a deletion mark: never erase it (or the account) blindly; fail closed
+      if (rawRow !== undefined && !decodeAccount(rawRow)) throw err("corrupt", "Corrupt account record: mark the deletion or quarantine it first");
       for (const name of [STORE.entities, STORE.outbox, STORE.receipts, STORE.cursors, STORE.quarantine] as const) {
         for (const [key] of await idbEntries(tx.objectStore(name).index("byOwner"), ownerKey(project, account))) await idbDelete(tx.objectStore(name), key);
       }
