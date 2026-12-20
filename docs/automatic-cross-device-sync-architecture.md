@@ -461,3 +461,9 @@ Receipts, ревизии сущностей, tombstones, курсор аккау
 Клиентский request hash v1, read-only `public.sync_changes` (миграция 0030) и `GET /api/sync/changes` с клиентским
 декодером страницы и защитой от поздних ответов. Без write RPC и без применения доменных изменений:
 [SYNC-03B report](sync-03b-protocol-api.md). Не применено к Production.
+
+### SYNC-04 (16.12.2026)
+
+Атомарный IndexedDB cache и outbox (`ayra_sync_v1`, `lib/sync/local`): изменение + команда, receipt + состояние,
+изменения сервера + cursor — каждое одна транзакция; изоляция project/UID/epoch, строгая state machine, восстановление
+и карантин. Не подключено к runtime, без автоматической отправки: [SYNC-04 report](sync-04-local-store.md).

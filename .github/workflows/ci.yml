@@ -234,7 +234,12 @@ jobs:
       - name: Run shard of the suite
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/${{ matrix.suite }}-${{ matrix.shard }}.json
-        run: npx playwright test -c ${{ matrix.config }} --shard=${{ matrix.shard }}/${{ matrix.total }} --reporter=list,json
+          # The container runs as root while the runner mounts HOME=/github/home owned by another uid; Firefox refuses to
+          # start as root with a HOME it does not own. Playwright's guidance for its image run as root: HOME=/root.
+          HOME: /root
+        run: |
+          echo "container user: $(id -un) ($(id -u)); HOME=$HOME owned by $(stat -c '%U (%u)' "$HOME"); /github/home owned by $(stat -c '%U (%u)' /github/home)"
+          npx playwright test -c ${{ matrix.config }} --shard=${{ matrix.shard }}/${{ matrix.total }} --reporter=list,json
       - name: Upload shard report
         if: always()
         uses: actions/upload-artifact@v4
