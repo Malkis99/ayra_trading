@@ -32,6 +32,31 @@ const transport: SyncTransport = {
 const store = createSyncLocalStore({ idb: indexedDB });
 let coordinator: SyncCoordinator | null = null;
 
+/** The network the coordinator listens to (the test flips it) and a gate that parks the lease acquisition. */
+let online = true;
+const listeners = new Set<() => void>();
+const network = { isOnline: () => online, subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; } };
+const gate = { on: false, reached: false, open: () => undefined as void, wait: Promise.resolve() as Promise<void> };
+const gatedStore = new Proxy(store, {
+  get(target, key) {
+    const value = (target as unknown as Record<string | symbol, unknown>)[key];
+    if (typeof value !== "function") return value;
+    if (key === "acquireLease") return async (...args: unknown[]) => { if (gate.on) { gate.reached = true; await gate.wait; } return (value as (...a: unknown[]) => unknown).apply(target, args); };
+    return (value as (...a: unknown[]) => unknown).bind(target);
+  },
+});
+let stopping: Promise<unknown> | null = null;
+const rawLeasePut = (value: unknown) => new Promise<void>((resolve, reject) => {
+  const open = indexedDB.open("ayra_sync_v1");
+  open.onsuccess = () => {
+    const db = open.result, tx = db.transaction("leases", "readwrite");
+    tx.objectStore("leases").put(value);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  };
+  open.onerror = () => reject(open.error);
+});
+
 const harness = {
   async bind() { try { await store.bindAccount(scope(), now); return "ok"; } catch (e) { return reasonOf(e); } },
   async enqueue(from: number, count: number) {
@@ -42,11 +67,34 @@ const harness = {
     return true;
   },
   start(config: Partial<SyncRuntimeConfig>) {
-    coordinator = createSyncCoordinator({ store, transport, now, config });
+    coordinator = createSyncCoordinator({ store: gatedStore, transport, now, config, network });
     coordinator.start();
     return true;
   },
   async stop() { await coordinator?.stop(); return coordinator?.status().state ?? null; },
+  /** FIX-01: park the next lease acquisition, then stop() while it is in progress. */
+  parkAcquisition() {
+    let open!: () => void;
+    gate.wait = new Promise<void>((r) => { open = r; });
+    gate.open = open; gate.on = true; gate.reached = false;
+    return true;
+  },
+  acquisitionParked() { return gate.reached; },
+  beginStop() { stopping = coordinator!.stop(); return true; },
+  async finishStop() { gate.on = false; gate.open(); await stopping; return coordinator?.status().state ?? null; },
+  /** FIX-02: the browser goes offline / online. */
+  setOnline(next: boolean) { online = next; [...listeners].forEach((l) => l()); return true; },
+  /** FIX-04: several lease terms, a claim made in the last one, then the lease record is damaged. */
+  async threeTermsThenDamage() {
+    let fence = await store.acquireLease(scope(), "holder-term-0001", null, now);
+    for (const holder of ["holder-term-0002", "holder-term-0003"]) { await store.releaseLease(fence); fence = await store.acquireLease(scope(), holder, null, now); }
+    const claimed = await store.claimNext(scope(), now, fence);
+    await rawLeasePut({ project: ctx.project, account: A, holder: 42, token: 3, beat: "x" });
+    let readable = "yes";
+    try { await store.readLease(ctx.project, A); } catch (e) { readable = reasonOf(e); }
+    return { token: fence.token, claim: claimed?.claimId?.split(".")[0] ?? null, readable };
+  },
+  async quarantine() { return store.quarantineCorrupt(scope(), now); },
   status() { return coordinator?.status() ?? null; },
   async states() { return (await store.readQueue(scope())).commands.map((c) => [c.operationId.slice(-3), c.state] as const); },
   async lease() { const l = await store.readLease(ctx.project, A); return l ? { token: l.token, held: l.holder !== null } : null; },

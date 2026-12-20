@@ -22,6 +22,7 @@ export class LeaseKeeper {
   private lastRenewAt = 0;
   private observed: Observation | null = null;
   private freshTerm = false;
+  private closed = false;
 
   constructor(
     private readonly store: SyncLocalStore,
@@ -46,16 +47,25 @@ export class LeaseKeeper {
     return fresh;
   }
 
+  /** After close() nothing is acquired or renewed any more; a lease that lands afterwards is given back at once. */
+  close(): void {
+    this.closed = true;
+  }
+
   /** One leadership step: renew when due, or observe and take the lease when free or stale. */
   async tick(): Promise<"leader" | "follower"> {
+    if (this.closed) return "follower";
     if (this.fence && !this.holds()) this.fence = null; // expired locally (e.g. this tab was frozen): never act on it
     if (this.fence) {
       if (this.monotonic() - this.lastRenewAt >= this.config.leaseRenewMs) await this.heartbeat();
       return this.fence ? "leader" : "follower";
     }
     const row = await this.store.readLease(this.scope.project, this.scope.account);
+    if (this.closed) return "follower"; // stopped while the lease was being read: do not take it
     const at = this.monotonic();
-    if (!row || row.holder === null || row.holder === this.holder) return this.acquire(null, at);
+    if (!row || row.holder === null) return this.acquire(null, at);
+    // our own record that we no longer hold (it expired locally): taking it over is a NEW term, never the old one again
+    if (row.holder === this.holder) return this.acquire({ token: row.token, beat: row.beat }, at);
     const o = this.observed;
     if (!o || o.holder !== row.holder || o.token !== row.token || o.beat !== row.beat) {
       this.observed = { holder: row.holder, token: row.token, beat: row.beat, since: at };
@@ -93,10 +103,12 @@ export class LeaseKeeper {
 
   private async acquire(expected: { token: number; beat: number } | null, at: number): Promise<"leader" | "follower"> {
     try {
-      this.fence = await this.store.acquireLease(this.scope, this.holder, expected, this.now);
+      const fence = await this.store.acquireLease(this.scope, this.holder, expected, this.now);
+      this.fence = fence;
       this.lastRenewAt = at;
       this.observed = null;
       this.freshTerm = true;
+      if (this.closed) { await this.release(); return "follower"; } // stopped while the takeover was committing
       return "leader";
     } catch (e) {
       if (e instanceof SyncStoreError && e.reason === "lease_held") { this.observed = null; return "follower"; }

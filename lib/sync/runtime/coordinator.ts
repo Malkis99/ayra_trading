@@ -4,7 +4,12 @@
  *
  * Lifecycle: start() → IDLE → (OFFLINE | FOLLOWER | LEADER ⇄ SYNCING ⇄ BACKOFF) → BLOCKED | STOPPED.
  * - Exactly one timer is pending at a time (plus the leader's heartbeat timer); stop() clears both, aborts the request
- *   in flight, releases the lease, and no callback runs afterwards. Cycles never overlap (single-flight + re-run flag).
+ *   in flight, releases the lease (also one whose acquisition was still committing), and no callback runs afterwards.
+ *   Cycles never overlap (single-flight + re-run flag). An instance that was stopped or blocked never creates a resource.
+ * - Going offline aborts the cycle's requests at once (their commands become `unknown`, never lost), starts no new
+ *   request, and gives the lease back; coming online resumes with the SAME operations (the server replays, no 2nd effect).
+ * - A claim left in `sending` by a failed settling write is recovered by the leader between cycles (never while its
+ *   request is in flight): see delivery.ts.
  * - Bound to the scope captured at start(): when the live owner context differs (A → Guest → B, a new generation, a
  *   reset, logout) the coordinator stops itself; every store write is ALSO owner-fenced inside its transaction, so a
  *   late step of a stale coordinator cannot write into the new scope.
@@ -14,7 +19,7 @@
 import { newOperationId, type OwnerNow, type SyncLocalStore } from "../local/store";
 import { captureSyncScope, type AccountSyncScope } from "../scope";
 import { syncRuntimeConfig, type SyncRuntimeConfig } from "./config";
-import { deliverCycle } from "./delivery";
+import { deliverCycle, newDeliveryState } from "./delivery";
 import { feedCycle } from "./feed";
 import { LeaseKeeper } from "./leadership";
 import { fromStoreError, guarded, type StepOutcome, type StopReason } from "./outcome";
@@ -65,7 +70,10 @@ export class SyncCoordinator {
   private nextRunAt: number | null = null;
   private cycle: Promise<void> | null = null;
   private rerun = false;
-  private controller = new AbortController();
+  private cycleAbort: AbortController | null = null;
+  private readonly delivery = newDeliveryState();
+  /** a new lease term (or a failed settle) needs the orphaned `sending` claims recovered; cleared only when that succeeded */
+  private recovery = false;
   private failures = 0;
   private backoffUntil: number | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -83,7 +91,7 @@ export class SyncCoordinator {
 
   /** Starts once; a second call is a no-op (also after stop: create a new coordinator instead). */
   start(): void {
-    if (this.started) return;
+    if (this.started || this.terminal) return; // a stopped or blocked instance never builds anything again
     this.started = true;
     let owner;
     try { owner = this.options.now(); } catch { owner = null; }
@@ -91,7 +99,7 @@ export class SyncCoordinator {
     if (!scope) { this.finish("BLOCKED", "no_scope"); return; }
     this.scope = scope;
     this.lease = new LeaseKeeper(this.options.store, scope, this.holder, this.options.now, this.monotonic, this.config);
-    this.unsubscribe = this.network.subscribe(() => this.kick());
+    this.unsubscribe = this.network.subscribe(() => this.onNetwork());
     this.schedule(0);
   }
 
@@ -100,6 +108,7 @@ export class SyncCoordinator {
     if (!this.terminal) this.finish("STOPPED", "stopped");
     await this.cycle;
     await this.releasing;
+    await this.lease?.release(); // idempotent: gives back a lease that was committed while the cycle was winding down
   }
 
   /** A hint (reconnect, focus, a local commit): run as soon as possible, never concurrently. */
@@ -107,6 +116,13 @@ export class SyncCoordinator {
     if (!this.started || this.terminal) return;
     if (!this.ownerStill()) { this.finish("STOPPED", "owner_changed"); return; } // aborts a request in flight at once
     this.schedule(0);
+  }
+
+  /** online/offline: going offline aborts the requests of the running cycle at once; either way a new step follows. */
+  private onNetwork(): void {
+    if (!this.started || this.terminal) return;
+    if (!this.network.isOnline()) this.cycleAbort?.abort();
+    this.kick();
   }
 
   status(): CoordinatorStatus {
@@ -137,10 +153,13 @@ export class SyncCoordinator {
 
   private run(): Promise<void> {
     if (this.cycle) { this.rerun = true; return this.cycle; }
-    this.cycle = this.step()
+    const abort = new AbortController();
+    this.cycleAbort = abort;
+    this.cycle = this.step(abort.signal)
       .catch((e) => this.apply(fromStoreError(e)))
       .finally(() => {
         this.cycle = null;
+        if (this.cycleAbort === abort) this.cycleAbort = null;
         if (this.rerun && !this.terminal) { this.rerun = false; this.schedule(0); }
       });
     return this.cycle;
@@ -153,7 +172,7 @@ export class SyncCoordinator {
     return current !== null && this.scope !== null && sameScope(current, this.scope);
   }
 
-  private async step(): Promise<void> {
+  private async step(signal: AbortSignal): Promise<void> {
     if (this.terminal || !this.scope || !this.lease) return;
     if (!this.ownerStill()) { this.finish("STOPPED", "owner_changed"); return; }
     if (!this.network.isOnline()) {
@@ -164,27 +183,34 @@ export class SyncCoordinator {
       return;
     }
     const role = await this.lease.tick();
-    if (this.terminal) return;
+    if (this.terminal || signal.aborted) return; // stopped or went offline meanwhile: the next step decides what to do
     if (role === "follower") { this.stopBeat(); this.setState("FOLLOWER"); this.schedule(this.config.leaseCheckMs); return; }
     this.startBeat();
     const waitMs = this.backoffUntil === null ? 0 : this.backoffUntil - this.monotonic();
     if (waitMs > 0) { this.setState("BACKOFF"); this.schedule(waitMs); return; }
     this.setState("SYNCING");
-    await this.work();
+    await this.work(signal);
   }
 
-  private async work(): Promise<void> {
+  private async work(signal: AbortSignal): Promise<void> {
     const scope = this.scope!, lease = this.lease!, { store, transport, now } = this.options;
     const fence = () => lease.current();
-    if (lease.takeFreshTerm()) {
+    if (lease.takeFreshTerm()) this.recovery = true;
+    if (this.recovery || this.delivery.dirty) {
+      // every `sending` claim that is not one of OUR requests in flight is orphaned (dead leader, failed settle): back to
+      // `unknown`, resent later with the same operation. Cycles never overlap, so nothing live is taken over.
       const f = fence();
-      const r = f ? await guarded(() => store.recoverInterrupted(scope, this.config.recoverAfterMs, now, f)) : null;
-      if (r && !r.ok) { this.apply(r.outcome); return; }
+      if (!f) { this.apply({ kind: "lease_lost" }); return; }
+      const r = await guarded(() => store.recoverInterrupted(scope, this.config.recoverAfterMs, now, f, this.delivery.inFlight));
+      if (!r.ok) { this.apply(r.outcome); return; } // still flagged: the next cycle retries it
+      this.recovery = false;
+      this.delivery.dirty = false;
     }
-    const common = { store, transport, scope, now, fence, signal: this.controller.signal, timers: this.timers, config: this.config };
+    if (signal.aborted) return;
+    const common = { store, transport, scope, now, fence, signal, timers: this.timers, config: this.config };
     const feed = await feedCycle(common);
     if (feed.kind !== "done") { this.apply(feed); return; }
-    const delivery = await deliverCycle(common);
+    const delivery = await deliverCycle({ ...common, state: this.delivery });
     if (delivery.kind !== "done") { this.apply(delivery); return; }
     this.failures = 0;
     this.backoffUntil = null;
@@ -243,7 +269,8 @@ export class SyncCoordinator {
     this.stopBeat();
     this.unsubscribe?.();
     this.unsubscribe = null;
-    this.controller.abort();
+    this.cycleAbort?.abort();
+    this.lease?.close(); // an acquisition still in progress gives its lease back as soon as it lands
     this.releasing = this.lease ? this.lease.release() : Promise.resolve();
     this.setState(state, reason);
   }

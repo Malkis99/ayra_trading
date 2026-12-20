@@ -1,12 +1,59 @@
 /** Test-only helpers for the SYNC-05 runtime: a fake monotonic clock + timers, an idempotent fake server, scenarios. */
 import { applied as appliedAnswer, freshStore, identity, liveOwner, op } from "../local/store.test-helper";
 import type { ChangesReadScope } from "../changes";
+import { SyncStoreError } from "../local/schema";
 import type { SyncLocalStore } from "../local/store";
 import { createSyncCoordinator, type CoordinatorOptions, type SyncCoordinator } from "./coordinator";
 import type { Timers } from "./timers";
 import type { FeedResult, OutgoingCommand, SendResult, SyncTransport } from "./transport";
 
 export { appliedAnswer, identity, liveOwner, op };
+
+/** A one-shot barrier: `wait()` parks the caller until the test calls `open()`; `reached` resolves when someone parks. */
+export function barrier() {
+  let open!: () => void, reached!: () => void;
+  const gate = new Promise<void>((r) => { open = r; });
+  const arrived = new Promise<void>((r) => { reached = r; });
+  return { open, arrived, wait: () => { reached(); return gate; } };
+}
+
+type StoreCall = (...args: unknown[]) => unknown;
+type Hook = (...args: unknown[]) => Promise<void> | void;
+/** The store with hooks around chosen async methods (park, fail once, count). Compose OUTSIDE tracked(). */
+export function gated(store: SyncLocalStore, hooks: Partial<Record<keyof SyncLocalStore, { before?: Hook; after?: Hook }>>): SyncLocalStore {
+  return new Proxy(store, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if (typeof value !== "function") return value;
+      const hook = hooks[key as keyof SyncLocalStore];
+      if (!hook) return (value as StoreCall).bind(target);
+      return async (...args: unknown[]) => {
+        await hook.before?.(...args);
+        const result = await (value as StoreCall).apply(target, args);
+        await hook.after?.(result);
+        return result;
+      };
+    },
+  });
+}
+/** A hook that throws one transient store failure, once. */
+export function failOnce(reason: "unavailable" | "quota" | "aborted" = "unavailable"): Hook {
+  let done = false;
+  return () => { if (!done) { done = true; throw new SyncStoreError(reason); } };
+}
+
+/** A network status the test drives; counts live subscriptions. */
+export function fakeNetwork(initial = true) {
+  let online = initial;
+  const listeners = new Set<() => void>();
+  let subscribed = 0, unsubscribed = 0;
+  return {
+    isOnline: () => online,
+    subscribe: (l: () => void) => { subscribed++; listeners.add(l); return () => { unsubscribed++; listeners.delete(l); }; },
+    set(next: boolean) { online = next; [...listeners].forEach((l) => l()); },
+    counts: () => ({ subscribed, unsubscribed, live: listeners.size }),
+  };
+}
 
 /** Store operations still running (any tab of the scenario). Settling waits until there are none. */
 let storeBusy = 0;
@@ -119,10 +166,11 @@ export async function scenario(extra: Partial<CoordinatorOptions> = {}) {
   await s.store.bindAccount(o.scope(), o.now);
   const server = new FakeServer("test-project", o.get().confirmedUserId!, "5");
   const coordinators: SyncCoordinator[] = [];
-  const coordinator = (more: Partial<CoordinatorOptions> = {}, store: SyncLocalStore = s.another()) => {
-    const c = createSyncCoordinator({ store: tracked(store), transport: server, now: o.now, timers: clock.timers, monotonic: clock.monotonic, random: () => 0.5,
+  const coordinator = (more: Partial<CoordinatorOptions> = {}, store: SyncLocalStore = s.another(), wrap: (store: SyncLocalStore) => SyncLocalStore = (x) => x) => {
+    const c = createSyncCoordinator({ store: wrap(tracked(store)), transport: server, now: o.now, timers: clock.timers, monotonic: clock.monotonic, random: () => 0.5,
+      ...extra, ...more,
       config: { leaseRenewMs: 1000, leaseTtlMs: 3000, leaseCheckMs: 1000, pollMs: 10_000, requestTimeoutMs: 5000, backoffBaseMs: 1000, backoffMaxMs: 8000,
-        retryAfterMaxMs: 20_000, recoverAfterMs: 60_000 }, ...extra, ...more });
+        retryAfterMaxMs: 20_000, recoverAfterMs: 60_000, ...extra.config, ...more.config } });
     coordinators.push(c);
     return c;
   };

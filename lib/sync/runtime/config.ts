@@ -46,15 +46,24 @@ export const DEFAULT_SYNC_RUNTIME_CONFIG: SyncRuntimeConfig = Object.freeze({
   maxInFlight: 1,
 });
 
+/** setTimeout stores its delay in 32 bits: a larger value fires at once (a tight loop), so no interval may exceed this. */
+export const MAX_TIMER_MS = 2_147_483_647;
+const INTERVALS: ReadonlyArray<keyof SyncRuntimeConfig> = ["leaseRenewMs", "leaseTtlMs", "leaseCheckMs", "pollMs", "requestTimeoutMs", "backoffBaseMs",
+  "backoffMaxMs", "retryAfterMaxMs", "recoverAfterMs"];
+/** Upper bounds of the per-cycle work (no unbounded loops of requests). */
+const LIMITS: Partial<Record<keyof SyncRuntimeConfig, number>> = { maxSendsPerCycle: 1_000, maxPagesPerCycle: 1_000, pageLimit: 500, maxInFlight: 8 };
+
 const positiveInt = (v: number) => Number.isSafeInteger(v) && v > 0;
 
-/** Defaults + overrides, validated (fail fast on a configuration that could spin or never renew in time). */
+/** Defaults + overrides (an undefined override keeps the default), validated: fail fast on a configuration that could spin or never renew in time. */
 export function syncRuntimeConfig(overrides: Partial<SyncRuntimeConfig> = {}): SyncRuntimeConfig {
-  const c = Object.freeze({ ...DEFAULT_SYNC_RUNTIME_CONFIG, ...overrides });
+  const given = Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== undefined));
+  const c = Object.freeze({ ...DEFAULT_SYNC_RUNTIME_CONFIG, ...given });
   for (const [k, v] of Object.entries(c)) if (!positiveInt(v)) throw new RangeError(`sync runtime config: ${k} must be a positive integer`);
+  for (const k of INTERVALS) if (c[k] > MAX_TIMER_MS) throw new RangeError(`sync runtime config: ${k} must not exceed ${MAX_TIMER_MS} ms (the timer limit)`);
+  for (const [k, max] of Object.entries(LIMITS) as Array<[keyof SyncRuntimeConfig, number]>) if (c[k] > max) throw new RangeError(`sync runtime config: ${k} must not exceed ${max}`);
+  if (c.retryAfterMaxMs < c.backoffMaxMs) throw new RangeError("sync runtime config: retryAfterMaxMs must not be below backoffMaxMs");
   if (c.leaseRenewMs * 2 > c.leaseTtlMs) throw new RangeError("sync runtime config: leaseTtlMs must be at least twice leaseRenewMs");
   if (c.backoffBaseMs > c.backoffMaxMs) throw new RangeError("sync runtime config: backoffBaseMs must not exceed backoffMaxMs");
-  if (c.pageLimit > 500) throw new RangeError("sync runtime config: pageLimit must not exceed 500 (SYNC-03B)");
-  if (c.maxInFlight > 8) throw new RangeError("sync runtime config: maxInFlight must not exceed 8");
   return c;
 }

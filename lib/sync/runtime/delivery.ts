@@ -10,15 +10,30 @@
  * Never: a new operationId, a re-hash, a changed expectedRevision or intent, a deleted unconfirmed command.
  * A crash between "answer received" and "recordAnswer committed" leaves `sending`; the next leader recovers it to
  * `unknown` and resends the same operation; the server's idempotency answers with a replay of the stored result.
+ *
+ * Parallel workers: every worker's outcome is kept and folded with mergeOutcome (blocked > lease_lost > retry > aborted
+ * > done), so the result never depends on which request finished first. A terminal outcome (blocked, lease_lost) stops
+ * new claims and aborts the sibling requests; a transient one stops new claims only.
+ * Liveness: the claims this leader has in flight are tracked; when a settling write fails (the command stays `sending`)
+ * the state is marked dirty and the coordinator recovers every claim that is NOT in flight before the next cycle.
  */
 import { decodeCommandAnswer } from "../receipt";
 import type { LeaseFence, OutboxRecord } from "../local/records";
 import type { OwnerNow, SyncLocalStore } from "../local/store";
 import type { AccountSyncScope } from "../scope";
 import type { SyncRuntimeConfig } from "./config";
-import { blocked, done, guarded, retry, type StepOutcome } from "./outcome";
+import { blocked, done, guarded, isTerminal, mergeOutcome, retry, type StepOutcome } from "./outcome";
 import type { OutgoingCommand, SendResult, SyncTransport } from "./transport";
 import { withTimeout, type Timers } from "./timers";
+
+/** What the leader knows about its own claims (shared by the delivery cycles of one coordinator). */
+export interface DeliveryState {
+  /** claimIds of requests that are being sent right now */
+  readonly inFlight: Set<string>;
+  /** a settling write failed: some `sending` claims may be orphaned and need recovery */
+  dirty: boolean;
+}
+export const newDeliveryState = (): DeliveryState => ({ inFlight: new Set(), dirty: false });
 
 export interface DeliveryContext {
   readonly store: SyncLocalStore;
@@ -30,6 +45,7 @@ export interface DeliveryContext {
   readonly signal: AbortSignal;
   readonly timers: Timers;
   readonly config: Pick<SyncRuntimeConfig, "maxSendsPerCycle" | "maxInFlight" | "requestTimeoutMs">;
+  readonly state: DeliveryState;
 }
 
 const outgoing = (c: OutboxRecord): OutgoingCommand => Object.freeze({
@@ -40,20 +56,33 @@ const outgoing = (c: OutboxRecord): OutgoingCommand => Object.freeze({
 
 /** Delivers up to maxSendsPerCycle commands with at most maxInFlight concurrent requests. */
 export async function deliverCycle(ctx: DeliveryContext): Promise<StepOutcome> {
+  const cycle = new AbortController(); // aborts the siblings of a terminal result (and follows the coordinator's signal)
+  const follow = () => cycle.abort();
+  if (ctx.signal.aborted) cycle.abort(); else ctx.signal.addEventListener("abort", follow, { once: true });
+  const inner: DeliveryContext = { ...ctx, signal: cycle.signal };
   let budget = ctx.config.maxSendsPerCycle;
-  let stop: StepOutcome | null = null;
+  let stopped = false;
   let exhausted = false;
+  const results: StepOutcome[] = [];
   const worker = async () => {
-    while (!stop) {
+    while (!stopped) {
       if (budget <= 0) { exhausted = true; return; }
       budget--;
-      const r = await deliverOne(ctx);
+      const r = await deliverOne(inner);
       if (r.kind === "done" && !r.more) return; // nothing deliverable now
-      if (r.kind !== "done") { stop ??= r; return; }
+      if (r.kind === "done") continue;
+      results.push(r);
+      stopped = true; // no new claims after any non-done result
+      if (isTerminal(r)) cycle.abort();
+      return;
     }
   };
-  await Promise.all(Array.from({ length: ctx.config.maxInFlight }, worker));
-  return stop ?? done(exhausted);
+  try {
+    await Promise.all(Array.from({ length: ctx.config.maxInFlight }, worker));
+  } finally {
+    ctx.signal.removeEventListener("abort", follow);
+  }
+  return results.reduce(mergeOutcome, done(exhausted));
 }
 
 /** One command: claim → send → record. `done(true)` = one was settled or parked; `done(false)` = none deliverable. */
@@ -65,28 +94,39 @@ export async function deliverOne(ctx: DeliveryContext): Promise<StepOutcome> {
   if (!claimed.ok) return claimed.outcome;
   const c = claimed.value;
   if (!c) return done(false);
-  let result: SendResult;
+  ctx.state.inFlight.add(c.claimId!);
   try {
-    result = await withTimeout(ctx.timers, ctx.config.requestTimeoutMs, ctx.signal, (signal) => ctx.transport.send(outgoing(c), signal));
-  } catch {
-    result = { kind: "retry", retryAfterMs: null }; // network error, timeout or abort: the result is unknown
+    let result: SendResult;
+    try {
+      result = await withTimeout(ctx.timers, ctx.config.requestTimeoutMs, ctx.signal, (signal) => ctx.transport.send(outgoing(c), signal));
+    } catch {
+      result = { kind: "retry", retryAfterMs: null }; // network error, timeout or abort: the result is unknown
+    }
+    return await settle(ctx, c, result);
+  } finally {
+    ctx.state.inFlight.delete(c.claimId!);
   }
-  return settle(ctx, c, result);
 }
 
 async function settle(ctx: DeliveryContext, c: OutboxRecord, result: SendResult): Promise<StepOutcome> {
-  const unknown = () => guarded(() => ctx.store.markSendUnknown(ctx.scope, c.operationId, c.claimId!, ctx.now));
+  /** a failed settling write leaves the claim in `sending`: remember it so the leader recovers it (never a hijack of a live request) */
+  const kept = async <T>(call: () => Promise<T>) => {
+    const r = await guarded(call);
+    if (!r.ok) ctx.state.dirty = true;
+    return r;
+  };
+  const unknown = () => kept(() => ctx.store.markSendUnknown(ctx.scope, c.operationId, c.claimId!, ctx.now));
   if (ctx.signal.aborted && result.kind === "retry") { await unknown(); return { kind: "aborted" }; }
   switch (result.kind) {
     case "answer": {
       const a = decodeCommandAnswer(result.answer);
       // an answer that is not for exactly this operation/epoch is a protocol fault, not an owner change
       if (!a || a.operationId !== c.operationId || a.dataEpoch !== c.dataEpoch) { await unknown(); return blocked("invalid_answer"); }
-      const r = await guarded(() => ctx.store.recordAnswer(ctx.scope, c.operationId, a, ctx.now));
+      const r = await kept(() => ctx.store.recordAnswer(ctx.scope, c.operationId, a, ctx.now));
       return r.ok ? done(true) : r.outcome;
     }
     case "refused": {
-      const r = await guarded(() => ctx.store.recordRejection(ctx.scope, c.operationId, c.claimId!, result.code, ctx.now));
+      const r = await kept(() => ctx.store.recordRejection(ctx.scope, c.operationId, c.claimId!, result.code, ctx.now));
       return r.ok ? done(true) : r.outcome;
     }
     case "blocked": {

@@ -475,3 +475,7 @@ fencing token внутри тех же транзакций, что и захв�
 транспорта (реального write RPC нет до JOURNAL-02), последовательный change feed SYNC-03B, ограниченный backoff.
 Не подключено к runtime. Bootstrap и различение нового/legacy аккаунта не реализованы: зависят от provisioner и
 серверной eligibility (отдельное решение). Контракт подключения `eraseAccount`: [SYNC-05 report](sync-05-runtime.md).
+
+**Разделение (по результатам независимого аудита):** SYNC-05A — изолированный Runtime Coordinator (PR #311);
+SYNC-05B — Account Provisioner, серверная Eligibility и Bootstrap (ещё не начат). Критерии SYNC-05 дорожной карты
+считаются выполненными только после 05B, см. [SYNC-05 report, §11](sync-05-runtime.md).

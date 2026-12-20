@@ -33,7 +33,7 @@ import {
   ALL_STORES, idbAdd, idbDelete, idbEntries, idbGet, idbGetAll, idbPut, openSyncDatabase, STORE, SyncStoreError, transact,
   type OpenOptions, type StoreName,
 } from "./schema";
-import { acquireLeaseTx, claimTerm, fencedClaimId, readLeaseTx, releaseLeaseTx, renewLeaseTx, requireFence, type LeaseObservation } from "./lease";
+import { acquireLeaseTx, claimFloor, claimTerm, fencedClaimId, rawLeaseToken, readLeaseTx, releaseLeaseTx, renewLeaseTx, requireFence, type LeaseObservation } from "./lease";
 
 export type OwnerNow = () => SyncOwnerContext;
 
@@ -459,7 +459,7 @@ export class SyncLocalStore {
    * Crash recovery: a `sending` claim older than `olderThanMs` (its tab closed, crashed or lost the answer) becomes
    * `unknown` — never `applied` — and is delivered again later with the SAME operationId, hash and wire.
    */
-  async recoverInterrupted(scope: AccountSyncScope, olderThanMs: number, now: OwnerNow, fence?: LeaseFence): Promise<number> {
+  async recoverInterrupted(scope: AccountSyncScope, olderThanMs: number, now: OwnerNow, fence?: LeaseFence, inFlight?: ReadonlySet<string>): Promise<number> {
     scope = validScope(scope);
     fence = validFence(scope, fence);
     if (!Number.isSafeInteger(olderThanMs) || olderThanMs < 0) throw err("invalid");
@@ -472,10 +472,16 @@ export class SyncLocalStore {
       let n = 0;
       for (const c of mine) {
         if (c.dataEpoch !== scope.dataEpoch || c.state !== "sending" || c.claimedAt === null) continue;
-        // a claim of an earlier lease term is over (that leader is fenced out), whatever the wall clock says
-        const term = claimTerm(c.claimId);
-        const earlierTerm = fence !== undefined && term !== null && term < fence.token;
-        if (!earlierTerm && at - c.claimedAt < olderThanMs) continue;
+        if (fence !== undefined && inFlight !== undefined) {
+          // the lease holder knows exactly which requests it has in flight: every other `sending` claim is orphaned
+          // (a dead or fenced-out leader, or a settle write that failed) whatever its term number or age says
+          if (inFlight.has(c.claimId ?? "")) continue;
+        } else {
+          // a claim of an earlier lease term is over (that leader is fenced out), whatever the wall clock says
+          const term = claimTerm(c.claimId);
+          const earlierTerm = fence !== undefined && term !== null && term < fence.token;
+          if (!earlierTerm && at - c.claimedAt < olderThanMs) continue;
+        }
         const t = transition(c, { type: "recover", at });
         if (t.ok) { await this.putCommand(tx, c, t.record); n++; }
       }
@@ -634,10 +640,17 @@ export class SyncLocalStore {
       }
       ownerHolds(scope, now);
       const at = this.clock();
+      const evidence = found.some(([name]) => name === STORE.leases) ? claimFloor((await scanOutbox(tx, scope.project, scope.account)).mine) : 0;
       for (const [name, key, raw] of found) {
         const a = attribution(raw);
         await idbAdd(tx.objectStore(STORE.quarantine), { v: RECORD_VERSION, ...a, source: name, key, reason: "corrupt", raw, at } satisfies QuarantineRecord);
         await idbDelete(tx.objectStore(name), key);
+        // a damaged lease is replaced by a FREE one that keeps the term counter (never silently back to 1): the readable
+        // token of the damaged record, or the highest term evidenced by open claims; the next holder starts above it
+        if (name === STORE.leases && Array.isArray(key) && key[0] === scope.project && key[1] === scope.account) {
+          await idbPut(tx.objectStore(STORE.leases), { v: RECORD_VERSION, project: scope.project, account: scope.account, holder: null,
+            token: Math.max(rawLeaseToken(raw), evidence), beat: 0, updatedAt: at } satisfies LeaseRecord);
+        }
       }
       return found.length;
     });
@@ -698,9 +711,11 @@ export class SyncLocalStore {
     scope = validScope(scope);
     if (!isLeaseHolder(holder)) throw err("invalid", "Invalid lease holder id");
     const seen = expected === null ? null : Object.freeze({ token: expected.token, beat: expected.beat });
-    return this.run([STORE.accounts, STORE.leases], "readwrite", async (tx) => {
+    return this.run([STORE.accounts, STORE.leases, STORE.outbox], "readwrite", async (tx) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
-      const fence = await acquireLeaseTx(tx, scope.project, scope.account, holder, seen, this.clock());
+      // no lease record at all (never taken, or lost): the counter starts above every term the open claims still show
+      const floor = (await readLeaseTx(tx, scope.project, scope.account)) ? 0 : claimFloor((await scanOutbox(tx, scope.project, scope.account)).mine);
+      const fence = await acquireLeaseTx(tx, scope.project, scope.account, holder, seen, this.clock(), floor);
       ownerHolds(scope, now);
       return fence;
     });

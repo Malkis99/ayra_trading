@@ -39,14 +39,17 @@ describe("SYNC-05 retry delays", () => {
 
 describe("SYNC-05 SYNC-03B change feed reader", () => {
   const reply = (status: number, body: unknown, retryAfter: string | null = null) => async () =>
-    ({ status, headers: { get: (n: string) => (n === "Retry-After" ? retryAfter : null) }, json: async () => body });
+    ({ status, headers: { get: (n: string) => (n === "Retry-After" ? retryAfter : n.toLowerCase() === "content-type" ? "application/json" : null) }, json: async () => body });
   it("builds exactly the approved GET query", () => {
     expect(changesUrl(req)).toBe("/api/sync/changes?protocol=1&schema=2&epoch=5&after=7&limit=50");
   });
   it("maps statuses strictly: page, typed blocks, bounded retries (with Retry-After)", async () => {
     const signal = new AbortController().signal;
     const read = (status: number, body: unknown, ra: string | null = null) => createHttpChangesReader(reply(status, body, ra), { wallClock: () => 0 })(req, signal);
-    expect(await read(200, { any: 1 })).toEqual({ kind: "page", page: { any: 1 } });
+    const r = req as unknown as Record<string, string>;
+    const page = { account: r.account, project: r.project, dataEpoch: r.dataEpoch, after: r.after, head: r.after, changes: [] };
+    expect(await read(200, page)).toEqual({ kind: "page", page });
+    expect(await read(200, { any: 1 })).toEqual({ kind: "retry", retryAfterMs: null }); // not a page for this request: not a server result
     expect(await read(409, { error: "epoch_mismatch" })).toEqual({ kind: "blocked", reason: "epoch_mismatch" });
     expect(await read(410, { error: "cursor_expired" })).toEqual({ kind: "blocked", reason: "cursor_expired" });
     expect(await read(404, { error: "control_not_provisioned" })).toEqual({ kind: "blocked", reason: "control_not_provisioned" });

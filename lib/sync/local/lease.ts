@@ -35,14 +35,17 @@ export async function requireFence(tx: IDBTransaction, fence: LeaseFence): Promi
  * A damaged lease record is replaced only through an explicit takeover of an observed state, never silently.
  */
 export async function acquireLeaseTx(tx: IDBTransaction, project: string, account: string, holder: string,
-  expected: LeaseObservation | null, at: number): Promise<LeaseFence> {
+  expected: LeaseObservation | null, at: number, floor = 0): Promise<LeaseFence> {
   const row = await readLeaseTx(tx, project, account);
-  if (row?.holder === holder) return Object.freeze({ project, account, holder, token: row.token });
+  const unchanged = row !== null && expected !== null && row.token === expected.token && row.beat === expected.beat;
+  // the same holder asking again for the very term it holds is idempotent (a lost answer); asking to take over its OWN
+  // stale record (it expired locally) starts a new term, so nothing done in the old term can pass for the new one
+  if (row?.holder === holder && !unchanged) return Object.freeze({ project, account, holder, token: row.token });
   const free = !row || row.holder === null;
-  const stale = row !== null && expected !== null && row.token === expected.token && row.beat === expected.beat;
-  if (!free && !stale) throw new SyncStoreError("lease_held");
-  const token = (row?.token ?? 0) + 1;
-  if (!Number.isSafeInteger(token)) throw new SyncStoreError("invalid", "Lease token overflow");
+  if (!free && !unchanged) throw new SyncStoreError("lease_held");
+  // the counter never goes backwards: above the old record and above every term evidenced elsewhere (floor)
+  const token = Math.max(row?.token ?? 0, floor) + 1;
+  if (!Number.isSafeInteger(token)) throw new SyncStoreError("lease_exhausted", "Lease term counter exhausted: needs a decision, not a retry");
   await idbPut(tx.objectStore(STORE.leases), { v: RECORD_VERSION, project, account, holder, token, beat: 0, updatedAt: at } satisfies LeaseRecord);
   return Object.freeze({ project, account, holder, token });
 }
@@ -66,6 +69,15 @@ export async function releaseLeaseTx(tx: IDBTransaction, fence: LeaseFence, at: 
 /** claimId of a fenced claim starts with the lease token: a later leader recognises claims of earlier terms. */
 export const fencedClaimId = (fence: LeaseFence, id: string) => `${fence.token}.${id}`;
 export function claimTerm(claimId: string | null): number | null {
-  const m = claimId === null ? null : /^([0-9]{1,15})\./.exec(claimId);
-  return m ? Number(m[1]) : null;
+  const m = claimId === null ? null : /^([0-9]{1,16})\./.exec(claimId);
+  const term = m ? Number(m[1]) : null;
+  return term !== null && Number.isSafeInteger(term) ? term : null;
 }
+/** The highest lease term evidenced by open claims (0 when there is none): the floor of a lease record that was lost. */
+export const claimFloor = (commands: ReadonlyArray<{ readonly claimId: string | null }>): number =>
+  commands.reduce((max, c) => Math.max(max, claimTerm(c.claimId) ?? 0), 0);
+/** The term of a damaged lease record when its token is still a safe integer (a lower bound, never a guess above it). */
+export const rawLeaseToken = (raw: unknown): number => {
+  const token = raw !== null && typeof raw === "object" ? (raw as { token?: unknown }).token : undefined;
+  return typeof token === "number" && Number.isSafeInteger(token) && token >= 0 ? token : 0;
+};

@@ -24,8 +24,11 @@ class Server {
   sends: string[] = [];
   applies = 0;
   hangAfterApply = new Set<string>();
+  /** every request is cut off before the server commits it (no answer, no effect) */
+  hangAll = false;
   send(cmd: Cmd): Promise<unknown> {
     this.sends.push(cmd.operationId);
+    if (this.hangAll) return new Promise(() => undefined);
     let r = this.results.get(cmd.operationId);
     let status = "replay";
     if (!r) { this.applies++; r = { hash: cmd.requestHash, revision: String(this.results.size + 1) }; this.results.set(cmd.operationId, r); status = "done"; }
@@ -100,6 +103,64 @@ for (const [engine, type] of ENGINES) {
       await allApplied(p2, 1);
       expect(server.applies).toBe(1);
       expect(server.sends.length).toBe(2); // same operationId, delivered again, answered by the server's stored result
+      await context.close();
+    });
+
+    test("FIX-01: stop() while the lease acquisition is in progress leaves no lease and no request", async () => {
+      const { context, server } = await fresh();
+      const p1 = await tab(context);
+      expect(await call(p1, "bind")).toBe("ok");
+      await call(p1, "enqueue", 1, 2);
+      await call(p1, "parkAcquisition");
+      await call(p1, "start", CONFIG);
+      await expect.poll(() => call(p1, "acquisitionParked"), { timeout: 30_000 }).toBe(true);
+      await call(p1, "beginStop");
+      expect(await call(p1, "finishStop")).toBe("STOPPED");
+      await p1.waitForTimeout(3000);
+      expect(await call(p1, "lease")).toMatchObject({ held: false });
+      expect(server.sends).toHaveLength(0);
+      expect(await call(p1, "states")).toEqual([["001", "pending"], ["002", "pending"]]);
+      await context.close();
+    });
+
+    test("FIX-02: offline with requests in flight aborts them, keeps the commands, releases the lease; online resumes with the same operations", async () => {
+      const { context, server } = await fresh();
+      const p1 = await tab(context);
+      expect(await call(p1, "bind")).toBe("ok");
+      await call(p1, "enqueue", 1, 3);
+      server.hangAll = true;
+      await call(p1, "start", { ...CONFIG, maxInFlight: 3, requestTimeoutMs: 120_000 });
+      await expect.poll(() => server.sends.length, { timeout: 30_000 }).toBe(3);
+      await call(p1, "setOnline", false);
+      await expect.poll(() => stateOf(p1), { timeout: 30_000 }).toBe("OFFLINE");
+      expect(await call(p1, "states")).toEqual([["001", "unknown"], ["002", "unknown"], ["003", "unknown"]]);
+      expect(await call(p1, "lease")).toMatchObject({ held: false });
+      await p1.waitForTimeout(3000);
+      expect(server.sends).toHaveLength(3);
+      server.hangAll = false;
+      await call(p1, "setOnline", true);
+      await allApplied(p1, 3);
+      expect(server.applies).toBe(3);
+      expect(server.sends).toHaveLength(6);
+      expect(server.sends.slice(3).sort()).toEqual([...server.sends.slice(0, 3)].sort());
+      await context.close();
+    });
+
+    test("FIX-04: a damaged lease after several terms fails closed; after quarantine the term counter continues above it and the old claim is recovered", async () => {
+      const { context, server } = await fresh();
+      const p1 = await tab(context);
+      expect(await call(p1, "bind")).toBe("ok");
+      await call(p1, "enqueue", 1, 1);
+      expect(await call(p1, "threeTermsThenDamage")).toEqual({ token: 3, claim: "3", readable: "corrupt" });
+      await call(p1, "start", CONFIG);
+      await expect.poll(() => stateOf(p1), { timeout: 30_000 }).toBe("BLOCKED");
+      expect(server.sends).toHaveLength(0);
+      await call(p1, "stop");
+      expect(await call(p1, "quarantine")).toBe(1);
+      await call(p1, "start", CONFIG);
+      await allApplied(p1, 1);
+      expect(((await call(p1, "lease")) as { token: number }).token).toBeGreaterThan(3);
+      expect(server.applies).toBe(1);
       await context.close();
     });
 
