@@ -115,7 +115,7 @@ for (const [engine, type] of ENGINES) {
       expect(await call(p2, "open", { v2: true, timeoutMs: 800 })).toBe("blocked");
       await call(p1, "releaseForeign");
       await p2.waitForTimeout(300);
-      expect(await call(p2, "dbVersion")).toBe(1); // the late, unblocked upgrade was aborted
+      expect(await call(p2, "dbVersion")).toBe(2); // the late, unblocked upgrade (to 3) was aborted: still the current version
       expect(await call(p1, "open")).toBe("ok");
       expect(await call(p2, "open", { v2: true })).toBe("ok"); // p1's connection closes itself on versionchange
       expect((await view(p2)).commands.map((c) => c.seq)).toEqual([1]);

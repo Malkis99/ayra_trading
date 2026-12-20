@@ -1,0 +1,40 @@
+/** SYNC-05: the result of one delivery/feed step and the mapping of local-store refusals onto it. */
+import { SyncStoreError } from "../local/schema";
+import type { FeedBlockReason } from "./transport";
+
+/** Why the coordinator stopped working for its scope (needs a new owner context, a decision, or a repair). */
+export type StopReason =
+  | Exclude<FeedBlockReason, "cursor_expired"> | "resnapshot_required" | "epoch_changed" | "not_bound" | "corrupt" | "cursor_mismatch"
+  | "receipt_mismatch" | "invalid_answer" | "invalid_page" | "owner_changed" | "no_scope" | "stopped";
+
+export type StepOutcome =
+  | { readonly kind: "done"; readonly more: boolean }
+  | { readonly kind: "retry"; readonly retryAfterMs: number | null }
+  | { readonly kind: "blocked"; readonly reason: StopReason }
+  | { readonly kind: "lease_lost" }
+  | { readonly kind: "aborted" };
+
+export const done = (more: boolean): StepOutcome => ({ kind: "done", more });
+export const retry = (retryAfterMs: number | null = null): StepOutcome => ({ kind: "retry", retryAfterMs });
+export const blocked = (reason: StopReason): StepOutcome => ({ kind: "blocked", reason });
+
+/** A refusal of the local store → what the coordinator must do. Unknown errors are transient (bounded backoff). */
+export function fromStoreError(error: unknown): StepOutcome {
+  if (!(error instanceof SyncStoreError)) return retry();
+  switch (error.reason) {
+    case "lease_lost": case "lease_held": return { kind: "lease_lost" };
+    case "owner_changed": return blocked("owner_changed");
+    case "deleted": return blocked("account_deleted");
+    case "epoch_stale": case "epoch_mismatch": return blocked("epoch_changed");
+    case "not_bound": return blocked("not_bound");
+    case "corrupt": case "schema_invalid": case "schema_newer": case "immutable": return blocked("corrupt");
+    case "cursor_mismatch": return blocked("cursor_mismatch");
+    case "receipt_mismatch": return blocked("receipt_mismatch");
+    default: return retry(); // quota, aborted, unavailable, blocked upgrade, transition races: retried later, bounded
+  }
+}
+
+/** Run a store call; a refusal becomes a StepOutcome instead of an exception. */
+export async function guarded<T>(call: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; outcome: StepOutcome }> {
+  try { return { ok: true, value: await call() }; } catch (e) { return { ok: false, outcome: fromStoreError(e) }; }
+}

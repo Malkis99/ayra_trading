@@ -8,6 +8,8 @@
  *   applyChangesPage   — every entry's server metadata + the cursor (the cursor never moves alone);
  *   switchEpoch        — retire the old epoch's commands + drop its derivable cache/cursor + move the account's epoch;
  *   markAccountDeleted / eraseAccount / quarantineCorrupt / claimNext / recover… — state changes of their own records.
+ * Lease fence (SYNC-05): claimNext, recoverInterrupted and applyChangesPage take an optional LeaseFence and re-check it in
+ * the SAME transaction as their write, so a superseded delivery leader can never claim or move the cursor (`lease_lost`).
  * No transaction awaits the network, a timer or a digest: hashing (prepareCommand) and every hash check (commitLocalChange,
  * claimNext, readQueue, quarantineCorrupt) happen before the transaction that relies on them.
  *
@@ -24,13 +26,14 @@ import { hashRequest, REQUEST_HASH_VERSION, type CommandIdentity } from "../requ
 import { isProjectKey, isServerCounter, isUserId, syncAnswerBelongs, type AccountSyncScope, type ServerCounter, type SyncOwnerContext } from "../scope";
 import { OPEN_STATES, PRUNABLE_STATES, transition, sameImmutable, type CommandEvent } from "./machine";
 import {
-  attribution, decodeAccount, decodeCursor, decodeEntity, decodeOutbox, decodeReceipt, isOperationId, RECORD_VERSION, sameResult,
-  type AccountRecord, type CursorRecord, type EntityRecord, type OutboxRecord, type QuarantineRecord, type ReceiptRecord, type RejectionCode, REJECTION_CODES,
+  attribution, decodeAccount, decodeCursor, decodeEntity, decodeLease, decodeOutbox, decodeReceipt, isLeaseHolder, isOperationId, RECORD_VERSION, sameResult,
+  type AccountRecord, type LeaseFence, type LeaseRecord, type CursorRecord, type EntityRecord, type OutboxRecord, type QuarantineRecord, type ReceiptRecord, type RejectionCode, REJECTION_CODES,
 } from "./records";
 import {
   ALL_STORES, idbAdd, idbDelete, idbEntries, idbGet, idbGetAll, idbPut, openSyncDatabase, STORE, SyncStoreError, transact,
   type OpenOptions, type StoreName,
 } from "./schema";
+import { acquireLeaseTx, claimTerm, fencedClaimId, readLeaseTx, releaseLeaseTx, renewLeaseTx, requireFence, type LeaseObservation } from "./lease";
 
 export type OwnerNow = () => SyncOwnerContext;
 
@@ -111,6 +114,13 @@ function validScope<S extends AccountSyncScope>(input: S): S {
   if (!isProjectKey(scope.project) || !isUserId(scope.account) || scope.account !== scope.account.toLowerCase()
     || !isServerCounter(scope.dataEpoch) || scope.dataEpoch === "0") throw err("invalid", "Invalid sync scope");
   return scope;
+}
+/** A fence of exactly this scope's owner (frozen copy), or undefined. */
+function validFence(scope: AccountSyncScope, fence: LeaseFence | undefined): LeaseFence | undefined {
+  if (fence === undefined) return undefined;
+  const f = Object.freeze({ project: fence.project, account: fence.account, holder: fence.holder, token: fence.token });
+  if (f.project !== scope.project || f.account !== scope.account || !isLeaseHolder(f.holder) || !Number.isSafeInteger(f.token) || f.token < 1) throw err("invalid", "Invalid lease fence");
+  return f;
 }
 /** Is this operationId held by a record moved to quarantine (a damaged command or receipt)? */
 async function quarantinedOperation(tx: IDBTransaction, operationId: string): Promise<boolean> {
@@ -337,8 +347,10 @@ export class SyncLocalStore {
    * Claims the next deliverable command of the scope (pending or unknown, lowest seq, and no earlier unsettled command
    * on the same entity) for one delivery attempt. Does not send anything. Null = nothing deliverable now.
    */
-  async claimNext(scope: AccountSyncScope, now: OwnerNow): Promise<OutboxRecord | null> {
+  async claimNext(scope: AccountSyncScope, now: OwnerNow, fence?: LeaseFence): Promise<OutboxRecord | null> {
     scope = validScope(scope);
+    fence = validFence(scope, fence);
+    const writeStores: StoreName[] = fence ? [STORE.accounts, STORE.outbox, STORE.leases] : [STORE.accounts, STORE.outbox];
     const read = async (tx: IDBTransaction) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const { mine, corrupt } = await scanOutbox(tx, scope.project, scope.account);
@@ -353,13 +365,14 @@ export class SyncLocalStore {
         if (c.dataEpoch === scope.dataEpoch && (c.state === "pending" || c.state === "unknown")) verified.set(c.operationId, { record: c, ok: await this.hashHolds(c) });
       }
       // 2. one transaction: the next deliverable command must be exactly a record verified in step 1
-      const result = await this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
+      const result = await this.run(writeStores, "readwrite", async (tx) => {
         const current = deliverable(await read(tx), scope.dataEpoch);
+        if (fence) await requireFence(tx, fence);
         if (!current) return { claimed: null, retry: false };
         const check = verified.get(current.operationId);
         if (!check || !sameImmutable(check.record, current)) return { claimed: null, retry: true }; // new or changed since step 1
         if (!check.ok) throw err("corrupt", "The stored requestHash does not match the canonical text");
-        const t = transition(current, { type: "claim", claimId: this.newId(), at: this.clock() });
+        const t = transition(current, { type: "claim", claimId: fence ? fencedClaimId(fence, this.newId()) : this.newId(), at: this.clock() });
         if (!t.ok) throw err("transition");
         await this.putCommand(tx, current, t.record);
         return { claimed: t.record, retry: false };
@@ -446,17 +459,23 @@ export class SyncLocalStore {
    * Crash recovery: a `sending` claim older than `olderThanMs` (its tab closed, crashed or lost the answer) becomes
    * `unknown` — never `applied` — and is delivered again later with the SAME operationId, hash and wire.
    */
-  async recoverInterrupted(scope: AccountSyncScope, olderThanMs: number, now: OwnerNow): Promise<number> {
+  async recoverInterrupted(scope: AccountSyncScope, olderThanMs: number, now: OwnerNow, fence?: LeaseFence): Promise<number> {
     scope = validScope(scope);
+    fence = validFence(scope, fence);
     if (!Number.isSafeInteger(olderThanMs) || olderThanMs < 0) throw err("invalid");
-    return this.run([STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
+    return this.run(fence ? [STORE.accounts, STORE.outbox, STORE.leases] : [STORE.accounts, STORE.outbox], "readwrite", async (tx) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
       const { mine } = await scanOutbox(tx, scope.project, scope.account);
+      if (fence) await requireFence(tx, fence);
       ownerHolds(scope, now);
       const at = this.clock();
       let n = 0;
       for (const c of mine) {
-        if (c.dataEpoch !== scope.dataEpoch || c.state !== "sending" || c.claimedAt === null || at - c.claimedAt < olderThanMs) continue;
+        if (c.dataEpoch !== scope.dataEpoch || c.state !== "sending" || c.claimedAt === null) continue;
+        // a claim of an earlier lease term is over (that leader is fenced out), whatever the wall clock says
+        const term = claimTerm(c.claimId);
+        const earlierTerm = fence !== undefined && term !== null && term < fence.token;
+        if (!earlierTerm && at - c.claimedAt < olderThanMs) continue;
         const t = transition(c, { type: "recover", at });
         if (t.ok) { await this.putCommand(tx, c, t.record); n++; }
       }
@@ -506,12 +525,14 @@ export class SyncLocalStore {
    * must continue exactly at the stored cursor: a lower `after` (regression) or a higher one (gap) is refused, and so
    * is a lower head. The cursor never advances without the entries' metadata being stored in the same commit.
    */
-  async applyChangesPage(request: ChangesReadScope, input: ChangesPage, now: OwnerNow): Promise<CursorRecord> {
+  async applyChangesPage(request: ChangesReadScope, input: ChangesPage, now: OwnerNow, fence?: LeaseFence): Promise<CursorRecord> {
     request = validScope(request);
+    fence = validFence(request, fence);
     const page = decodeChangesPage(input, request); // a frozen copy: the caller's object is not read again
     if (!page) throw err("owner_changed", "The page is not the answer to this request"); // same refusal as changesReplyBelongs
-    return this.run([STORE.accounts, STORE.cursors, STORE.entities], "readwrite", async (tx) => {
+    return this.run(fence ? [STORE.accounts, STORE.cursors, STORE.entities, STORE.leases] : [STORE.accounts, STORE.cursors, STORE.entities], "readwrite", async (tx) => {
       requireBound(await readAccount(tx, request.project, request.account), request);
+      if (fence) await requireFence(tx, fence);
       const cursorKey = [request.project, request.account, request.dataEpoch];
       const rawCursor = await idbGet(tx.objectStore(STORE.cursors), cursorKey);
       const stored = rawCursor === undefined ? null : decodeCursor(rawCursor);
@@ -591,7 +612,7 @@ export class SyncLocalStore {
     // NOT accounts: an unreadable account row may be a deletion mark and is never removed (only markAccountDeleted, a
     // server-confirmed deletion, may replace it); it keeps failing closed (`corrupt`)
     const decoders: Partial<Record<StoreName, (v: unknown) => unknown>> = {
-      entities: decodeEntity, outbox: decodeOutbox, receipts: decodeReceipt, cursors: decodeCursor,
+      entities: decodeEntity, outbox: decodeOutbox, receipts: decodeReceipt, cursors: decodeCursor, leases: decodeLease,
     };
     // decodable commands whose stored hash is wrong: SHA-256 outside the transaction, re-checked inside it
     const { mine } = await this.run([STORE.outbox], "readonly", (tx) => scanOutbox(tx, scope.project, scope.account));
@@ -665,7 +686,37 @@ export class SyncLocalStore {
       for (const name of [STORE.entities, STORE.outbox, STORE.receipts, STORE.cursors, STORE.quarantine] as const) {
         for (const [key] of await idbEntries(tx.objectStore(name).index("byOwner"), ownerKey(project, account))) await idbDelete(tx.objectStore(name), key);
       }
+      await idbDelete(tx.objectStore(STORE.leases), [project, account]);
     });
+  }
+
+  /**
+   * SYNC-05: takes this owner's delivery lease for `holder` when it is free, or takes over a lease exactly as the caller
+   * observed it while judging it stale. Bound account + owner fence are checked in the same transaction.
+   */
+  async acquireLease(scope: AccountSyncScope, holder: string, expected: LeaseObservation | null, now: OwnerNow): Promise<LeaseFence> {
+    scope = validScope(scope);
+    if (!isLeaseHolder(holder)) throw err("invalid", "Invalid lease holder id");
+    const seen = expected === null ? null : Object.freeze({ token: expected.token, beat: expected.beat });
+    return this.run([STORE.accounts, STORE.leases], "readwrite", async (tx) => {
+      requireBound(await readAccount(tx, scope.project, scope.account), scope);
+      const fence = await acquireLeaseTx(tx, scope.project, scope.account, holder, seen, this.clock());
+      ownerHolds(scope, now);
+      return fence;
+    });
+  }
+  /** Heartbeat; `lease_lost` when another holder took over (the caller must stop delivering at once). */
+  async renewLease(fence: LeaseFence): Promise<LeaseRecord> {
+    const f = Object.freeze({ ...fence });
+    return this.run([STORE.leases], "readwrite", (tx) => renewLeaseTx(tx, f, this.clock()));
+  }
+  /** Releases the lease if still held by this fence (false otherwise). */
+  async releaseLease(fence: LeaseFence): Promise<boolean> {
+    const f = Object.freeze({ ...fence });
+    return this.run([STORE.leases], "readwrite", (tx) => releaseLeaseTx(tx, f, this.clock()));
+  }
+  async readLease(project: string, account: string): Promise<LeaseRecord | null> {
+    return this.run([STORE.leases], "readonly", (tx) => readLeaseTx(tx, project, account));
   }
 
   private async readCommand(tx: IDBTransaction, scope: AccountSyncScope, operationId: string, anyEpochIfRetired = false): Promise<OutboxRecord> {

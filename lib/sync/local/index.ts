@@ -3,3 +3,4 @@ export * from "./schema";
 export * from "./records";
 export * from "./machine";
 export * from "./store";
+export * from "./lease";
