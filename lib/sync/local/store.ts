@@ -8,7 +8,8 @@
  *   applyChangesPage   — every entry's server metadata + the cursor (the cursor never moves alone);
  *   switchEpoch        — retire the old epoch's commands + drop its derivable cache/cursor + move the account's epoch;
  *   markAccountDeleted / eraseAccount / quarantineCorrupt / claimNext / recover… — state changes of their own records.
- * No transaction awaits the network, a timer or a digest: hashing happens in prepareCommand, before any transaction.
+ * No transaction awaits the network, a timer or a digest: hashing (prepareCommand) and every hash check (commitLocalChange,
+ * claimNext, readQueue, quarantineCorrupt) happen before the transaction that relies on them.
  *
  * Owner fence: every owner-scoped write is given a SYNCHRONOUS `now()` (the live owner context) and re-checks it INSIDE
  * its transaction, right before writing: after A → Guest → B → A, a reset or a deletion, a late call or a late server
@@ -66,7 +67,9 @@ export interface QueueView {
 
 export type AnswerResult =
   | { readonly kind: "recorded"; readonly command: OutboxRecord }
-  | { readonly kind: "duplicate"; readonly command: OutboxRecord };
+  | { readonly kind: "duplicate"; readonly command: OutboxRecord }
+  /** the same answer again for a command already pruned: its receipt is the record, nothing changes */
+  | { readonly kind: "settled"; readonly receipt: ReceiptRecord };
 
 /** RFC 4122 v4 from getRandomValues (also in insecure contexts, unlike randomUUID). */
 export function newOperationId(): string {
@@ -130,6 +133,29 @@ const notMine = (v: unknown, project: string, account: string) => {
   const a = attribution(v);
   return a.project !== null && a.account !== null && (a.project !== project || a.account !== account);
 };
+/** A contradiction with a stored receipt: both answers go to quarantine (the caller then refuses with receipt_mismatch). */
+function quarantineMismatch(tx: IDBTransaction, stored: ReceiptRecord, received: CommandAnswer, at: number) {
+  const q: QuarantineRecord = { v: RECORD_VERSION, project: stored.project, account: stored.account, dataEpoch: stored.dataEpoch, source: STORE.receipts,
+    key: stored.operationId, reason: "receipt_mismatch", raw: { stored: stored.answer, received }, at };
+  return idbAdd(tx.objectStore(STORE.quarantine), q);
+}
+/**
+ * An answer for an operationId whose command was pruned: only its receipt is left. The same answer is `settled` (nothing
+ * is applied again); a contradicting one is quarantined; a receipt of another owner/epoch is not this scope's (`not_found`).
+ */
+async function answerForPruned(tx: IDBTransaction, scope: AccountSyncScope, operationId: string, plain: CommandAnswer, now: OwnerNow, at: () => number) {
+  const raw = await idbGet(tx.objectStore(STORE.receipts), operationId);
+  if (raw === undefined || notMine(raw, scope.project, scope.account)) throw err("not_found");
+  const stored = decodeReceipt(raw);
+  if (!stored) throw err("corrupt", "The stored receipt is damaged");
+  if (stored.project !== scope.project || stored.account !== scope.account || stored.dataEpoch !== scope.dataEpoch) throw err("not_found");
+  let ctx: SyncOwnerContext;
+  try { ctx = now(); } catch { throw err("owner_changed"); }
+  if (!commandAnswerBelongs(scope, { operationId, dataEpoch: stored.dataEpoch, project: stored.project }, plain, ctx)) throw err("owner_changed");
+  if (sameResult(stored.answer, plain)) return { kind: "settled" as const, receipt: stored };
+  await quarantineMismatch(tx, stored, plain, at());
+  return { kind: "mismatch" as const };
+}
 
 async function readAccount(tx: IDBTransaction, project: string, account: string): Promise<AccountRecord | null> {
   const raw = await idbGet(tx.objectStore(STORE.accounts), [project, account]);
@@ -188,7 +214,7 @@ export class SyncLocalStore {
   }
 
   /** SHA-256 of the stored canonical text equals the stored requestHash (async: never inside a transaction). */
-  private async hashHolds(c: OutboxRecord): Promise<boolean> {
+  private async hashHolds(c: Pick<OutboxRecord, "canonical" | "requestHash">): Promise<boolean> {
     const sum = new Uint8Array(await this.digest(new TextEncoder().encode(c.canonical)));
     return Array.from(sum, (b) => b.toString(16).padStart(2, "0")).join("") === c.requestHash;
   }
@@ -274,11 +300,15 @@ export class SyncLocalStore {
   /**
    * ONE transaction: the outbox command (state pending, next seq) and the entity's local overlay. A duplicate
    * operationId (outbox or an existing receipt) aborts everything. "Saved on this device" is true only after this resolves.
+   * The prepared command is not trusted: its SHA-256 is checked against its canonical text before the transaction (and
+   * identity + wire against the canonical text inside it), so a forged or damaged one is refused (`invalid`), never stored.
    */
   async commitLocalChange(scope: AccountSyncScope, prepared: PreparedCommand, now: OwnerNow): Promise<OutboxRecord> {
     scope = validScope(scope);
     prepared = Object.freeze({ ...prepared, identity: Object.freeze({ ...prepared.identity }) }); // captured once, like the scope
     if (prepared.project !== scope.project || prepared.account !== scope.account || prepared.dataEpoch !== scope.dataEpoch) throw err("invalid", "The command was prepared for another scope");
+    if (!(await this.hashHolds(prepared))) throw err("invalid", "The prepared requestHash is not the SHA-256 of its canonical text");
+    ownerHolds(scope, now); // the owner may have changed during the asynchronous check (re-checked again inside the transaction)
     const id = prepared.identity;
     return this.run([STORE.accounts, STORE.outbox, STORE.receipts, STORE.entities, STORE.quarantine], "readwrite", async (tx) => {
       const row = requireBound(await readAccount(tx, scope.project, scope.account), scope);
@@ -366,6 +396,8 @@ export class SyncLocalStore {
     const plain: CommandAnswer = { ...decoded };
     const outcome = await this.run([STORE.accounts, STORE.outbox, STORE.receipts, STORE.entities, STORE.quarantine], "readwrite", async (tx) => {
       requireBound(await readAccount(tx, scope.project, scope.account), scope);
+      if (!isOperationId(operationId)) throw err("invalid");
+      if (await idbGet(tx.objectStore(STORE.outbox), operationId) === undefined) return answerForPruned(tx, scope, operationId, plain, now, this.clock);
       const c = await this.readCommand(tx, scope, operationId);
       const storedRaw = await idbGet(tx.objectStore(STORE.receipts), operationId);
       const key: [string, string, string, string, string] = [c.project, c.account, c.dataEpoch, c.domain, c.entityId];
@@ -377,9 +409,7 @@ export class SyncLocalStore {
         const stored = receiptOf(storedRaw, c);
         if (!stored) throw err("corrupt", "The stored receipt is damaged or not this command's");
         if (sameResult(stored.answer, plain)) return { kind: "duplicate" as const, command: c };
-        const q: QuarantineRecord = { v: RECORD_VERSION, project: c.project, account: c.account, dataEpoch: c.dataEpoch, source: STORE.receipts, key: operationId,
-          reason: "receipt_mismatch", raw: { stored: stored.answer, received: plain }, at: this.clock() };
-        await idbAdd(tx.objectStore(STORE.quarantine), q);
+        await quarantineMismatch(tx, stored, plain, this.clock());
         return { kind: "mismatch" as const };
       }
       const at = this.clock();
@@ -618,22 +648,23 @@ export class SyncLocalStore {
   }
 
   /**
-   * Purges everything of one account from this device's sync store in one transaction (cache, outbox, receipts,
-   * cursors, quarantine). The account row survives only as the deletion mark. NOT wired into the account erase flow in
-   * this stage (lib/storage/account-erase.ts is a protected contract): that wiring comes with runtime integration.
+   * Purges everything of one account whose deletion is confirmed (markAccountDeleted) from this device's sync store in
+   * one transaction (cache, outbox, receipts, cursors, quarantine); the account row stays as the deletion mark. Without
+   * a readable mark nothing is erased (`not_deleted`; unreadable row: `corrupt`): unsent commands are never lost and the
+   * account is never left in a state a late call could bind again. NOT wired into the account erase flow in this stage
+   * (lib/storage/account-erase.ts is a protected contract): that wiring comes with runtime integration.
    */
   async eraseAccount(project: string, account: string): Promise<void> {
     if (!isProjectKey(project) || !isUserId(account) || account !== account.toLowerCase()) throw err("invalid");
     return this.run(ALL_STORES, "readwrite", async (tx) => {
-      const rawRow = await idbGet(tx.objectStore(STORE.accounts), [project, account]);
+      const raw = await idbGet(tx.objectStore(STORE.accounts), [project, account]);
+      const row = raw === undefined ? null : decodeAccount(raw);
       // an unreadable row could be a deletion mark: never erase it (or the account) blindly; fail closed
-      if (rawRow !== undefined && !decodeAccount(rawRow)) throw err("corrupt", "Corrupt account record: mark the deletion or quarantine it first");
+      if (raw !== undefined && !row) throw err("corrupt", "Corrupt account record: record the confirmed deletion first");
+      if (!row?.deleted) throw err("not_deleted", "Only an account whose deletion is confirmed (markAccountDeleted) is erased");
       for (const name of [STORE.entities, STORE.outbox, STORE.receipts, STORE.cursors, STORE.quarantine] as const) {
         for (const [key] of await idbEntries(tx.objectStore(name).index("byOwner"), ownerKey(project, account))) await idbDelete(tx.objectStore(name), key);
       }
-      const raw = await idbGet(tx.objectStore(STORE.accounts), [project, account]);
-      const row = raw === undefined ? null : decodeAccount(raw);
-      if (raw !== undefined && !row?.deleted) await idbDelete(tx.objectStore(STORE.accounts), [project, account]);
     });
   }
 

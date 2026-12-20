@@ -72,12 +72,12 @@ conflict|rejected|retired ──abandon──▶ abandoned   (только яв�
 
 | Операция | Одна транзакция |
 |---|---|
-| `commitLocalChange` | команда (`pending`, следующий `seq`) + локальный overlay сущности + `nextSeq` |
+| `commitLocalChange` | команда (`pending`, следующий `seq`) + локальный overlay сущности + `nextSeq`; до транзакции SHA-256 `canonical` сверяется с `requestHash` (FIX-10) |
 | `recordAnswer` | receipt + состояние команды + проверенные серверные метаданные сущности |
 | `applyChangesPage` | метаданные всех записей страницы (ревизия/tombstone, `stale`) + cursor |
 | `switchEpoch` | retire команд старых epoch + удаление их производного кэша и cursor + новый epoch аккаунта |
 | `markAccountDeleted` | add-only метка + retire всех незавершённых команд + повреждённая строка аккаунта в карантин (ревью FIX-01) |
-| `eraseAccount` | все записи аккаунта во всех stores (строка аккаунта остаётся только как метка удаления); нечитаемая строка аккаунта → `corrupt`, ничего не стирается |
+| `eraseAccount` | только при читаемой метке удаления: все записи аккаунта во всех stores, метка остаётся; без метки → `not_deleted`, нечитаемая строка → `corrupt`, ничего не стирается (FIX-11) |
 
 - Хеширование (`prepareCommand`) — до транзакции. Внутри транзакций нет сети, таймеров и digest.
 - **Целостность hash (ревью FIX-03).** `claimNext` в два шага: (1) вне транзакции SHA-256 `canonical` каждой открытой
@@ -128,6 +128,7 @@ conflict|rejected|retired ──abandon──▶ abandoned   (только яв�
 | IndexedDB недоступна | `unavailable`; запись в память не подменяет хранение |
 | Повреждённая запись | Зависящие операции → `corrupt` (fail closed); `quarantineCorrupt` переносит исходное значение в карантин |
 | Противоречивый receipt | Сохраняется в карантине, команда не меняется, `receipt_mismatch` |
+| Повтор receipt после `pruneSettled` | Тот же ответ → `settled` (ничего не применяется повторно); противоречивый → карантин и `receipt_mismatch`; чужой account/epoch → `not_found`; повреждённый → `corrupt` (FIX-12) |
 
 Несколько вкладок: корректность обеспечивают транзакции IndexedDB (readwrite над общими stores сериализуются
 между соединениями), а не mutex одной вкладки. Активный sync worker / lease — SYNC-05.
@@ -145,6 +146,16 @@ conflict|rejected|retired ──abandon──▶ abandoned   (только яв�
 - Финальное ревью: `lib/sync/local/store-final.test.ts` (12 тестов, 11 RED на `d2553a2`) и два браузерных теста
   «final review» во всех трёх движках (RED на `d2553a2`: повторное использование `operationId` после карантина;
   удаление повреждённой метки удаления карантином).
+
+- Финальное усиление: `lib/sync/local/store-hardening.test.ts` (10 тестов, 7 RED на `6fbced7`) и браузерный тест
+  «hardening» во всех трёх движках (RED на `6fbced7`: команда с поддельным, но формально верным hash сохранялась).
+  - FIX-10: `commitLocalChange` не доверяет `PreparedCommand`: snapshot замораживается один раз, SHA-256 `canonical`
+    проверяется до транзакции, затем fence владельца; внутри транзакции identity + wire сверяются с `canonical`.
+    Поддельная команда → `invalid`, ничего не записано (ни команды, ни overlay, ни `seq`).
+  - FIX-11: `eraseAccount` стирает только аккаунт с подтверждённой меткой удаления (`markAccountDeleted`). Без метки
+    незавершённые команды не теряются и аккаунт не остаётся в состоянии, которое поздний вызов мог бы снова привязать.
+  - FIX-12: после `pruneSettled` receipt остаётся источником истины: повтор того же ответа → `settled`, противоречие
+    → карантин, как и до prune. Повторного применения не было и до исправления; исправлена классификация ответа.
 
 ## 8. Не входит в SYNC-04
 

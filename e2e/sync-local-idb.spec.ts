@@ -189,6 +189,23 @@ for (const [engine, type] of ENGINES) {
       await context.close();
     });
 
+    test("hardening: a forged hash is never stored, erase needs a confirmed deletion, a pruned receipt replays as settled", async () => {
+      const context = await fresh();
+      const page = await harnessPage(context);
+      expect(await call(page, "open")).toBe("ok");
+      expect(await call(page, "forgedCommit", 1)).toBe("invalid");
+      expect(await call(page, "commit", 2)).toBe("ok");
+      expect(await call(page, "eraseUnmarked")).toBe("not_deleted");
+      expect(await call(page, "settleAndPrune", 2)).toBe(1);
+      await page.reload(); await page.addScriptTag({ content: bundle });
+      expect(await call(page, "open")).toBe("ok");
+      expect(await call(page, "replayAnswer", 2, "3")).toBe("settled");
+      expect(await call(page, "replayAnswer", 2, "4")).toBe("receipt_mismatch");
+      const v = await view(page);
+      expect(v.commands).toEqual([]); expect(v.nextSeq).toBe(2); // only the real command ever took a seq
+      await context.close();
+    });
+
     test("quota exceeded: the failing transaction is rolled back whole", async () => {
       test.skip(engine !== "chromium", `${engine}: no quota control in Playwright — covered in Chromium (real) and unit (injected)`);
       const context = await fresh();

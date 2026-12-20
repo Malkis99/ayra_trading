@@ -112,7 +112,7 @@ describe("SYNC-04 receipts", () => {
     const t = await bound();
     await enqueue(t, 1);
     const c = (await t.store.claimNext(t.o.scope(), t.o.now))!;
-    expect((await t.store.recordAnswer(t.o.scope(), c.operationId, applied(op(1), "7"), t.o.now)).command.state).toBe("applied");
+    expect(await t.store.recordAnswer(t.o.scope(), c.operationId, applied(op(1), "7"), t.o.now)).toMatchObject({ kind: "recorded", command: { state: "applied" } });
     expect(await t.store.readEntity(t.o.scope(), "journal", "t1")).toMatchObject({ serverRevision: "7", tombstone: false, stale: true, local: { acknowledgedRevision: "7" } });
     expect((await t.store.recordAnswer(t.o.scope(), op(1), applied(op(1), "7", EPOCH, "replay"), t.o.now)).kind).toBe("duplicate");
     expect(await reason(t.store.recordAnswer(t.o.scope(), op(1), applied(op(1), "8"), t.o.now))).toBe("receipt_mismatch");

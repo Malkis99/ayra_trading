@@ -33,7 +33,7 @@ export const ALL_STORES: readonly StoreName[] = Object.freeze(Object.values(STOR
 export type SyncStoreReason =
   | "unavailable" | "blocked" | "schema_newer" | "schema_invalid" | "upgrade_failed" | "quota" | "aborted" | "duplicate"
   | "not_bound" | "epoch_stale" | "epoch_mismatch" | "owner_changed" | "deleted" | "invalid" | "transition" | "immutable"
-  | "receipt_mismatch" | "cursor_mismatch" | "corrupt" | "not_found";
+  | "receipt_mismatch" | "cursor_mismatch" | "corrupt" | "not_found" | "not_deleted";
 
 export class SyncStoreError extends Error {
   constructor(readonly reason: SyncStoreReason, message?: string, options?: { cause?: unknown }) {

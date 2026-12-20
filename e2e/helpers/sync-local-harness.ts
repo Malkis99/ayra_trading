@@ -117,6 +117,28 @@ const harness = {
     try { await store.bindAccount(scope(), now); } catch (e) { rebind = reasonOf(e); }
     return { deleted: row?.deleted ?? null, quarantined, rebind };
   },
+  /** Hardening FIX-10: a prepared command whose well-formed requestHash is not its SHA-256. */
+  async forgedCommit(n: number) {
+    try {
+      const prepared = await store.prepareCommand(scope(), op(n), { domain: "journal", kind: "journal.mutate", entityId: `t${n}`, action: "create", expectedRevision: null }, { n }, now);
+      await store.commitLocalChange(scope(), { ...prepared, requestHash: "a".repeat(64) }, now);
+      return "ok";
+    } catch (e) { return reasonOf(e); }
+  },
+  /** Hardening FIX-11: erase without a confirmed deletion mark. */
+  async eraseUnmarked() { try { await store.eraseAccount(ctx.project, A); return "ok"; } catch (e) { return reasonOf(e); } },
+  /** Hardening FIX-12: deliver n, record its applied receipt, prune it. */
+  async settleAndPrune(n: number) {
+    await store.claimNext(scope(), now);
+    await store.recordAnswer(scope(), op(n), { status: "done", operationId: op(n), dataEpoch: ctx.dataEpoch, outcome: "applied", revision: "3", cursor: "3", conflictReason: null, conflictRevision: null }, now);
+    return store.pruneSettled(scope(), now);
+  },
+  async replayAnswer(n: number, revision: string) {
+    try {
+      const r = await store.recordAnswer(scope(), op(n), { status: "replay", operationId: op(n), dataEpoch: ctx.dataEpoch, outcome: "applied", revision, cursor: revision, conflictReason: null, conflictRevision: null }, now);
+      return r.kind;
+    } catch (e) { return reasonOf(e); }
+  },
   /** Final review FIX-06: record the deletion, then damage the stored mark. */
   async deleteThenDamageMark() {
     await store.markAccountDeleted(ctx.project, A);
