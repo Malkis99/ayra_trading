@@ -31,6 +31,9 @@ for (const width of [390, 1440]) {
     // Keep an independent card in error so the regression never depends on the live Treasury response.
     await page.route("**/api/market-economy/monetary?series=yields&range=latest", route =>
       route.fulfill({ status: 503, json: { status: "error", points: [] } }));
+    // Public finances own a status + Retry of their own inside the same section; their failure must never be mistaken for the calendar's.
+    await page.route("**/api/market-economy/treasury?*", route =>
+      route.fulfill({ status: 503, json: { status: "error", points: [] } }));
     const locale = width === 390 ? "ru" : "en";
     await page.addInitScript(lang => {
       localStorage.setItem("ayra_guest_dismissed", "1");
@@ -65,9 +68,11 @@ for (const width of [390, 1440]) {
         const yieldsError = page.getByTestId("monetary-yields").getByRole("status");
         await expect(yieldsError).toHaveText("Не удалось обновить данные");
         // The calendar-derived status owns Retry; monetary card statuses have their own sibling buttons.
-        const refreshError = page.getByTestId("market-economy").getByRole("status").filter({
-          has: page.getByRole("button", { name: "Повторить", exact: true }),
-        });
+        // Public finances render their own status + Retry inside the same section, so that subtree is excluded.
+        const refreshError = page.locator(
+          '//*[@data-testid="market-economy"]//*[@role="status"][not(ancestor::*[@data-testid="market-public-finances"])]',
+        ).filter({ has: page.getByRole("button", { name: "Повторить", exact: true }) });
+        await expect(page.getByTestId("market-public-finances").getByRole("button", { name: "Повторить", exact: true })).toBeVisible();
         expect((await request.get(mock + "/__test/market-events-fail?on=1")).ok()).toBeTruthy();
         // Refresh the mounted component: reload would discard the cache whose preservation we need to test.
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
