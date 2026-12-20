@@ -8,6 +8,33 @@ import type { FeedResult, OutgoingCommand, SendResult, SyncTransport } from "./t
 
 export { appliedAnswer, identity, liveOwner, op };
 
+/** Store operations still running (any tab of the scenario). Settling waits until there are none. */
+let storeBusy = 0;
+/** The same store, with every async method counted while it runs (so tests settle on quiescence, not on a guess). */
+export function tracked(store: SyncLocalStore): SyncLocalStore {
+  return new Proxy(store, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        const result = (value as (...a: unknown[]) => unknown).apply(target, args);
+        if (!(result instanceof Promise)) return result;
+        storeBusy++;
+        return result.finally(() => { storeBusy--; });
+      };
+    },
+  });
+}
+/** Settle: event-loop turns until no store operation has been running for QUIET consecutive turns (bounded). */
+const QUIET_TURNS = 10, MAX_TURNS = 100_000;
+async function settle() {
+  for (let turn = 0, quiet = 0; quiet < QUIET_TURNS; turn++) {
+    if (turn > MAX_TURNS) throw new Error("fake clock: IndexedDB work did not settle");
+    await new Promise((r) => setImmediate(r));
+    quiet = storeBusy === 0 ? quiet + 1 : 0;
+  }
+}
+
 /** Monotonic fake clock with timers; `advance` fires due timers in order and lets IndexedDB work settle. */
 export function fakeClock() {
   let mono = 0, seq = 0;
@@ -16,7 +43,7 @@ export function fakeClock() {
     setTimeout(fn, ms) { const id = ++seq; pending.set(id, { at: mono + Math.max(0, ms), fn }); return id; },
     clearTimeout(h) { pending.delete(h as number); },
   };
-  const flush = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+  const flush = settle;
   async function advance(ms: number) {
     const target = mono + ms;
     for (;;) {
@@ -93,7 +120,7 @@ export async function scenario(extra: Partial<CoordinatorOptions> = {}) {
   const server = new FakeServer("test-project", o.get().confirmedUserId!, "5");
   const coordinators: SyncCoordinator[] = [];
   const coordinator = (more: Partial<CoordinatorOptions> = {}, store: SyncLocalStore = s.another()) => {
-    const c = createSyncCoordinator({ store, transport: server, now: o.now, timers: clock.timers, monotonic: clock.monotonic, random: () => 0.5,
+    const c = createSyncCoordinator({ store: tracked(store), transport: server, now: o.now, timers: clock.timers, monotonic: clock.monotonic, random: () => 0.5,
       config: { leaseRenewMs: 1000, leaseTtlMs: 3000, leaseCheckMs: 1000, pollMs: 10_000, requestTimeoutMs: 5000, backoffBaseMs: 1000, backoffMaxMs: 8000,
         retryAfterMaxMs: 20_000, recoverAfterMs: 60_000 }, ...extra, ...more });
     coordinators.push(c);
