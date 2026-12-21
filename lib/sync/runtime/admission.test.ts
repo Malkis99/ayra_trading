@@ -69,6 +69,35 @@ describe("FIX-08 owner scope changes between the claim and the send", () => {
   }
 });
 
+describe("FIX-08 a reset (epoch switch) in another tab between the claim and the send", () => {
+  it("the claimed command is retired by the switch: nothing is sent in the old epoch, the old-epoch command stays retired", async () => {
+    const p = await parkedClaim();
+    const other = { ...p.t.o.get(), dataEpoch: "9" };
+    // another tab switches the account to epoch 9 (the live owner context of THIS tab is unchanged)
+    await p.t.another().switchEpoch({ ...p.t.o.scope(), dataEpoch: "9" }, () => other);
+    p.b.open();
+    await p.t.clock.advance(0);
+    expect(p.t.server.sends).toHaveLength(0);
+    expect(p.t.server.applies).toBe(0);
+    const old = await p.t.store.readQueue({ ...p.t.o.scope(), dataEpoch: "9" });
+    expect(old.otherEpochs.map((x) => x.state)).toEqual(["retired"]);
+    await p.t.stopAll();
+  });
+
+  it("a claim taken back by a recovery under the SAME lease is not sent either (command state is part of the check)", async () => {
+    const p = await parkedClaim();
+    const row = (await p.t.store.readLease(PROJECT, A))!;
+    const fence = { project: PROJECT, account: A, holder: row.holder!, token: row.token };
+    // the leader's own recovery pass (nothing of ours in its in-flight set) turned the claim back into `unknown`
+    expect(await p.t.another().recoverInterrupted(p.t.o.scope(), 0, p.t.o.now, fence, new Set())).toBe(1);
+    expect(await p.t.states()).toEqual([[op(1), "unknown", 1]]);
+    p.b.open();
+    await p.t.clock.advance(0);
+    expect(p.t.server.sends).toHaveLength(0);
+    await p.t.stopAll();
+  });
+});
+
 describe("FIX-08 the fence is stale between the claim and the send", () => {
   /** Another tab took the lease while this one was parked (its heartbeat has not noticed yet). */
   const takeover = (p: Parked) => rawPut(p.t.idb, "leases", { v: 1, project: PROJECT, account: A, holder: "other-tab-holder", token: 99, beat: 1, updatedAt: 1 });

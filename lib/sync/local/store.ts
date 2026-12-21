@@ -382,6 +382,23 @@ export class SyncLocalStore {
     return null;
   }
 
+  /**
+   * Read-only, ONE transaction: may this claim still be sent? The owner still is exactly this scope, the account is still
+   * bound at the claim's epoch (not switched, not deleted), `fence` still names the lease, and the command still is
+   * `sending` with this claimId. false = superseded (another leader's recovery took it back). Throws like the writes do.
+   */
+  async confirmSendable(scope: AccountSyncScope, now: OwnerNow, fence: LeaseFence, operationId: string, claimId: string): Promise<boolean> {
+    scope = validScope(scope);
+    const checked = validFence(scope, fence)!;
+    return this.run([STORE.accounts, STORE.outbox, STORE.leases], "readonly", async (tx) => {
+      requireBound(await readAccount(tx, scope.project, scope.account), scope);
+      const c = await this.readCommand(tx, scope, operationId);
+      ownerHolds(scope, now);
+      await requireFence(tx, checked);
+      return c.state === "sending" && c.claimId === claimId;
+    });
+  }
+
   /** The delivery attempt ended without a known result (network error, timeout): `unknown`, retried with the same id. */
   async markSendUnknown(scope: AccountSyncScope, operationId: string, claimId: string, now: OwnerNow): Promise<{ readonly superseded: boolean }> {
     scope = validScope(scope);

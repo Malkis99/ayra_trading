@@ -15,10 +15,13 @@
  * > done), so the result never depends on which request finished first. A terminal outcome (blocked, lease_lost) stops
  * new claims and aborts the sibling requests; a transient one stops new claims only.
  * Admission (FIX-08): between "claimNext committed" and the request there is an asynchronous window. Right before every
- * send the engine checks, with no `await` after the last check, that the signal is live, the owner scope is still exactly
- * this one (A → Guest → B → A, a new generation, reset, deletion all say no), the keeper still holds the SAME fence on its
- * own monotonic clock, and the stored lease still names this holder and term. Otherwise nothing is sent and the claim is
- * parked as `unknown` (or left `sending` when the owner fence even forbids that write) for the next leader's recovery.
+ * send ONE read-only transaction (store.confirmSendable) confirms the owner scope, the account's epoch (a reset/switch
+ * in another tab retires the claim), the stored lease (holder + term) and that the command still is this very claim; the
+ * code then continues synchronously — signal live, owner context unchanged, the keeper still holds the SAME fence on its
+ * own monotonic clock — and calls transport.send in that same synchronous stretch (no await in between). Otherwise nothing
+ * is sent and the claim is parked as `unknown` (or left `sending` when the owner fence even forbids that write).
+ * Residual risk: a stored-lease read cannot be atomic with a network send, so another tab may take the lease right after
+ * it; that window is covered only by server idempotency (same operationId/hash -> replay, one domain effect).
  * Liveness: the claims this leader has in flight are tracked; when a settling write fails (the command stays `sending`)
  * the state is marked dirty and the coordinator recovers every claim that is NOT in flight before the next cycle.
  */
@@ -103,7 +106,9 @@ export async function deliverOne(ctx: DeliveryContext): Promise<StepOutcome> {
   if (!c) return done(false);
   ctx.state.inFlight.add(c.claimId!);
   try {
-    const stale = await admit(ctx, fence);
+    const confirmed = await guarded(() => ctx.store.confirmSendable(ctx.scope, ctx.now, fence, c.operationId, c.claimId!));
+    // from here to transport.send everything is synchronous: nothing can change between the last check and the request
+    const stale = !confirmed.ok ? confirmed.outcome : !confirmed.value ? { kind: "aborted" as const } : staleLocally(ctx, fence);
     if (stale) { await keep(ctx, () => ctx.store.markSendUnknown(ctx.scope, c.operationId, c.claimId!, ctx.now)); return stale; }
     let result: SendResult;
     try {
@@ -124,18 +129,12 @@ async function keep<T>(ctx: DeliveryContext, call: () => Promise<T>) {
   return r;
 }
 
-/**
- * May this claim still be sent? null = yes. The stored lease is read first (authoritative), then every local fact is
- * checked synchronously, so nothing can change between the last check and the call to transport.send.
- */
-async function admit(ctx: DeliveryContext, claimed: LeaseFence): Promise<StepOutcome | null> {
-  const row = await guarded(() => ctx.store.readLease(ctx.scope.project, ctx.scope.account));
-  if (!row.ok) return row.outcome;
+/** The local facts, read synchronously right before the request: signal, owner context, and the keeper's own fence. */
+function staleLocally(ctx: DeliveryContext, claimed: LeaseFence): StepOutcome | null {
   if (ctx.signal.aborted) return { kind: "aborted" };
   if (!ctx.ownerCurrent()) return blocked("owner_changed");
   const held = ctx.fence();
   if (!held || held.holder !== claimed.holder || held.token !== claimed.token) return { kind: "lease_lost" };
-  if (!row.value || row.value.holder !== claimed.holder || row.value.token !== claimed.token) return { kind: "lease_lost" };
   return null;
 }
 
