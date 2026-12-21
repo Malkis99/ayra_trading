@@ -61,6 +61,8 @@ export const DATABASE_CONTRACTS = Object.freeze({
     accounts: entry("device", "transport-only", "space-record"), entities: entry("device", "transport-only", "space-record"),
     outbox: entry("device", "transport-only", "space-record"), receipts: entry("device", "transport-only", "space-record"),
     cursors: entry("device", "transport-only", "space-record"), quarantine: entry("device", "transport-only", "space-record"),
+    // SYNC-05 delivery lease (schema v2): device-local coordination of this browser's tabs, never synced
+    leases: entry("device", "transport-only", "space-record"),
   }),
 });
 export const FENCED_RECORD_CONTRACTS = Object.freeze({

@@ -11,6 +11,7 @@
  *   last validated server metadata — revision, tombstone — and the local overlay; one record = one atomic unit, a
  *   tombstone is a revision state, not a separate row that could disagree);  command outbox → outbox;
  *   command receipts → receipts;  change feed cursor → cursors;  quarantine → quarantine.
+ *   SYNC-05 (version 2): delivery lease of each owner (holder, fencing token, heartbeat) → leases.
  *
  * Upgrades: steps are applied in order inside the versionchange transaction (all or nothing). Open connections close on
  * `versionchange`, so an upgrade in another tab is never blocked by this module; an upgrade blocked by a connection that
@@ -20,12 +21,13 @@
  */
 
 export const SYNC_DB_NAME = "ayra_sync_v1";
-export const SYNC_DB_VERSION = 1;
+export const SYNC_DB_VERSION = 2;
 /** Technical bound (not a product rule): how long opening, including a blocked upgrade, may take. */
 export const SYNC_OPEN_TIMEOUT_MS = 5000;
 
 export const STORE = Object.freeze({
   accounts: "accounts", entities: "entities", outbox: "outbox", receipts: "receipts", cursors: "cursors", quarantine: "quarantine",
+  leases: "leases",
 } as const);
 export type StoreName = (typeof STORE)[keyof typeof STORE];
 export const ALL_STORES: readonly StoreName[] = Object.freeze(Object.values(STORE));
@@ -33,7 +35,7 @@ export const ALL_STORES: readonly StoreName[] = Object.freeze(Object.values(STOR
 export type SyncStoreReason =
   | "unavailable" | "blocked" | "schema_newer" | "schema_invalid" | "upgrade_failed" | "quota" | "aborted" | "duplicate"
   | "not_bound" | "epoch_stale" | "epoch_mismatch" | "owner_changed" | "deleted" | "invalid" | "transition" | "immutable"
-  | "receipt_mismatch" | "cursor_mismatch" | "corrupt" | "not_found" | "not_deleted";
+  | "receipt_mismatch" | "cursor_mismatch" | "corrupt" | "not_found" | "not_deleted" | "lease_held" | "lease_lost" | "lease_exhausted";
 
 export class SyncStoreError extends Error {
   constructor(readonly reason: SyncStoreReason, message?: string, options?: { cause?: unknown }) {
@@ -56,8 +58,9 @@ interface StoreSpec { readonly keyPath: string | readonly string[]; readonly aut
 const OWNER = ["project", "account"] as const;
 const SCOPE = ["project", "account", "dataEpoch"] as const;
 
-/** The expected schema at SYNC_DB_VERSION (also what verifySchema checks). */
-export const SCHEMA_V1: Readonly<Record<StoreName, StoreSpec>> = Object.freeze({
+type V1StoreName = Exclude<StoreName, "leases">;
+/** The schema of version 1 (released with SYNC-04; never edited). */
+export const SCHEMA_V1: Readonly<Record<V1StoreName, StoreSpec>> = Object.freeze({
   accounts: { keyPath: OWNER, autoIncrement: false, indexes: [] },
   entities: { keyPath: [...SCOPE, "domain", "entityId"], autoIncrement: false, indexes: [{ name: "byOwner", keyPath: OWNER, unique: false }] },
   outbox: {
@@ -71,24 +74,32 @@ export const SCHEMA_V1: Readonly<Record<StoreName, StoreSpec>> = Object.freeze({
   // byKey: an operationId moved to quarantine stays reserved (it is looked up before every enqueue)
   quarantine: { keyPath: "id", autoIncrement: true, indexes: [{ name: "byOwner", keyPath: OWNER, unique: false }, { name: "byKey", keyPath: "key", unique: false }] },
 });
+/** Version 2 (SYNC-05): + the delivery lease of each owner (one record per project/account, fencing token inside). */
+export const SCHEMA_V2: Readonly<Record<StoreName, StoreSpec>> = Object.freeze({
+  ...SCHEMA_V1,
+  leases: { keyPath: OWNER, autoIncrement: false, indexes: [] },
+});
+/** The expected schema at SYNC_DB_VERSION (also what verifySchema checks). */
+export const SCHEMA_CURRENT = SCHEMA_V2;
 
 export type UpgradeStep = (db: IDBDatabase, tx: IDBTransaction) => void;
 /** UPGRADES[v] migrates version v-1 → v. Never edit a released step; add the next one. */
 export const UPGRADES: Readonly<Record<number, UpgradeStep>> = Object.freeze({
   1: (db: IDBDatabase) => {
-    for (const name of ALL_STORES) {
-      const spec = SCHEMA_V1[name];
-      const store = db.createObjectStore(name, { keyPath: spec.keyPath as string | string[], autoIncrement: spec.autoIncrement });
-      for (const index of spec.indexes) store.createIndex(index.name, index.keyPath as string | string[], { unique: index.unique });
-    }
+    for (const name of Object.keys(SCHEMA_V1) as V1StoreName[]) createStore(db, name, SCHEMA_V1[name]);
   },
+  2: (db: IDBDatabase) => createStore(db, STORE.leases, SCHEMA_V2.leases),
 });
+function createStore(db: IDBDatabase, name: string, spec: StoreSpec) {
+  const store = db.createObjectStore(name, { keyPath: spec.keyPath as string | string[], autoIncrement: spec.autoIncrement });
+  for (const index of spec.indexes) store.createIndex(index.name, index.keyPath as string | string[], { unique: index.unique });
+}
 
 const samePath = (a: string | string[] | null, b: string | readonly string[]) =>
   JSON.stringify(typeof a === "string" ? a : a ? [...a] : null) === JSON.stringify(typeof b === "string" ? b : [...b]);
 
 /** Exactly the expected stores, key paths and indexes (extra stores or indexes from a future step are not "ours"). */
-export function verifySchema(db: IDBDatabase, tx: IDBTransaction, schema: Readonly<Record<string, StoreSpec>> = SCHEMA_V1): boolean {
+export function verifySchema(db: IDBDatabase, tx: IDBTransaction, schema: Readonly<Record<string, StoreSpec>> = SCHEMA_CURRENT): boolean {
   const names = Object.keys(schema);
   if (db.objectStoreNames.length !== names.length || names.some((n) => !db.objectStoreNames.contains(n))) return false;
   for (const name of names) {

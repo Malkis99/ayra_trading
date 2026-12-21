@@ -217,3 +217,36 @@ export function attribution(v: unknown): { project: string | null; account: stri
     dataEpoch: positive(v.dataEpoch) ? v.dataEpoch : null,
   };
 }
+
+/**
+ * SYNC-05: the delivery lease of one owner on this device. `token` is the fencing token: it only ever grows (every new
+ * holder gets token + 1) and every fenced write re-checks holder + token inside its transaction. `beat` is the holder's
+ * heartbeat counter: other tabs judge liveness by how long (on their OWN monotonic clock) it has not moved — no wall
+ * clock is compared across tabs. `holder: null` = released (the token stays).
+ */
+export interface LeaseRecord {
+  readonly v: 1;
+  readonly project: string;
+  readonly account: string;
+  readonly holder: string | null;
+  readonly token: number;
+  readonly beat: number;
+  /** wall clock of the last change: diagnostics only, never used for decisions */
+  readonly updatedAt: number;
+}
+/** What a fenced write proves it still holds. */
+export interface LeaseFence {
+  readonly project: string;
+  readonly account: string;
+  readonly holder: string;
+  readonly token: number;
+}
+const leaseKeys = ["v", "project", "account", "holder", "token", "beat", "updatedAt"];
+const HOLDER = /^[A-Za-z0-9_-]{8,64}$/;
+export const isLeaseHolder = (v: unknown): v is string => typeof v === "string" && HOLDER.test(v);
+export function decodeLease(v: unknown): LeaseRecord | null {
+  if (!record(v) || !exact(v, leaseKeys) || v.v !== RECORD_VERSION || !owner(v) || !(v.holder === null || isLeaseHolder(v.holder))
+    || !Number.isSafeInteger(v.token) || (v.token as number) < 0 || !Number.isSafeInteger(v.beat) || (v.beat as number) < 0 || !time(v.updatedAt)) return null;
+  if (v.holder !== null && v.token === 0) return null; // a held lease always has a token ≥ 1
+  return v as unknown as LeaseRecord;
+}

@@ -5,7 +5,7 @@
  */
 import { captureChangesRead } from "../../lib/sync/changes";
 import { captureSyncScope, type SyncOwnerContext } from "../../lib/sync/scope";
-import { createSyncLocalStore, SyncStoreError, UPGRADES, SCHEMA_V1, verifySchema, type SyncLocalOptions } from "../../lib/sync/local";
+import { createSyncLocalStore, SyncStoreError, UPGRADES, SCHEMA_CURRENT, SYNC_DB_VERSION, verifySchema, type SyncLocalOptions } from "../../lib/sync/local";
 
 const A = "00000000-0000-4000-8000-0000000000a1";
 const ctx: SyncOwnerContext = {
@@ -18,9 +18,11 @@ const op = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")
 const reasonOf = (e: unknown) => (e instanceof SyncStoreError ? e.reason : `other:${String((e as Error)?.name ?? e)}`);
 let store = createSyncLocalStore({ idb: indexedDB });
 
-const v2Upgrades = { ...UPGRADES, 2: (_db: IDBDatabase, tx: IDBTransaction) => { tx.objectStore("outbox").createIndex("byState", "state", { unique: false }); } };
+/** A future schema version (current + 1) for the versionchange / blocked-upgrade tests. */
+const NEXT_VERSION = SYNC_DB_VERSION + 1;
+const v2Upgrades = { ...UPGRADES, [NEXT_VERSION]: (_db: IDBDatabase, tx: IDBTransaction) => { tx.objectStore("outbox").createIndex("byState", "state", { unique: false }); } };
 const v2Verify = (db: IDBDatabase, tx: IDBTransaction) => verifySchema(db, tx, {
-  ...SCHEMA_V1, outbox: { ...SCHEMA_V1.outbox, indexes: [...SCHEMA_V1.outbox.indexes, { name: "byState", keyPath: "state", unique: false }] },
+  ...SCHEMA_CURRENT, outbox: { ...SCHEMA_CURRENT.outbox, indexes: [...SCHEMA_CURRENT.outbox.indexes, { name: "byState", keyPath: "state", unique: false }] },
 });
 
 function rawTx<T>(storeName: string, mode: IDBTransactionMode, body: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
@@ -47,7 +49,7 @@ const harness = {
   async open(options: Partial<SyncLocalOptions> & { v2?: boolean } = {}) {
     await store.close();
     const { v2, ...rest } = options;
-    store = createSyncLocalStore({ idb: indexedDB, ...(v2 ? { version: 2, upgrades: v2Upgrades, verify: v2Verify } : {}), ...rest });
+    store = createSyncLocalStore({ idb: indexedDB, ...(v2 ? { version: NEXT_VERSION, upgrades: v2Upgrades, verify: v2Verify } : {}), ...rest });
     try { await store.bindAccount(scope(), now); return "ok"; } catch (e) { return reasonOf(e); }
   },
   /** One local change + command; `pad` makes the intent large (quota tests). */

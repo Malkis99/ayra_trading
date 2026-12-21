@@ -467,3 +467,15 @@ Receipts, ревизии сущностей, tombstones, курсор аккау
 Атомарный IndexedDB cache и outbox (`ayra_sync_v1`, `lib/sync/local`): изменение + команда, receipt + состояние,
 изменения сервера + cursor — каждое одна транзакция; изоляция project/UID/epoch, строгая state machine, восстановление
 и карантин. Не подключено к runtime, без автоматической отправки: [SYNC-04 report](sync-04-local-store.md).
+
+### SYNC-05 (20.12.2026)
+
+Изолированный sync runtime: координатор одного owner scope, lease в `ayra_sync_v1` (схема v2, store `leases`) с
+fencing token внутри тех же транзакций, что и захват команды и запись cursor, доставка outbox через интерфейс
+транспорта (реального write RPC нет до JOURNAL-02), последовательный change feed SYNC-03B, ограниченный backoff.
+Не подключено к runtime. Bootstrap и различение нового/legacy аккаунта не реализованы: зависят от provisioner и
+серверной eligibility (отдельное решение). Контракт подключения `eraseAccount`: [SYNC-05 report](sync-05-runtime.md).
+
+**Разделение (по результатам независимого аудита):** SYNC-05A — изолированный Runtime Coordinator (PR #311);
+SYNC-05B — Account Provisioner, серверная Eligibility и Bootstrap (ещё не начат). Критерии SYNC-05 дорожной карты
+считаются выполненными только после 05B, см. [SYNC-05 report, §11](sync-05-runtime.md).

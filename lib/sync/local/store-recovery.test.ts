@@ -4,7 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 import { A } from "../fixtures.test-helper";
 import { createSyncLocalStore } from "./store";
-import { SCHEMA_V1, SyncStoreError, UPGRADES, verifySchema } from "./schema";
+import { SCHEMA_CURRENT, SCHEMA_V1, SYNC_DB_VERSION, SyncStoreError, UPGRADES, verifySchema } from "./schema";
 import { applied, freshStore, identity, liveOwner, op, rawPut } from "./store.test-helper";
 
 const reason = async (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e instanceof SyncStoreError ? e.reason : `other: ${String(e)}`));
@@ -78,9 +78,10 @@ describe("SYNC-04 schema, upgrade, availability, damage", () => {
   it("an upgrade in another tab closes this connection; data survives; this code then refuses the newer schema", async () => {
     const t = await bound();
     await enqueue(t, 1);
-    const v2 = { ...UPGRADES, 2: (_db: IDBDatabase, tx: IDBTransaction) => { tx.objectStore("outbox").createIndex("byState", "state", { unique: false }); } };
-    const verify2 = (db: IDBDatabase, tx: IDBTransaction) => verifySchema(db, tx, { ...SCHEMA_V1, outbox: { ...SCHEMA_V1.outbox, indexes: [...SCHEMA_V1.outbox.indexes, { name: "byState", keyPath: "state", unique: false }] } });
-    const newer = createSyncLocalStore({ idb: t.idb, version: 2, upgrades: v2, verify: verify2, timeoutMs: 500 });
+    const future = SYNC_DB_VERSION + 1;
+    const v2 = { ...UPGRADES, [future]: (_db: IDBDatabase, tx: IDBTransaction) => { tx.objectStore("outbox").createIndex("byState", "state", { unique: false }); } };
+    const verify2 = (db: IDBDatabase, tx: IDBTransaction) => verifySchema(db, tx, { ...SCHEMA_CURRENT, outbox: { ...SCHEMA_CURRENT.outbox, indexes: [...SCHEMA_CURRENT.outbox.indexes, { name: "byState", keyPath: "state", unique: false }] } });
+    const newer = createSyncLocalStore({ idb: t.idb, version: future, upgrades: v2, verify: verify2, timeoutMs: 500 });
     expect((await newer.readQueue(t.o.scope())).commands.map((c) => c.operationId)).toEqual([op(1)]);
     expect(await reason(t.store.readQueue(t.o.scope()))).toBe("schema_newer");
   });
@@ -88,13 +89,24 @@ describe("SYNC-04 schema, upgrade, availability, damage", () => {
   it("an upgrade blocked by a connection that never closes fails within the bound and changes nothing", async () => {
     const t = await bound();
     await enqueue(t, 1);
-    const holder = await new Promise<IDBDatabase>((res) => { const r = t.idb.open("ayra_sync_v1", 1); r.onsuccess = () => res(r.result); }); // ignores versionchange
-    const failing = { ...UPGRADES, 2: () => undefined };
-    expect(await reason(createSyncLocalStore({ idb: t.idb, version: 2, upgrades: failing, verify: () => true, timeoutMs: 200 }).readQueue(t.o.scope()))).toBe("blocked");
+    const holder = await new Promise<IDBDatabase>((res) => { const r = t.idb.open("ayra_sync_v1", SYNC_DB_VERSION); r.onsuccess = () => res(r.result); }); // ignores versionchange
+    const failing = { ...UPGRADES, [SYNC_DB_VERSION + 1]: () => undefined };
+    expect(await reason(createSyncLocalStore({ idb: t.idb, version: SYNC_DB_VERSION + 1, upgrades: failing, verify: () => true, timeoutMs: 200 }).readQueue(t.o.scope()))).toBe("blocked");
     holder.close();
     await t.store.close();
     const after = t.another();
     expect((await after.readQueue(t.o.scope())).commands.map((c) => c.operationId)).toEqual([op(1)]);
+  });
+
+  it("SYNC-05: a version 1 database (SYNC-04) is upgraded to version 2 in place; every record survives, the lease store is added", async () => {
+    const s = freshStore({ version: 1, upgrades: { 1: UPGRADES[1] }, verify: (db, tx) => verifySchema(db, tx, SCHEMA_V1) }), o = liveOwner();
+    await s.store.bindAccount(o.scope(), o.now);
+    await s.store.commitLocalChange(o.scope(), await s.store.prepareCommand(o.scope(), op(1), identity("t1"), { n: 1 }, o.now), o.now);
+    await s.store.close();
+    const v2 = createSyncLocalStore({ idb: s.idb });
+    expect((await v2.readQueue(o.scope())).commands.map((c) => c.operationId)).toEqual([op(1)]);
+    expect(await v2.readLease("test-project", A)).toBeNull();
+    expect((await s.idb.databases()).find((d) => d.name === "ayra_sync_v1")?.version).toBe(SYNC_DB_VERSION);
   });
 
   it("a failing upgrade step aborts the whole upgrade (all or nothing)", async () => {
