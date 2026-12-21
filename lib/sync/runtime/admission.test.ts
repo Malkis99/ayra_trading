@@ -9,7 +9,7 @@ import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { A, B } from "../fixtures.test-helper";
 import { asAccount, guest, rawPut } from "../local/store.test-helper";
-import { barrier, fakeNetwork, gated, op, scenario } from "./runtime.test-helper";
+import { appliedAnswer, barrier, fakeNetwork, gated, op, scenario } from "./runtime.test-helper";
 
 const PROJECT = "test-project";
 const immutable = (c: { operationId: string; requestHash: string; wire: string; expectedRevision: string | null }) =>
@@ -84,16 +84,40 @@ describe("FIX-08 a reset (epoch switch) in another tab between the claim and the
     await p.t.stopAll();
   });
 
-  it("a claim taken back by a recovery under the SAME lease is not sent either (command state is part of the check)", async () => {
+  for (const maxInFlight of [1, 2, 8]) {
+    it(`FIX-11 maxInFlight ${maxInFlight}: a claim taken back by a recovery under the SAME lease is not sent, and the leader keeps delivering on its own`, async () => {
+      const p = await parkedClaim({ maxInFlight });
+      await p.t.enqueue(); // a second, independent command
+      const row = (await p.t.store.readLease(PROJECT, A))!;
+      const fence = { project: PROJECT, account: A, holder: row.holder!, token: row.token };
+      // the leader's own recovery pass (nothing of ours in its in-flight set) turned the claim back into `unknown`
+      expect(await p.t.another().recoverInterrupted(p.t.o.scope(), 0, p.t.o.now, fence, new Set())).toBeGreaterThanOrEqual(1);
+      expect((await p.t.states())[0]).toEqual([op(1), "unknown", 1]);
+      p.b.open();
+      await p.t.clock.advance(0);
+      expect(p.t.server.sends.filter((s) => s.attempt === 1 && s.operationId === op(1))).toHaveLength(0); // the stale claim was not sent
+      // no kick, no offline/online, no restart: only time passes (poll intervals)
+      await p.t.clock.advance(60_000);
+      expect(p.c.status().leader).toBe(true);
+      expect((await p.t.states()).map((x) => x[1])).toEqual(["applied", "applied"]);
+      expect(p.t.server.applies).toBe(2);
+      const first = p.t.server.sends.find((x) => x.operationId === op(1))!;
+      expect({ operationId: first.operationId, requestHash: first.requestHash, wire: first.wire, expectedRevision: first.expectedRevision }).toEqual(immutable(p.cmd));
+      expect(p.t.server.sends.length).toBeLessThanOrEqual(2 + maxInFlight); // no busy loop
+      await p.t.stopAll();
+    });
+  }
+
+  it("FIX-11 a valid receipt recorded between the claim and the check is kept (idempotent), nothing is sent for it, the queue goes on", async () => {
     const p = await parkedClaim();
-    const row = (await p.t.store.readLease(PROJECT, A))!;
-    const fence = { project: PROJECT, account: A, holder: row.holder!, token: row.token };
-    // the leader's own recovery pass (nothing of ours in its in-flight set) turned the claim back into `unknown`
-    expect(await p.t.another().recoverInterrupted(p.t.o.scope(), 0, p.t.o.now, fence, new Set())).toBe(1);
-    expect(await p.t.states()).toEqual([[op(1), "unknown", 1]]);
+    await p.t.enqueue();
+    await p.t.another().recordAnswer(p.t.o.scope(), op(1), appliedAnswer(op(1), "1"), p.t.o.now);
+    expect((await p.t.states())[0][1]).toBe("applied");
     p.b.open();
-    await p.t.clock.advance(0);
-    expect(p.t.server.sends).toHaveLength(0);
+    await p.t.clock.advance(60_000);
+    expect(p.t.server.sends.map((x) => x.operationId)).toEqual([op(2)]);
+    expect((await p.t.states()).map((x) => x[1])).toEqual(["applied", "applied"]);
+    expect(p.c.status().leader).toBe(true);
     await p.t.stopAll();
   });
 });

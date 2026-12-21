@@ -108,7 +108,10 @@ export async function deliverOne(ctx: DeliveryContext): Promise<StepOutcome> {
   try {
     const confirmed = await guarded(() => ctx.store.confirmSendable(ctx.scope, ctx.now, fence, c.operationId, c.claimId!));
     // from here to transport.send everything is synchronous: nothing can change between the last check and the request
-    const stale = !confirmed.ok ? confirmed.outcome : !confirmed.value ? { kind: "aborted" as const } : staleLocally(ctx, fence);
+    // superseded (taken back by a recovery, or already settled by a receipt): nothing to send and nothing to park, but the
+    // cycle is NOT aborted — the worker goes on with the next command, so a live leader never stalls (bounded by the budget)
+    if (confirmed.ok && !confirmed.value) return done(true);
+    const stale = !confirmed.ok ? confirmed.outcome : staleLocally(ctx, fence);
     if (stale) { await keep(ctx, () => ctx.store.markSendUnknown(ctx.scope, c.operationId, c.claimId!, ctx.now)); return stale; }
     let result: SendResult;
     try {
