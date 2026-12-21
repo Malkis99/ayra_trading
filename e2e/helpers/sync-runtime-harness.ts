@@ -37,10 +37,17 @@ let online = true;
 const listeners = new Set<() => void>();
 const network = { isOnline: () => online, subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; } };
 const gate = { on: false, reached: false, open: () => undefined as void, wait: Promise.resolve() as Promise<void> };
+/** FIX-08: parks a claim AFTER it was committed (the command is `sending` in IndexedDB, nothing is sent yet). */
+const claimGate = { on: false, reached: false, open: () => undefined as void, wait: Promise.resolve() as Promise<void> };
 const gatedStore = new Proxy(store, {
   get(target, key) {
     const value = (target as unknown as Record<string | symbol, unknown>)[key];
     if (typeof value !== "function") return value;
+    if (key === "claimNext") return async (...args: unknown[]) => {
+      const claimed = await (value as (...a: unknown[]) => unknown).apply(target, args);
+      if (claimGate.on && claimed) { claimGate.reached = true; await claimGate.wait; }
+      return claimed;
+    };
     if (key === "acquireLease") return async (...args: unknown[]) => { if (gate.on) { gate.reached = true; await gate.wait; } return (value as (...a: unknown[]) => unknown).apply(target, args); };
     return (value as (...a: unknown[]) => unknown).bind(target);
   },
@@ -80,8 +87,15 @@ const harness = {
     return true;
   },
   acquisitionParked() { return gate.reached; },
+  parkClaim() {
+    let open!: () => void;
+    claimGate.wait = new Promise<void>((r) => { open = r; });
+    claimGate.open = open; claimGate.on = true; claimGate.reached = false;
+    return true;
+  },
+  claimParked() { return claimGate.reached; },
   beginStop() { stopping = coordinator!.stop(); return true; },
-  async finishStop() { gate.on = false; gate.open(); await stopping; return coordinator?.status().state ?? null; },
+  async finishStop() { gate.on = false; gate.open(); claimGate.on = false; claimGate.open(); await stopping; return coordinator?.status().state ?? null; },
   /** FIX-02: the browser goes offline / online. */
   setOnline(next: boolean) { online = next; [...listeners].forEach((l) => l()); return true; },
   /** FIX-04: several lease terms, a claim made in the last one, then the lease record is damaged. */

@@ -123,6 +123,28 @@ for (const [engine, type] of ENGINES) {
       await context.close();
     });
 
+    test("FIX-08: stop() between the committed claim and the send: nothing is sent, the command stays recoverable and is delivered once later", async () => {
+      const { context, server } = await fresh();
+      const p1 = await tab(context);
+      expect(await call(p1, "bind")).toBe("ok");
+      await call(p1, "enqueue", 1, 1);
+      await call(p1, "parkClaim");
+      await call(p1, "start", CONFIG);
+      await expect.poll(() => call(p1, "claimParked"), { timeout: 30_000 }).toBe(true);
+      expect(await call(p1, "states")).toEqual([["001", "sending"]]); // committed in the real IndexedDB, nothing sent yet
+      await call(p1, "beginStop");
+      expect(await call(p1, "finishStop")).toBe("STOPPED");
+      await p1.waitForTimeout(3000);
+      expect(server.sends).toHaveLength(0);
+      expect(await call(p1, "lease")).toMatchObject({ held: false });
+      expect(await call(p1, "states")).toEqual([["001", "unknown"]]);
+      await call(p1, "start", CONFIG); // a later coordinator delivers the very same operation
+      await allApplied(p1, 1);
+      expect(server.applies).toBe(1);
+      expect(server.sends).toHaveLength(1);
+      await context.close();
+    });
+
     test("FIX-02: offline with requests in flight aborts them, keeps the commands, releases the lease; online resumes with the same operations", async () => {
       const { context, server } = await fresh();
       const p1 = await tab(context);

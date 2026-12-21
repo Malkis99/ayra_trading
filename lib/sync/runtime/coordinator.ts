@@ -16,6 +16,7 @@
  * - BLOCKED is terminal for this instance (epoch moved, account deleted, protocol mismatch, corrupt data, …): the owner
  *   side must re-read control / decide / repair and start a new coordinator. Commands are never deleted by it.
  */
+import { isLeaseHolder } from "../local/records";
 import { newOperationId, type OwnerNow, type SyncLocalStore } from "../local/store";
 import { captureSyncScope, type AccountSyncScope } from "../scope";
 import { syncRuntimeConfig, type SyncRuntimeConfig } from "./config";
@@ -35,6 +36,27 @@ export interface NetworkStatus {
 }
 const ALWAYS_ONLINE: NetworkStatus = { isOnline: () => true, subscribe: () => () => undefined };
 
+/**
+ * Leader identity contract (FIX-10). A fence is (holder, token); a damaged lease may lose the term counter, and only a
+ * holder that is NEVER reused keeps an old leader's fence from equalling a new one. So a holder id is: generated per
+ * coordinator instance from the CSPRNG (fails closed, no weak fallback), never persisted, never derived from a tab,
+ * session, user or time, and never used by a second coordinator of this realm — not even after the first one stopped.
+ * `holderId` exists for tests and diagnostics; the product wiring must not pass it.
+ */
+const USED_HOLDERS = new Set<string>();
+function claimHolderId(explicit: string | undefined): string {
+  if (explicit !== undefined) {
+    if (!isLeaseHolder(explicit)) throw new TypeError("SyncCoordinator holderId must be 8-64 characters of [A-Za-z0-9_-]");
+    if (USED_HOLDERS.has(explicit)) throw new TypeError("SyncCoordinator holderId was already used: a leader identity is never reused");
+    USED_HOLDERS.add(explicit);
+    return explicit;
+  }
+  for (;;) {
+    const id = newOperationId(); // crypto.getRandomValues: throws when unavailable (fail closed)
+    if (!USED_HOLDERS.has(id)) { USED_HOLDERS.add(id); return id; }
+  }
+}
+
 export interface CoordinatorOptions {
   readonly store: SyncLocalStore;
   /** required: there is no default network transport */
@@ -45,6 +67,7 @@ export interface CoordinatorOptions {
   readonly monotonic?: () => number;
   readonly random?: () => number;
   readonly network?: NetworkStatus;
+  /** tests/diagnostics only: must be unique per instance and is never reusable (see claimHolderId); omit in product wiring */
   readonly holderId?: string;
   readonly onState?: (status: CoordinatorStatus) => void;
 }
@@ -67,6 +90,9 @@ export class SyncCoordinator {
   private terminal = false;
   private timer: unknown = null;
   private beatTimer: unknown = null;
+  /** id of the live heartbeat chain (0 = none): a chain whose id is no longer current never reschedules itself */
+  private beatChain = 0;
+  private beatSeq = 0;
   private nextRunAt: number | null = null;
   private cycle: Promise<void> | null = null;
   private rerun = false;
@@ -86,7 +112,7 @@ export class SyncCoordinator {
     this.monotonic = options.monotonic ?? systemMonotonic;
     this.random = options.random ?? Math.random;
     this.network = options.network ?? ALWAYS_ONLINE;
-    this.holder = options.holderId ?? newOperationId();
+    this.holder = claimHolderId(options.holderId);
   }
 
   /** Starts once; a second call is a no-op (also after stop: create a new coordinator instead). */
@@ -210,7 +236,7 @@ export class SyncCoordinator {
     const common = { store, transport, scope, now, fence, signal, timers: this.timers, config: this.config };
     const feed = await feedCycle(common);
     if (feed.kind !== "done") { this.apply(feed); return; }
-    const delivery = await deliverCycle({ ...common, state: this.delivery });
+    const delivery = await deliverCycle({ ...common, state: this.delivery, ownerCurrent: () => this.ownerStill() });
     if (delivery.kind !== "done") { this.apply(delivery); return; }
     this.failures = 0;
     this.backoffUntil = null;
@@ -230,6 +256,8 @@ export class SyncCoordinator {
         this.schedule(this.config.leaseCheckMs);
         return;
       case "retry": {
+        // going offline is not a server failure: no backoff, the next step gives the lease back at once
+        if (!this.network.isOnline()) { this.schedule(0); return; }
         this.failures++;
         const delay = retryDelay(this.failures, outcome.retryAfterMs, this.config, this.random);
         this.backoffUntil = this.monotonic() + delay;
@@ -242,14 +270,24 @@ export class SyncCoordinator {
     }
   }
 
+  /**
+   * One heartbeat chain at a time. A renewal can still be in flight when the chain is stopped (offline, lost lease, stop)
+   * and even when a NEW chain has started (back online): the old chain then finds its id no longer current and ends, so a
+   * stopped heartbeat is never recreated and two timer chains never coexist.
+   */
   private startBeat() {
-    if (this.beatTimer !== null || this.terminal) return;
+    if (this.beatChain !== 0 || this.terminal) return;
+    const id = ++this.beatSeq;
+    this.beatChain = id;
+    const current = () => this.beatChain === id && !this.terminal;
     const beat = () => {
       this.beatTimer = this.timers.setTimeout(async () => {
+        this.beatTimer = null;
+        if (!current()) return;
         if (!this.ownerStill()) { this.finish("STOPPED", "owner_changed"); return; } // also during a long request
         const ok = await this.lease?.heartbeat().catch(() => true); // a damaged record is reported by the next tick
-        if (this.terminal) return;
-        if (ok === false) { this.beatTimer = null; this.kick(); return; } // lost: the next step becomes FOLLOWER
+        if (!current()) return; // stopped, or replaced by a newer chain, while the renewal was in flight
+        if (ok === false) { this.beatChain = 0; this.kick(); return; } // lost: the next step becomes FOLLOWER
         beat();
       }, this.config.leaseRenewMs);
     };
@@ -258,6 +296,7 @@ export class SyncCoordinator {
   private stopBeat() {
     if (this.beatTimer !== null) this.timers.clearTimeout(this.beatTimer);
     this.beatTimer = null;
+    this.beatChain = 0;
   }
 
   private finish(state: "BLOCKED" | "STOPPED", reason: StopReason) {
