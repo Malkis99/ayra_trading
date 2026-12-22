@@ -17,6 +17,13 @@
 | D-1…D-4 | Порядок блокировок fence-триггера вместе с `account_deletion_begin` и provisioner: детерминированная схема из трёх сессий (D-1/D-2) и нагрузка pgbench (D-3/D-4) | «D», «D-3/D-4» |
 | E-AUD | FIX-09: итоговые grants/политики/EXECUTE по реальным миграциям обеих цепочек (PGlite) | «E-AUD» |
 | E-AUD-2 | FIX-09: граф вызовов функций API-ролей до записей в таблицы следов (PGlite, статический разбор тел функций) | «E-AUD-2» |
+| F-1 | FIX-10: восемь шагов ревью на контракте ревизии 3 (`tgenabled='O'` сейчас) — **RED** | «F» |
+| F-2, F-2b, F-2c | FIX-10: те же шаги на контракте ревизии 4 (эпоха + отпечаток каталога + `ENABLE ALWAYS`), повторные включения, DISABLE+ENABLE в одной транзакции, no-op замена функции, переустановка | «F» |
+| F-3 | FIX-10: xmin/oid строк `pg_trigger`/`pg_proc` при DISABLE/ENABLE/no-op/`VACUUM FREEZE`/`VACUUM FULL`/`CREATE OR REPLACE` | «F» |
+| F-4 | FIX-10: `session_replication_role=replica` для триггера `O` и `A`; право установки параметра | «F» |
+| F-5 | FIX-10: переустановка во время разрыва ждёт открытую запись флага | «F» |
+| F-6 | FIX-10: rollback (down) и reapply миграции fence | «F» |
+| G-1…G-7 | FIX-12: control/audit — конкурентная control другим путём (commit/rollback), потеря ACK, control без audit, audit без control, расхождение project, параллельный audit | «G» |
 
 
 ### Фикстура: общая схема (имитирует 0004: `user_features`, `cloud_sync_enabled()` STABLE SECURITY DEFINER, RLS INSERT)
@@ -654,3 +661,566 @@ journal_week_plans       authenticated: insert(any col)=1 update(any col)=1 dele
 market_user_data         authenticated: insert(any col)=1 update(any col)=1 delete=0
 ```
 
+## Ревизия 4 (FIX-10, FIX-12)
+
+Тот же изолированный контейнер `postgres:16` (PostgreSQL 16.16), имя `sync05b-pg`, запуск `docker run -d --name sync05b-pg -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16`.
+`run.sh`: `docker exec -i sync05b-pg psql -U postgres -d "$1" -v ON_ERROR_STOP=0 -q -X -P pager=off`. Схемы **синтетические**: `auth.users`, `user_features` (FK как 0004:21),
+RLS-гейт как 0004, control как 0028 (упрощённо). Метки `SS.MS` — `clock_timestamp()` сервера в момент **вычисления** выражения; если в одной строке вызывается функция, ждущая
+блокировку, метка — момент вызова, а сама строка приходит после возврата (поэтому в выводе порядок строк = порядок получения).
+
+### Фикстура F: база (`f_base.sql`)
+```sql
+-- FIX-10 base fixture (synthetic; imitates 0004 user_features + RLS flag gate, 0028 control, r3 writer_history).
+CREATE SCHEMA IF NOT EXISTS auth;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ select nullif(current_setting('app.uid',true),'')::uuid $$;
+CREATE TABLE auth.users(id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='app') THEN CREATE ROLE app NOLOGIN; END IF; END $$;
+GRANT USAGE ON SCHEMA public, auth TO app;
+GRANT EXECUTE ON FUNCTION auth.uid() TO app;
+CREATE TABLE public.user_features(user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, cloud_sync boolean NOT NULL DEFAULT false);
+CREATE FUNCTION public.cloud_sync_enabled() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS
+$$ SELECT COALESCE((SELECT cloud_sync FROM public.user_features WHERE user_id=auth.uid()),false) $$;
+GRANT EXECUTE ON FUNCTION public.cloud_sync_enabled() TO app;
+CREATE TABLE public.journal_trades(id serial PRIMARY KEY, user_id uuid NOT NULL DEFAULT auth.uid(), v text);
+ALTER TABLE public.journal_trades ENABLE ROW LEVEL SECURITY;
+CREATE POLICY ins ON public.journal_trades FOR INSERT TO app WITH CHECK (auth.uid()=user_id AND public.cloud_sync_enabled());
+GRANT INSERT ON public.journal_trades TO app;
+GRANT USAGE ON SEQUENCE public.journal_trades_id_seq TO app;
+CREATE TABLE public.account_control(user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, lifecycle text NOT NULL);
+CREATE FUNCTION public.provision_key(u uuid) RETURNS bigint LANGUAGE sql IMMUTABLE AS $$ select hashtextextended('sync_provision:'||u::text,0) $$;
+CREATE TABLE public.writer_history(user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  first_enabled_at timestamptz NOT NULL DEFAULT clock_timestamp());
+-- r3 fence body: shared provision lock, refuse for a provisioned account, history in the same transaction.
+CREATE FUNCTION public.uf_fence() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared(public.provision_key(NEW.user_id));
+  IF EXISTS (SELECT 1 FROM public.account_control WHERE user_id = NEW.user_id) THEN
+    RAISE EXCEPTION 'sync_writers_forbidden_for_provisioned_account' USING ERRCODE='42501';
+  END IF;
+  INSERT INTO public.writer_history(user_id) VALUES (NEW.user_id) ON CONFLICT DO NOTHING;
+  RETURN NEW;
+END $$;
+```
+
+### Фикстура F: контракт ревизии 3 (`f_r3.sql`)
+```sql
+-- Revision-3 contract: singleton installed_at + "trigger is enabled now" (tgenabled = 'O').
+CREATE TRIGGER uf_fence BEFORE INSERT OR UPDATE OF cloud_sync ON public.user_features
+  FOR EACH ROW WHEN (NEW.cloud_sync) EXECUTE FUNCTION public.uf_fence();
+CREATE TABLE public.writer_fence_state(singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton), installed_at timestamptz NOT NULL);
+INSERT INTO public.writer_fence_state VALUES (true, clock_timestamp());
+CREATE FUNCTION public.provision_r3(u uuid) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE ctl boolean; h boolean; f boolean; t boolean; g text; inst timestamptz; cat timestamptz;
+BEGIN
+  PERFORM pg_advisory_xact_lock(public.provision_key(u));
+  SELECT EXISTS(SELECT 1 FROM public.account_control WHERE user_id=u),
+         EXISTS(SELECT 1 FROM public.writer_history WHERE user_id=u),
+         COALESCE((SELECT cloud_sync FROM public.user_features WHERE user_id=u),false),
+         EXISTS(SELECT 1 FROM public.journal_trades WHERE user_id=u),
+         (SELECT tgenabled::text FROM pg_trigger WHERE tgrelid='public.user_features'::regclass AND tgname='uf_fence'),
+         (SELECT installed_at FROM public.writer_fence_state),
+         (SELECT created_at FROM auth.users WHERE id=u)
+    INTO ctl, h, f, t, g, inst, cat;
+  IF ctl THEN RETURN 'existing(replay)'; END IF;
+  IF h THEN RETURN 'legacy(writers_ever_enabled)'; END IF;
+  IF f OR t THEN RETURN 'legacy(flag_or_trace)'; END IF;
+  IF cat < inst THEN RETURN 'legacy(before_anchor)'; END IF;
+  IF g IS DISTINCT FROM 'O' THEN RETURN 'undetermined(fence_not_enabled:'||COALESCE(g,'missing')||')'; END IF;
+  INSERT INTO public.account_control VALUES (u,'active') ON CONFLICT DO NOTHING;
+  RETURN 'provisioned';
+END $$;
+```
+
+### Фикстура F: контракт ревизии 4 (`f_v4.sql`)
+```sql
+-- Revision-4 contract (FIX-10): append-only fence epochs + catalog fingerprint + pre-existing set + ENABLE ALWAYS.
+CREATE FUNCTION public.refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'append_only:%', TG_TABLE_NAME USING ERRCODE='42501'; END $$;
+CREATE TABLE public.writer_fence_epochs(epoch integer PRIMARY KEY, installed_at timestamptz NOT NULL,
+  fingerprint text NOT NULL, reason text NOT NULL);
+CREATE TRIGGER epochs_append_only BEFORE UPDATE OR DELETE ON public.writer_fence_epochs FOR EACH ROW EXECUTE FUNCTION public.refuse_change();
+CREATE TRIGGER epochs_no_truncate BEFORE TRUNCATE ON public.writer_fence_epochs FOR EACH STATEMENT EXECUTE FUNCTION public.refuse_change();
+CREATE TRIGGER history_append_only BEFORE UPDATE ON public.writer_history FOR EACH ROW EXECUTE FUNCTION public.refuse_change();
+CREATE TRIGGER history_no_truncate BEFORE TRUNCATE ON public.writer_history FOR EACH STATEMENT EXECUTE FUNCTION public.refuse_change();
+-- Accounts that existed when an epoch began. Membership is monotone: an account present at any install is pre-epoch for every later one.
+CREATE TABLE public.writer_fence_preexisting(user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, epoch integer NOT NULL);
+
+-- Fingerprint of every catalog row the fence relies on: (name, oid, xmin, tgenabled) of the triggers, (name, oid, xmin) of the functions.
+-- ALTER ... DISABLE/ENABLE TRIGGER, DROP/CREATE, CREATE OR REPLACE FUNCTION all write a new catalog row version => new xmin or oid.
+CREATE FUNCTION public.fence_fingerprint() RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT COALESCE((SELECT string_agg(format('t:%s:%s:%s:%s', t.tgname, t.oid, t.xmin, t.tgenabled), ',' ORDER BY t.tgname)
+           FROM pg_trigger t
+          WHERE NOT t.tgisinternal
+            AND t.tgrelid IN (to_regclass('public.user_features'), to_regclass('public.writer_history'), to_regclass('public.writer_fence_epochs'))), '')
+      || '|' ||
+         COALESCE((SELECT string_agg(format('f:%s:%s:%s', p.proname, p.oid, p.xmin), ',' ORDER BY p.proname)
+           FROM pg_proc p
+          WHERE p.oid IN (to_regprocedure('public.uf_fence()'), to_regprocedure('public.provision_key(uuid)'), to_regprocedure('public.refuse_change()'))), '')
+$$;
+
+-- The only way to start an epoch: wait for every in-flight flag write, (re)create the trigger ENABLE ALWAYS, record the fingerprint,
+-- then snapshot every existing account as pre-epoch. No step trusts the state that existed before the call.
+CREATE FUNCTION public.fence_install(p_reason text) RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE e integer;
+BEGIN
+  LOCK TABLE public.user_features IN ACCESS EXCLUSIVE MODE;  -- waits for every transaction that read the flag (RLS holds AccessShareLock until commit)
+  DROP TRIGGER IF EXISTS uf_fence ON public.user_features;
+  CREATE TRIGGER uf_fence BEFORE INSERT OR UPDATE OF cloud_sync ON public.user_features
+    FOR EACH ROW WHEN (NEW.cloud_sync) EXECUTE FUNCTION public.uf_fence();
+  ALTER TABLE public.user_features ENABLE ALWAYS TRIGGER uf_fence;
+  SELECT COALESCE(max(epoch),0)+1 INTO e FROM public.writer_fence_epochs;
+  INSERT INTO public.writer_fence_epochs VALUES (e, clock_timestamp(), public.fence_fingerprint(), p_reason);
+  INSERT INTO public.writer_fence_preexisting(user_id, epoch) SELECT id, e FROM auth.users ON CONFLICT DO NOTHING;
+  RETURN e;
+END $$;
+
+CREATE FUNCTION public.provision_v4(u uuid) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE ep integer; inst timestamptz; fp_ok boolean; g text; pre boolean; h boolean; f boolean; t boolean; cat timestamptz; ctl boolean;
+BEGIN
+  PERFORM pg_advisory_xact_lock(public.provision_key(u));
+  SELECT e.epoch, e.installed_at, e.fingerprint = public.fence_fingerprint(),
+         (SELECT tgenabled::text FROM pg_trigger WHERE tgrelid='public.user_features'::regclass AND tgname='uf_fence'),
+         EXISTS(SELECT 1 FROM public.writer_fence_preexisting p WHERE p.user_id=u),
+         EXISTS(SELECT 1 FROM public.writer_history w WHERE w.user_id=u),
+         COALESCE((SELECT cloud_sync FROM public.user_features WHERE user_id=u),false),
+         EXISTS(SELECT 1 FROM public.journal_trades WHERE user_id=u),
+         (SELECT created_at FROM auth.users WHERE id=u),
+         EXISTS(SELECT 1 FROM public.account_control WHERE user_id=u)
+    INTO ep, inst, fp_ok, g, pre, h, f, t, cat, ctl
+    FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT * FROM public.writer_fence_epochs ORDER BY epoch DESC LIMIT 1) e ON true;
+  IF ctl THEN RETURN 'existing(replay)'; END IF;
+  IF h THEN RETURN 'legacy(writers_ever_enabled)'; END IF;
+  IF f OR t THEN RETURN 'legacy(flag_or_trace)'; END IF;
+  IF pre THEN RETURN 'legacy(pre_fence_epoch)'; END IF;
+  IF ep IS NULL THEN RETURN 'undetermined(fence_not_installed)'; END IF;
+  IF cat < inst THEN RETURN 'legacy(before_fence_epoch)'; END IF;
+  IF NOT fp_ok OR g IS DISTINCT FROM 'A' THEN RETURN 'undetermined(fence_continuity_lost:epoch='||ep||',tgenabled='||COALESCE(g,'missing')||')'; END IF;
+  INSERT INTO public.account_control VALUES (u,'active') ON CONFLICT DO NOTHING;
+  RETURN 'provisioned';
+END $$;
+
+SELECT public.fence_install('initial install (migration)');
+```
+
+### F: сценарий (`fix10.sh`)
+```bash
+#!/bin/bash
+# FIX-10 synthetic experiments on PostgreSQL 16 (isolated container sync05b-pg, no project database).
+cd /d/AYRA/tmp/sync05b/pg
+U=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+V=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb
+newdb() { docker exec sync05b-pg psql -U postgres -qc "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1; ./run.sh "$1" < f_base.sql >/dev/null 2>&1; ./run.sh "$1" < "$2" >/dev/null 2>&1; }
+q() { ./run.sh "$1" 2>&1 | grep --line-buffered -v '^$\|row)\|^---\|?column?\|pg_sleep\|^ fence_install\|^ *[0-9]*$' | sed -u 's/^ *//'; }
+
+# The eight steps of the review scenario; $1 db, $2 provisioner function, $3 the "re-enable" statement an operator would run.
+scenario() {
+  q "$1" <<SQL
+SELECT pg_sleep(0.2);
+INSERT INTO auth.users(id) VALUES ('$U');
+SELECT '1-2  '||to_char(clock_timestamp(),'SS.MS')||'  fence installed; account created after it: '||((SELECT created_at FROM auth.users WHERE id='$U') > $4);
+ALTER TABLE public.user_features DISABLE TRIGGER uf_fence;
+SELECT '3    '||to_char(clock_timestamp(),'SS.MS')||'  fence trigger DISABLED, tgenabled='||(SELECT tgenabled::text FROM pg_trigger WHERE tgname='uf_fence');
+INSERT INTO public.user_features VALUES ('$U', true);
+SELECT '4    '||to_char(clock_timestamp(),'SS.MS')||'  cloud_sync=TRUE committed; writer_history rows='||(SELECT count(*) FROM public.writer_history);
+SQL
+  ( q "$1" <<SQL
+SET ROLE app; SET app.uid='$U';
+BEGIN; INSERT INTO public.journal_trades(v) VALUES('in-flight');
+SELECT 'W5   '||to_char(clock_timestamp(),'SS.MS')||'  legacy writer INSERT done (RLS saw TRUE), transaction open, xid='||txid_current_if_assigned();
+SELECT pg_sleep(5); COMMIT; SELECT 'W    '||to_char(clock_timestamp(),'SS.MS')||'  writer COMMIT';
+SQL
+  ) &
+  sleep 1
+  q "$1" <<SQL
+UPDATE public.user_features SET cloud_sync=false WHERE user_id='$U';
+SELECT '6    '||to_char(clock_timestamp(),'SS.MS')||'  cloud_sync=FALSE committed';
+$3;
+SELECT '7    '||to_char(clock_timestamp(),'SS.MS')||'  fence trigger re-enabled, tgenabled='||(SELECT tgenabled::text FROM pg_trigger WHERE tgname='uf_fence');
+SELECT '8    '||to_char(clock_timestamp(),'SS.MS')||'  open writer transactions with an xid: '||(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_xid IS NOT NULL AND pid<>pg_backend_pid());
+SELECT '8    '||to_char(clock_timestamp(),'SS.MS')||'  $2 -> '||public.$2('$U');
+SQL
+}
+
+echo "### F-1  revision 3 (tgenabled='O' now): fence off -> flag on -> writer open -> flag off -> fence on -> provisioner"
+newdb f1 f_r3.sql
+scenario f1 provision_r3 "ALTER TABLE public.user_features ENABLE TRIGGER uf_fence" "(SELECT installed_at FROM public.writer_fence_state)"
+wait; sleep 0.5
+q f1 <<SQL
+SELECT 'RESULT: account_control='||(SELECT count(*) FROM public.account_control)||', journal_trades='||(SELECT count(*) FROM public.journal_trades)||', writer_history='||(SELECT count(*) FROM public.writer_history);
+SQL
+
+echo; echo "### F-2  revision 4 (epoch + catalog fingerprint + ENABLE ALWAYS): same eight steps"
+newdb f2 f_v4.sql
+scenario f2 provision_v4 "ALTER TABLE public.user_features ENABLE ALWAYS TRIGGER uf_fence" "(SELECT max(installed_at) FROM public.writer_fence_epochs)"
+q f2 <<SQL
+ALTER TABLE public.user_features DISABLE TRIGGER uf_fence; ALTER TABLE public.user_features ENABLE ALWAYS TRIGGER uf_fence;
+SELECT '9    '||to_char(clock_timestamp(),'SS.MS')||'  disable+enable once more (T-HIS-3) -> '||public.provision_v4('$U');
+SELECT '10   '||to_char(clock_timestamp(),'SS.MS')||'  fence_install(reinstall after break) called; writer open: '||(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_xid IS NOT NULL AND pid<>pg_backend_pid());
+SELECT public.fence_install('reinstall after continuity loss');
+SELECT '10   '||to_char(clock_timestamp(),'SS.MS')||'  fence_install returned (epoch '||(SELECT max(epoch) FROM public.writer_fence_epochs)||'); writer open: '||(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_xid IS NOT NULL AND pid<>pg_backend_pid());
+SELECT '10   '||to_char(clock_timestamp(),'SS.MS')||'  old account -> '||public.provision_v4('$U');
+INSERT INTO auth.users(id) VALUES ('$V');
+SELECT '11   '||to_char(clock_timestamp(),'SS.MS')||'  account created after reinstall -> '||public.provision_v4('$V');
+SQL
+wait; sleep 0.5
+q f2 <<SQL
+SELECT 'RESULT: account_control='||(SELECT string_agg(user_id::text,',') FROM public.account_control)||', journal_trades='||(SELECT count(*) FROM public.journal_trades)||', epochs='||(SELECT count(*) FROM public.writer_fence_epochs)||', preexisting='||(SELECT count(*) FROM public.writer_fence_preexisting);
+SQL
+
+echo; echo "### F-2b  disable+enable inside one transaction, no flag change (fail-closed: still a break)"
+newdb f2b f_v4.sql
+q f2b <<SQL
+SELECT pg_sleep(0.1); INSERT INTO auth.users(id) VALUES ('$U');
+BEGIN; ALTER TABLE public.user_features DISABLE TRIGGER uf_fence; ALTER TABLE public.user_features ENABLE ALWAYS TRIGGER uf_fence; COMMIT;
+SELECT 'provision_v4 -> '||public.provision_v4('$U');
+SQL
+
+echo; echo "### F-2c  CREATE OR REPLACE FUNCTION uf_fence() with a no-op body (trigger row untouched)"
+newdb f2c f_v4.sql
+q f2c <<'SQL'
+SELECT pg_sleep(0.1); INSERT INTO auth.users(id) VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+CREATE OR REPLACE FUNCTION public.uf_fence() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+SELECT 'tgenabled='||(SELECT tgenabled::text FROM pg_trigger WHERE tgname='uf_fence')||'; provision_v4 -> '||public.provision_v4('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+SQL
+
+echo; echo "### F-3  catalog facts: pg_trigger / pg_proc xmin under DISABLE, ENABLE, no-op ENABLE, VACUUM FREEZE, VACUUM FULL"
+newdb f3 f_v4.sql
+q f3 <<'SQL'
+CREATE TEMP TABLE s(step text, xm text, toid oid, en text);
+INSERT INTO s SELECT 'installed', xmin::text, oid, tgenabled::text FROM pg_trigger WHERE tgname='uf_fence';
+ALTER TABLE public.user_features ENABLE ALWAYS TRIGGER uf_fence;
+INSERT INTO s SELECT 'no-op ENABLE ALWAYS', xmin::text, oid, tgenabled::text FROM pg_trigger WHERE tgname='uf_fence';
+ALTER TABLE public.user_features DISABLE TRIGGER uf_fence;
+INSERT INTO s SELECT 'DISABLE', xmin::text, oid, tgenabled::text FROM pg_trigger WHERE tgname='uf_fence';
+ALTER TABLE public.user_features ENABLE ALWAYS TRIGGER uf_fence;
+INSERT INTO s SELECT 'ENABLE ALWAYS again', xmin::text, oid, tgenabled::text FROM pg_trigger WHERE tgname='uf_fence';
+VACUUM FREEZE pg_catalog.pg_trigger;
+INSERT INTO s SELECT 'VACUUM FREEZE pg_trigger', xmin::text, oid, tgenabled::text FROM pg_trigger WHERE tgname='uf_fence';
+VACUUM FULL pg_catalog.pg_trigger;
+INSERT INTO s SELECT 'VACUUM FULL pg_trigger', xmin::text, oid, tgenabled::text FROM pg_trigger WHERE tgname='uf_fence';
+SELECT format('%-26s xmin=%-6s oid=%s tgenabled=%s', step, xm, toid, en) FROM s;
+SELECT 'pg_proc uf_fence xmin before replace='||(SELECT xmin FROM pg_proc WHERE proname='uf_fence');
+CREATE OR REPLACE FUNCTION public.uf_fence() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+SELECT 'pg_proc uf_fence xmin after replace ='||(SELECT xmin FROM pg_proc WHERE proname='uf_fence');
+SQL
+
+echo; echo "### F-4  session_replication_role = replica: trigger 'O' is skipped and invisible; 'A' still fires; non-superuser cannot set it"
+newdb f4 f_r3.sql
+q f4 <<'SQL'
+INSERT INTO auth.users(id) VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+CREATE TEMP TABLE fp AS SELECT xmin::text x, tgenabled FROM pg_trigger WHERE tgname='uf_fence';
+SET session_replication_role = replica;
+INSERT INTO public.user_features VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', true);
+RESET session_replication_role;
+SELECT 'O-trigger, replica: history rows='||(SELECT count(*) FROM public.writer_history)||', pg_trigger row unchanged='||(SELECT x = (SELECT xmin::text FROM pg_trigger WHERE tgname='uf_fence') FROM fp)||', tgenabled='||(SELECT tgenabled::text FROM pg_trigger WHERE tgname='uf_fence');
+ALTER TABLE public.user_features ENABLE ALWAYS TRIGGER uf_fence;
+SET session_replication_role = replica;
+INSERT INTO public.user_features VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', true);
+RESET session_replication_role;
+SELECT 'A-trigger, replica: history rows for B='||(SELECT count(*) FROM public.writer_history WHERE user_id='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+DO $do$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=$q$ops$q$) THEN CREATE ROLE ops LOGIN; END IF; END $do$; GRANT app TO ops;
+SET ROLE ops;
+SET session_replication_role = replica;
+SQL
+
+echo; echo "### F-5  reinstall during a break waits for an in-flight flag write; the account lands in the pre-existing set"
+newdb f5 f_v4.sql
+q f5 <<SQL
+SELECT pg_sleep(0.1); INSERT INTO auth.users(id) VALUES ('$U');
+ALTER TABLE public.user_features DISABLE TRIGGER uf_fence;
+SQL
+( q f5 <<SQL
+BEGIN; INSERT INTO public.user_features VALUES ('$U', true);
+SELECT 'A  '||to_char(clock_timestamp(),'SS.MS')||'  flag enabled during the break (no history), transaction open';
+SELECT pg_sleep(2); COMMIT; SELECT 'A  '||to_char(clock_timestamp(),'SS.MS')||'  COMMIT';
+SQL
+) &
+sleep 0.7
+q f5 <<SQL
+SELECT 'R  '||to_char(clock_timestamp(),'SS.MS')||'  fence_install starts';
+SELECT public.fence_install('reinstall');
+SELECT 'R  '||to_char(clock_timestamp(),'SS.MS')||'  fence_install returned, epoch '||(SELECT max(epoch) FROM public.writer_fence_epochs);
+SQL
+wait
+q f5 <<SQL
+UPDATE public.user_features SET cloud_sync=false WHERE user_id='$U';
+SELECT 'RESULT: pre-existing contains the account='||EXISTS(SELECT 1 FROM public.writer_fence_preexisting WHERE user_id='$U')||'; provision_v4 -> '||public.provision_v4('$U');
+SQL
+
+echo; echo "### F-6  rollback (down drops trigger+function, keeps tables) and re-apply = new epoch, never a silent resume"
+newdb f6 f_v4.sql
+q f6 <<SQL
+SELECT pg_sleep(0.1); INSERT INTO auth.users(id) VALUES ('$U');
+DROP TRIGGER uf_fence ON public.user_features; DROP FUNCTION public.uf_fence();
+SELECT 'after down: provision_v4 -> '||public.provision_v4('$U');
+SQL
+./run.sh f6 >/dev/null 2>&1 < <(sed -n '/^CREATE FUNCTION public.uf_fence/,/^END \$\$;/p' f_base.sql)
+q f6 <<SQL
+SELECT 're-apply without fence_install: provision_v4 -> '||public.provision_v4('$U');
+SELECT 're-apply + fence_install -> epoch '||public.fence_install('re-apply after rollback')||'; provision_v4 -> '||public.provision_v4('$U');
+SQL
+```
+
+### F: вывод (сырой)
+```
+### F-1  revision 3 (tgenabled='O' now): fence off -> flag on -> writer open -> flag off -> fence on -> provisioner
+1-2  21.748  fence installed; account created after it: true
+3    21.751  fence trigger DISABLED, tgenabled=D
+4    21.754  cloud_sync=TRUE committed; writer_history rows=0
+W5   22.311  legacy writer INSERT done (RLS saw TRUE), transaction open, xid=1349
+6    23.296  cloud_sync=FALSE committed
+7    23.299  fence trigger re-enabled, tgenabled=O
+8    23.303  open writer transactions with an xid: 1
+8    23.305  provision_r3 -> provisioned
+W    27.319  writer COMMIT
+RESULT: account_control=1, journal_trades=1, writer_history=0
+
+### F-2  revision 4 (epoch + catalog fingerprint + ENABLE ALWAYS): same eight steps
+1-2  31.009  fence installed; account created after it: true
+3    31.012  fence trigger DISABLED, tgenabled=D
+4    31.015  cloud_sync=TRUE committed; writer_history rows=0
+W5   31.606  legacy writer INSERT done (RLS saw TRUE), transaction open, xid=1386
+6    32.670  cloud_sync=FALSE committed
+7    32.674  fence trigger re-enabled, tgenabled=A
+8    32.675  open writer transactions with an xid: 1
+8    32.676  provision_v4 -> undetermined(fence_continuity_lost:epoch=1,tgenabled=A)
+9    33.680  disable+enable once more (T-HIS-3) -> undetermined(fence_continuity_lost:epoch=1,tgenabled=A)
+10   33.692  fence_install(reinstall after break) called; writer open: 1
+W    36.613  writer COMMIT
+10   36.619  fence_install returned (epoch 2); writer open: 0
+10   36.620  old account -> legacy(flag_or_trace)
+11   36.624  account created after reinstall -> provisioned
+RESULT: account_control=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb, journal_trades=1, epochs=2, preexisting=1
+
+### F-2b  disable+enable inside one transaction, no flag change (fail-closed: still a break)
+provision_v4 -> undetermined(fence_continuity_lost:epoch=1,tgenabled=A)
+
+### F-2c  CREATE OR REPLACE FUNCTION uf_fence() with a no-op body (trigger row untouched)
+tgenabled=A; provision_v4 -> undetermined(fence_continuity_lost:epoch=1,tgenabled=A)
+
+### F-3  catalog facts: pg_trigger / pg_proc xmin under DISABLE, ENABLE, no-op ENABLE, VACUUM FREEZE, VACUUM FULL
+format                            
+installed                  xmin=1488   oid=18171 tgenabled=A
+no-op ENABLE ALWAYS        xmin=1488   oid=18171 tgenabled=A
+DISABLE                    xmin=1492   oid=18171 tgenabled=D
+ENABLE ALWAYS again        xmin=1494   oid=18171 tgenabled=A
+VACUUM FREEZE pg_trigger   xmin=1494   oid=18171 tgenabled=A
+VACUUM FULL pg_trigger     xmin=1494   oid=18171 tgenabled=A
+(6 rows)
+pg_proc uf_fence xmin before replace=1477
+pg_proc uf_fence xmin after replace =1499
+
+### F-4  session_replication_role = replica: trigger 'O' is skipped and invisible; 'A' still fires; non-superuser cannot set it
+O-trigger, replica: history rows=0, pg_trigger row unchanged=true, tgenabled=O
+A-trigger, replica: history rows for B=1
+NOTICE:  role "ops" has already been granted membership in role "app" by role "postgres"
+ERROR:  permission denied to set parameter "session_replication_role"
+
+### F-5  reinstall during a break waits for an in-flight flag write; the account lands in the pre-existing set
+A  47.904  flag enabled during the break (no history), transaction open
+R  48.506  fence_install starts
+R  49.915  fence_install returned, epoch 2
+A  49.908  COMMIT
+RESULT: pre-existing contains the account=true; provision_v4 -> legacy(pre_fence_epoch)
+
+### F-6  rollback (down drops trigger+function, keeps tables) and re-apply = new epoch, never a silent resume
+after down: provision_v4 -> undetermined(fence_continuity_lost:epoch=1,tgenabled=missing)
+re-apply without fence_install: provision_v4 -> undetermined(fence_continuity_lost:epoch=1,tgenabled=missing)
+NOTICE:  trigger "uf_fence" for relation "public.user_features" does not exist, skipping
+re-apply + fence_install -> epoch 2; provision_v4 -> legacy(pre_fence_epoch)
+```
+Примечания к выводу. F-1 — **RED** контракта ревизии 3: provisioner создал control, пока legacy-запись была открыта (`open writer transactions with an xid: 1`), затем она закоммичена.
+F-2 шаг 10: `fence_install` вызван при открытом W и вернулся только после `writer COMMIT` (ACCESS EXCLUSIVE ждёт `AccessShareLock`, который W держит после RLS-чтения `user_features`);
+поэтому старый аккаунт уже `legacy(flag_or_trace)` по закоммиченному следу, а не только по `pre_fence_epoch`. F-4: строка `role "ops" has already been granted` — роль кластера осталась
+от предыдущего прогона, на результат не влияет; `permission denied` — ожидаемый итог для обычной роли.
+
+### Фикстура G (`f_audit.sql`)
+```sql
+-- FIX-12 fixture (synthetic): control with sequence-assigned epoch (as 0028), provision_audit, RPC with replay outcomes.
+CREATE SCHEMA IF NOT EXISTS auth;
+CREATE TABLE auth.users(id uuid PRIMARY KEY);
+CREATE SEQUENCE public.epoch_seq;
+CREATE TABLE public.account_control(user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, project text NOT NULL DEFAULT 'ayra-dev',
+  data_epoch bigint NOT NULL DEFAULT nextval('public.epoch_seq'), lifecycle text NOT NULL);
+CREATE TABLE public.provision_audit(user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, project text NOT NULL,
+  provisioned_at timestamptz NOT NULL DEFAULT clock_timestamp());
+CREATE FUNCTION public.provision_key(u uuid) RETURNS bigint LANGUAGE sql IMMUTABLE AS $$ select hashtextextended('sync_provision:'||u::text,0) $$;
+CREATE FUNCTION public.provision_v5(u uuid, hold numeric DEFAULT 0) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE ctl boolean; aud boolean; lc text; proj_ok boolean; n integer; ep bigint;
+BEGIN
+  PERFORM pg_advisory_xact_lock(public.provision_key(u));
+  -- one reading statement after the lock (R5)
+  SELECT c.user_id IS NOT NULL, a.user_id IS NOT NULL, c.lifecycle, c.project IS NOT DISTINCT FROM a.project
+    INTO ctl, aud, lc, proj_ok
+    FROM (SELECT u AS id) x
+    LEFT JOIN public.account_control c ON c.user_id = x.id
+    LEFT JOIN public.provision_audit a ON a.user_id = x.id;
+  IF ctl AND aud AND proj_ok THEN RETURN 'replay(existing:'||lc||', audit=present, provenance=rpc)'; END IF;
+  IF ctl AND aud THEN RAISE EXCEPTION 'sync_control_audit_inconsistent(project_mismatch)' USING ERRCODE='P0001'; END IF;
+  IF ctl THEN RETURN 'replay(existing:'||lc||', audit=absent, provenance=other_path)'; END IF;
+  IF aud THEN RAISE EXCEPTION 'sync_control_audit_inconsistent(audit_without_control)' USING ERRCODE='P0001'; END IF;
+  -- (eligibility E1-E11 assumed new_eligible here)
+  IF hold > 0 THEN PERFORM pg_sleep(hold); END IF;
+  INSERT INTO public.account_control(user_id, lifecycle) VALUES (u, 'active') ON CONFLICT (user_id) DO NOTHING;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n = 0 THEN
+    -- another permitted path committed a control row while we waited on the speculative insert; it is not ours: no audit.
+    SELECT lifecycle INTO lc FROM public.account_control WHERE user_id = u;
+    RETURN 'replay(existing:'||lc||', audit=absent, provenance=concurrent_other_path)';
+  END IF;
+  INSERT INTO public.provision_audit(user_id, project) VALUES (u, 'ayra-dev');   -- plain INSERT: any conflict aborts the whole call
+  SELECT data_epoch INTO ep FROM public.account_control WHERE user_id = u;
+  RETURN 'provisioned(epoch='||ep||')';
+END $$;
+INSERT INTO auth.users VALUES ('11111111-1111-1111-1111-111111111111'),('22222222-2222-2222-2222-222222222222'),('33333333-3333-3333-3333-333333333333'),
+  ('44444444-4444-4444-4444-444444444444'),('55555555-5555-5555-5555-555555555555'),('66666666-6666-6666-6666-666666666666'),('77777777-7777-7777-7777-777777777777');
+```
+
+### G: сценарий (`fix12.sh`)
+```bash
+#!/bin/bash
+# FIX-12 synthetic experiments on PostgreSQL 16 (isolated container sync05b-pg, no project database).
+cd /d/AYRA/tmp/sync05b/pg
+docker exec sync05b-pg psql -U postgres -qc "DROP DATABASE IF EXISTS g" -c "CREATE DATABASE g" >/dev/null 2>&1; ./run.sh g < f_audit.sql >/dev/null 2>&1
+q() { ./run.sh g 2>&1 | grep --line-buffered -v '^$\|row)\|^---\|?column?\|pg_sleep\|^CONTEXT\|^PL/pgSQL' | sed -u 's/^ *//'; }
+state() { q <<SQL
+SELECT 'STATE $1: control='||COALESCE((SELECT lifecycle||'/epoch '||data_epoch FROM public.account_control WHERE user_id='$1'),'none')||', audit rows='||(SELECT count(*) FROM public.provision_audit WHERE user_id='$1')||', epoch_seq.last_value='||(SELECT last_value FROM public.epoch_seq);
+SQL
+}
+
+echo "### G-1  another permitted path inserts control (no provision lock) and commits while the RPC waits on ON CONFLICT"
+U=11111111-1111-1111-1111-111111111111
+( q <<SQL
+BEGIN; INSERT INTO public.account_control(user_id, lifecycle) VALUES ('$U','migration_required');
+SELECT 'O  '||to_char(clock_timestamp(),'SS.MS')||'  operator INSERT control (uncommitted)'; SELECT pg_sleep(2); COMMIT;
+SELECT 'O  '||to_char(clock_timestamp(),'SS.MS')||'  operator COMMIT';
+SQL
+) &
+sleep 0.5
+q <<SQL
+SELECT 'P  '||to_char(clock_timestamp(),'SS.MS')||'  RPC called';
+SELECT 'P  '||to_char(clock_timestamp(),'SS.MS')||'  -> '||public.provision_v5('$U');
+SQL
+wait; state $U
+
+echo; echo "### G-2  same, but the other path rolls back: the RPC's speculative insert wins"
+U=22222222-2222-2222-2222-222222222222
+( q <<SQL
+BEGIN; INSERT INTO public.account_control(user_id, lifecycle) VALUES ('$U','migration_required'); SELECT pg_sleep(2); ROLLBACK;
+SELECT 'O  '||to_char(clock_timestamp(),'SS.MS')||'  operator ROLLBACK';
+SQL
+) &
+sleep 0.5
+q <<SQL
+SELECT 'P  -> '||public.provision_v5('$U');
+SQL
+wait; state $U
+
+echo; echo "### G-3  lost ACK: provisioned once, the client retries twice"
+U=33333333-3333-3333-3333-333333333333
+q <<SQL
+SELECT 'call 1 -> '||public.provision_v5('$U');
+SQL
+state $U
+q <<SQL
+SELECT 'retry 1 -> '||public.provision_v5('$U');
+SELECT 'retry 2 -> '||public.provision_v5('$U');
+SQL
+state $U
+
+echo; echo "### G-4  existing control created earlier by another path, no audit: replay, audit is never back-filled"
+U=44444444-4444-4444-4444-444444444444
+q <<SQL
+INSERT INTO public.account_control(user_id, lifecycle) VALUES ('$U','clean_start_required');
+SELECT 'call -> '||public.provision_v5('$U');
+SELECT 'call -> '||public.provision_v5('$U');
+SQL
+state $U
+
+echo; echo "### G-5  audit without control (anomaly): fail closed, nothing is created"
+U=55555555-5555-5555-5555-555555555555
+q <<SQL
+INSERT INTO public.provision_audit(user_id, project) VALUES ('$U','ayra-dev');
+SELECT 'call -> '||public.provision_v5('$U');
+SQL
+state $U
+
+echo; echo "### G-6  control and audit disagree on project: fail closed"
+U=66666666-6666-6666-6666-666666666666
+q <<SQL
+INSERT INTO public.account_control(user_id, project, lifecycle) VALUES ('$U','ayra-dev','active');
+INSERT INTO public.provision_audit(user_id, project) VALUES ('$U','ayra-prod');
+SELECT 'call -> '||public.provision_v5('$U');
+SQL
+state $U
+
+echo; echo "### G-7  an audit row appears concurrently (privileged path) after the RPC inserted control: the whole call rolls back"
+U=77777777-7777-7777-7777-777777777777
+( q <<SQL
+BEGIN; INSERT INTO public.provision_audit(user_id, project) VALUES ('$U','ayra-dev');
+SELECT 'O  '||to_char(clock_timestamp(),'SS.MS')||'  privileged audit INSERT (uncommitted)'; SELECT pg_sleep(4); COMMIT;
+SELECT 'O  '||to_char(clock_timestamp(),'SS.MS')||'  privileged COMMIT, audit rows='||(SELECT count(*) FROM public.provision_audit WHERE user_id='$U');
+SQL
+) &
+sleep 1.5
+q <<SQL
+SELECT 'P  '||to_char(clock_timestamp(),'SS.MS')||'  RPC called (its read sees no control and no committed audit)';
+SELECT 'P  -> '||public.provision_v5('$U');
+SELECT 'P  '||to_char(clock_timestamp(),'SS.MS')||'  RPC returned';
+SQL
+wait; state $U
+q <<SQL
+SELECT 'next call -> '||public.provision_v5('$U');
+SQL
+```
+
+### G: вывод (сырой)
+```
+### G-1  another permitted path inserts control (no provision lock) and commits while the RPC waits on ON CONFLICT
+O  55.169  operator INSERT control (uncommitted)
+P  55.767  RPC called
+
+O  57.175  operator COMMIT
+P  55.769  -> replay(existing:migration_required, audit=absent, provenance=concurrent_other_path)
+STATE 11111111-1111-1111-1111-111111111111: control=migration_required/epoch 1, audit rows=0, epoch_seq.last_value=2
+
+### G-2  same, but the other path rolls back: the RPC's speculative insert wins
+P  -> provisioned(epoch=4)
+
+O  00.067  operator ROLLBACK
+STATE 22222222-2222-2222-2222-222222222222: control=active/epoch 4, audit rows=1, epoch_seq.last_value=4
+
+### G-3  lost ACK: provisioned once, the client retries twice
+call 1 -> provisioned(epoch=5)
+STATE 33333333-3333-3333-3333-333333333333: control=active/epoch 5, audit rows=1, epoch_seq.last_value=5
+retry 1 -> replay(existing:active, audit=present, provenance=rpc)
+retry 2 -> replay(existing:active, audit=present, provenance=rpc)
+STATE 33333333-3333-3333-3333-333333333333: control=active/epoch 5, audit rows=1, epoch_seq.last_value=5
+
+### G-4  existing control created earlier by another path, no audit: replay, audit is never back-filled
+call -> replay(existing:clean_start_required, audit=absent, provenance=other_path)
+call -> replay(existing:clean_start_required, audit=absent, provenance=other_path)
+STATE 44444444-4444-4444-4444-444444444444: control=clean_start_required/epoch 6, audit rows=0, epoch_seq.last_value=6
+
+### G-5  audit without control (anomaly): fail closed, nothing is created
+ERROR:  sync_control_audit_inconsistent(audit_without_control)
+STATE 55555555-5555-5555-5555-555555555555: control=none, audit rows=1, epoch_seq.last_value=6
+
+### G-6  control and audit disagree on project: fail closed
+ERROR:  sync_control_audit_inconsistent(project_mismatch)
+STATE 66666666-6666-6666-6666-666666666666: control=active/epoch 7, audit rows=1, epoch_seq.last_value=7
+
+### G-7  an audit row appears concurrently (privileged path) after the RPC inserted control: the whole call rolls back
+O  06.284  privileged audit INSERT (uncommitted)
+P  08.246  RPC called (its read sees no control and no committed audit)
+
+O  10.306  privileged COMMIT, audit rows=1
+ERROR:  duplicate key value violates unique constraint "provision_audit_pkey"
+DETAIL:  Key (user_id)=(77777777-7777-7777-7777-777777777777) already exists.
+P  10.306  RPC returned
+STATE 77777777-7777-7777-7777-777777777777: control=none, audit rows=1, epoch_seq.last_value=8
+ERROR:  sync_control_audit_inconsistent(audit_without_control)
+```
+Примечания. G-1: строка `P 55.769 -> replay(...)` — метка момента вызова; ответ получен после `O 57.175 operator COMMIT` (`ON CONFLICT DO NOTHING` ждал транзакцию оператора).
+`epoch_seq.last_value=2` при `epoch 1` у строки оператора — значение, взятое RPC и потерянное при `n=0` (sequence не плотный, §9). G-7: в опыте RPC завершился сырой
+`unique_violation`; реальный RPC переводит его в `sync_control_audit_inconsistent`. Итог G-7 — control **не** осталась, следующий вызов fail-closed (`audit_without_control`).
