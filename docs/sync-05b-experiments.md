@@ -2,7 +2,7 @@
 
 **Назначение.** Подтвердить или опровергнуть свойства PostgreSQL, на которых стоит архитектура ревизии 3 (FIX-06…09). Это **синтетические** схемы в изолированном
 локальном контейнере `postgres:16` (PostgreSQL 16.16) и in-memory PGlite с **реальными** миграциями репозитория. Ни одна удалённая база не использовалась, действующие миграции
-0028–0030 не менялись, в репозиторий кода/CI/тестов ничего не добавлено — только этот документ. Скрипты воспроизводимы: контейнер `docker run -d --name sync05b-pg -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16`; `run.sh` — обёртка `docker exec -i sync05b-pg psql -U postgres -d "$1" -q -X`; `colpriv.mjs` — тот же скрипт E-AUD, ограниченный цепочкой Production и запросом `has_any_column_privilege`.
+0028–0030 не менялись, в репозиторий кода/CI/тестов ничего не добавлено — только этот документ. Скрипты воспроизводимы: контейнер `docker run -d -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16`.
 
 **Что это не доказывает.** Объектов 0031/0032 не существует; здесь проверены свойства PostgreSQL и каталог текущих миграций. Реальные RPC/helpers/политики проверят сценарии §12 основного документа.
 
@@ -14,7 +14,9 @@
 | X4 | fence отказывает для provisioned-аккаунта | «X1–X4» |
 | M-1…M-7 | FIX-07: единый snapshot, `VOLATILE`/`STABLE`, динамический `EXECUTE`, lock/чтение (M-1 VOLATILE helper; M-2 STABLE; M-3 STABLE+dynamic EXECUTE+EXCEPTION; M-4 VOLATILE+dynamic; M-5 RPC из двух операторов; M-6 RPC из одного оператора + STABLE; M-7 lock и чтение раздельно/слитно) | «M» |
 | C-1 | `ON CONFLICT` и sequence: 40 сессий × 3 вызова на UID | «C-1» |
+| D-1…D-4 | Порядок блокировок fence-триггера вместе с `account_deletion_begin` и provisioner: детерминированная схема из трёх сессий (D-1/D-2) и нагрузка pgbench (D-3/D-4) | «D», «D-3/D-4» |
 | E-AUD | FIX-09: итоговые grants/политики/EXECUTE по реальным миграциям обеих цепочек (PGlite) | «E-AUD» |
+| E-AUD-2 | FIX-09: граф вызовов функций API-ролей до записей в таблицы следов (PGlite, статический разбор тел функций) | «E-AUD-2» |
 
 
 ### Фикстура: общая схема (имитирует 0004: `user_features`, `cloud_sync_enabled()` STABLE SECURITY DEFINER, RLS INSERT)
@@ -75,9 +77,9 @@ END $$;
 cd /d/AYRA/tmp/sync05b/pg
 U1=11111111-1111-1111-1111-111111111111
 newdb() { docker exec sync05b-pg psql -U postgres -qc "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" 2>/dev/null; ./run.sh "$1" < common.sql 2>/dev/null; }
-q() { ./run.sh "$1" | grep -v '^$\|row)\|^---\|?column?' | sed 's/^ *//'; }
+q() { ./run.sh "$1" | grep --line-buffered -v '^$\|row)\|^---\|?column?\|pg_sleep' | sed -u 's/^ *//'; }
 
-echo "### X1  current design (flag gate + fence on enable only): TRUE -> FALSE while a writer transaction is open"
+[ -z "$ONLY" -o "$ONLY" = x1 ] && echo "### X1  current design (flag gate + fence on enable only): TRUE -> FALSE while a writer transaction is open"
 newdb x1
 ./run.sh x1 <<'SQL'
 CREATE FUNCTION provision_v0(u uuid) RETURNS text LANGUAGE plpgsql AS $$
@@ -93,14 +95,15 @@ INSERT INTO user_features VALUES ('11111111-1111-1111-1111-111111111111', true);
 SQL
 ( q x1 <<'SQL'
 SET ROLE app; SET app.uid='11111111-1111-1111-1111-111111111111';
-BEGIN; INSERT INTO journal_trades(v) VALUES('in-flight'); SELECT 'W  t=0s  INSERT done (RLS saw cloud_sync=TRUE), transaction stays open'; SELECT pg_sleep(4); COMMIT; SELECT 'W  t=4s  COMMIT';
+BEGIN; INSERT INTO journal_trades(v) VALUES('in-flight'); SELECT 'W  '||to_char(clock_timestamp(),'SS.MS')||'  INSERT done (RLS saw cloud_sync=TRUE), transaction stays open, xid='||txid_current_if_assigned(); SELECT pg_sleep(4); COMMIT; SELECT 'W  '||to_char(clock_timestamp(),'SS.MS')||'  COMMIT';
 SQL
 ) &
 sleep 1; q x1 <<'SQL'
-UPDATE user_features SET cloud_sync=false WHERE user_id='11111111-1111-1111-1111-111111111111'; SELECT 'O  t=1s  cloud_sync set to FALSE, committed';
+UPDATE user_features SET cloud_sync=false WHERE user_id='11111111-1111-1111-1111-111111111111'; SELECT 'O  '||to_char(clock_timestamp(),'SS.MS')||'  cloud_sync set to FALSE, committed';
 SQL
 sleep 1; q x1 <<'SQL'
-SELECT 'P  t=2s  provision_v0 -> ' || provision_v0('11111111-1111-1111-1111-111111111111');
+SELECT 'P  '||to_char(clock_timestamp(),'SS.MS')||'  open transactions holding an xid (writer W): '||(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_xid IS NOT NULL AND pid<>pg_backend_pid());
+SELECT 'P  '||to_char(clock_timestamp(),'SS.MS')||'  provision_v0 -> ' || provision_v0('11111111-1111-1111-1111-111111111111');
 SQL
 wait; sleep 1
 q x1 <<'SQL'
@@ -173,16 +176,16 @@ SELECT 'RESULT: account_control rows='||(SELECT count(*) FROM account_control)||
 SQL
 ```
 
-### X1–X4: вывод
+### X1–X4: вывод (сырой; метки `SS.MS` — серверное `clock_timestamp()`; X1 — в порядке получения, `xid=763` и счётчик открытых транзакций с xid показывают, что транзакция писателя W открыта в момент проверки provisioner)
 
 ```text
 ### X1  current design (flag gate + fence on enable only): TRUE -> FALSE while a writer transaction is open
-O  t=1s  cloud_sync set to FALSE, committed
-P  t=2s  provision_v0 -> provisioned
-W  t=0s  INSERT done (RLS saw cloud_sync=TRUE), transaction stays open
-pg_sleep 
+W  42.525  INSERT done (RLS saw cloud_sync=TRUE), transaction stays open, xid=763
+O  43.565  cloud_sync set to FALSE, committed
+P  44.867  open transactions holding an xid (writer W): 1
+P  44.868  provision_v0 -> provisioned
 
-W  t=4s  COMMIT
+W  46.545  COMMIT
 RESULT: account_control rows=1, journal_trades rows=1, cloud_sync=false
 
 ### X2  same race with writer_history + fence (+ row deleted, + trigger disabled)
@@ -193,15 +196,117 @@ fence trigger DISABLED (fresh uid) -> undetermined(fence_not_enabled:D)
 fence trigger ENABLED (fresh uid) -> provisioned
 
 ### X3  flag enable racing a provisioner transaction (fence waits; control already committed afterwards)
+O  enabling flag at 57.028
 P  provision_v1 -> provisioned
-P  COMMIT at 33.700
-O  enabling flag at 31.814
-O  enable returned at 33.704
+P  COMMIT at 59.074
+O  enable returned at 59.075
 
 ### X4  fence also refuses to enable writers for an already provisioned account
 P  provision_v1 -> provisioned
 O  ERROR:  sync_writers_forbidden_for_provisioned_account
 RESULT: account_control rows=1, user_features rows=0, writer_history rows=0
+```
+
+### D-1/D-2: порядок блокировок fence (три сессии, расписание по абсолютному времени контейнера)
+
+```bash
+#!/bin/bash
+cd /d/AYRA/tmp/sync05b/pg
+export MSYS_NO_PATHCONV=1
+ORDER=${1:-wrong}
+T0=$(docker exec sync05b-pg date +%s.%N | awk '{printf "%.3f", $1+5}')
+w() { echo "SELECT pg_sleep(GREATEST(0, $T0 + $1 - extract(epoch from clock_timestamp())));"; }
+if [ "$ORDER" = wrong ]; then
+  F1="SELECT 'F got provS at '||to_char(clock_timestamp(),'SS.MS') FROM pg_advisory_xact_lock_shared(prov_key(1)); SELECT pg_sleep(3); SELECT 'F wants delS at '||to_char(clock_timestamp(),'SS.MS'); SELECT pg_advisory_xact_lock_shared(del_key(1));"
+else
+  F1="SELECT 'F got delS at '||to_char(clock_timestamp(),'SS.MS') FROM pg_advisory_xact_lock_shared(del_key(1)); SELECT pg_sleep(3); SELECT 'F wants provS at '||to_char(clock_timestamp(),'SS.MS'); SELECT pg_advisory_xact_lock_shared(prov_key(1));"
+fi
+( ./run.sh d1 <<< "SET deadlock_timeout='200ms'; $(w 0) BEGIN; $F1 COMMIT; SELECT 'F done '||to_char(clock_timestamp(),'SS.MS');" 2>&1 | grep -E "^ [FPD] |ERROR|deadlock" ) &
+( ./run.sh d1 <<< "SET deadlock_timeout='200ms'; $(w 0.5) BEGIN; SELECT 'P got delS at '||to_char(clock_timestamp(),'SS.MS') FROM pg_advisory_xact_lock_shared(del_key(1)); SELECT pg_sleep(1); SELECT 'P wants provX at '||to_char(clock_timestamp(),'SS.MS'); SELECT pg_advisory_xact_lock(prov_key(1)); COMMIT; SELECT 'P done '||to_char(clock_timestamp(),'SS.MS');" 2>&1 | grep -E "^ [FPD] |ERROR|deadlock" ) &
+( ./run.sh d1 <<< "SET deadlock_timeout='200ms'; $(w 1) BEGIN; SELECT 'D wants delX at '||to_char(clock_timestamp(),'SS.MS'); SELECT pg_advisory_xact_lock(del_key(1)); COMMIT; SELECT 'D done '||to_char(clock_timestamp(),'SS.MS');" 2>&1 | grep -E "^ [FPD] |ERROR|deadlock" ) &
+wait
+```
+
+### D-1/D-2: вывод (сырой; метки `SS.MS` — `clock_timestamp()` на сервере; в WRONG запрос F ждёт `deadlock_timeout`=200 мс: 18.496 → 18.698)
+
+```text
+--- fence order provision(S) -> deletion(S)  [WRONG]
+ D wants delX at 16.493
+ D done 18.698
+ F got provS at 15.492
+ F wants delS at 18.496
+ F done 18.698
+ P got delS at 15.992
+ P wants provX at 16.994
+ P done 18.698
+--- fence order deletion(S) -> provision(S)  [RIGHT]
+ P got delS at 24.572
+ P wants provX at 25.573
+ P done 25.574
+ D wants delX at 25.070
+ D done 27.075
+ F got delS at 24.070
+ F wants provS at 27.074
+ F done 27.075
+```
+
+### D-3/D-4: нагрузка pgbench (единый порядок / обратный порядок fence)
+
+```bash
+#!/bin/bash
+cd /d/AYRA/tmp/sync05b/pg; export MSYS_NO_PATHCONV=1
+echo "D-3  stress, right order everywhere: 3 transaction kinds, 4 users, 16 clients, 20 s"
+cat > ./s_prov.sql <<'SQL'
+\set u random(1,4)
+BEGIN;
+SELECT pg_advisory_xact_lock_shared(del_key(:u));
+SELECT pg_sleep(0.005);
+SELECT pg_advisory_xact_lock(prov_key(:u));
+COMMIT;
+SQL
+cat > ./s_del.sql <<'SQL'
+\set u random(1,4)
+BEGIN;
+SELECT pg_advisory_xact_lock(del_key(:u));
+COMMIT;
+SQL
+cat > ./s_fence.sql <<'SQL'
+\set u random(1,4)
+BEGIN;
+SELECT pg_advisory_xact_lock_shared(del_key(:u));
+SELECT pg_sleep(0.005);
+SELECT pg_advisory_xact_lock_shared(prov_key(:u));
+COMMIT;
+SQL
+for f in s_prov s_del s_fence; do docker cp ./$f.sql sync05b-pg:/tmp/$f.sql; done
+docker exec sync05b-pg pgbench -U postgres -d d1 -n -c 16 -j 4 -T 20 -f /tmp/s_prov.sql@4 -f /tmp/s_del.sql@1 -f /tmp/s_fence.sql@4 2>&1 | grep -E "actually processed|failed|deadlock|ERROR"
+echo "D-4  same stress with the WRONG fence order"
+cat > ./s_fence_w.sql <<'SQL'
+\set u random(1,4)
+BEGIN;
+SELECT pg_advisory_xact_lock_shared(prov_key(:u));
+SELECT pg_sleep(0.005);
+SELECT pg_advisory_xact_lock_shared(del_key(:u));
+COMMIT;
+SQL
+docker cp ./s_fence_w.sql sync05b-pg:/tmp/s_fence_w.sql
+docker exec sync05b-pg psql -U postgres -qc "ALTER SYSTEM SET deadlock_timeout='100ms'" -c "SELECT pg_reload_conf()" >/dev/null
+docker exec sync05b-pg pgbench -U postgres -d d1 -n -c 16 -j 4 -T 20 -f /tmp/s_prov.sql@4 -f /tmp/s_del.sql@1 -f /tmp/s_fence_w.sql@4 2>&1 | grep -E "actually processed|failed|deadlock|ERROR" | sort | uniq -c | sort -rn | head -4
+```
+
+### D-3/D-4: вывод (D-3: `deadlock_timeout` по умолчанию 1 с; D-4: 100 мс)
+
+```text
+D-3  stress, right order everywhere: 3 transaction kinds, 4 users, 16 clients, 20 s
+number of transactions actually processed: 41257
+number of failed transactions: 0 (0.000%)
+ - number of failed transactions: 0 (0.000%)
+ - number of failed transactions: 0 (0.000%)
+ - number of failed transactions: 0 (0.000%)
+D-4  same stress with the WRONG fence order
+      3  - number of failed transactions: 0 (0.000%)
+      1 number of transactions actually processed: 8265
+      1 number of failed transactions: 0 (0.000%)
 ```
 
 ### M: сценарий FIX-07
@@ -456,6 +561,80 @@ public.game_import_snapshot(p_user uuid, p_session uuid, p_iat bigint, p_claim t
 public.game_rebuild_profile(p_user uuid)                                         definer=1 exec[anon/auth/svc]=0/0/1 writes=game_profile gate=NO FLAG
 -- storage.objects write policies: journal_attachments_files_insert[INSERT] gated=true
 -- Q4 admin roles: game_economy_owner login=false, game_migration_admin login=false
+```
+
+### E-AUD-2: скрипт графа вызовов
+
+```js
+// E-AUD-2: transitive writers. For every function an API role can EXECUTE (anon / authenticated / service_role), follow calls to other
+// functions of public / risk_internal found in the body (regex on prosrc, resolved by name against pg_proc) and report every reachable INSERT/UPDATE
+// on a trace table, with the gate patterns seen in the entry point and on the path. Static analysis of the catalog, not a proof.
+import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+const repo = "D:/AYRA/workspace/ayra_trading-claude/";
+const require = createRequire(repo + "package.json");
+const { PGlite } = await import("file:///" + require.resolve("@electric-sql/pglite").replace(/\\/g, "/"));
+const src = readFileSync(repo + "scripts/test-migrations.mjs", "utf8");
+const grab = (name) => new RegExp("const " + name + " = `([\\s\\S]*?)`;").exec(src)[1];
+const STUB = grab("STUB"), STORAGE = grab("STORAGE_STUB"), DEFAULTS = grab("SUPABASE_DEFAULTS");
+const read = (p) => readFileSync(repo + p, "utf8").replace(/CREATE EXTENSION IF NOT EXISTS "uuid-ossp";/, "");
+const PROD = ["migrations/0001_init","migrations/0002_profile_defaults","migrations/0003_nickname_cooldown","migrations/0004_journal_sync","migrations/0005_journal_attachments","migrations/0008_market_sync","migrations/0009_market_feeds","migrations/0010_market_feeds_sources","migrations/0011_notifications","migrations/0012_market_event_integrity","migrations/0013_market_release_checks","review/0014_ons_request_budget","migrations/0017_watchlist_meta","review/0025_journal_personal_risk"];
+const later = readdirSync(repo + "supabase/migrations").filter(f => /^\d{4}_.*\.sql$/.test(f) && !f.endsWith(".down.sql") && Number(f.slice(0,4)) >= 27).map(f => "migrations/" + f.slice(0,-4)).sort();
+const FUTURE = [...PROD, "migrations/0026_age_group_rpc_only", "migrations/0023_account_deletion", "migrations/0024_account_deletion_reauth", ...later];
+const allNum = readdirSync(repo + "supabase/migrations").filter(f => /^\d{4}_.*\.sql$/.test(f) && !f.endsWith(".down.sql")).sort().map(f => "migrations/" + f.slice(0,-4));
+const TRACE = "journal_[a-z_]+|market_user_data|game_(?:accounts|profile|ledger|source_claims|days|imports|reconciliations|legacy_reviews|migration_audit|migration_windows|achievements)|heads|objects|operations";
+const WRITE = new RegExp("(?:INSERT\\s+INTO|UPDATE|MERGE\\s+INTO)\\s+(?:public\\.|risk_internal\\.)?(" + TRACE + ")\\b", "gi");
+const GATES = [["cloud_sync", /cloud_sync/], ["game_sync", /game_sync/], ["game_session_check", /game_session_check/], ["game_lock_account", /game_lock_account/], ["state_check", /v_state|state\s*(?:NOT\s+IN|IN|=|<>)/i]];
+for (const [label, chain] of Object.entries({ "Production-future (C)": FUTURE, "Full Q4 (Q)": allNum })) {
+  const db = new PGlite(); await db.exec(STUB); await db.exec(STORAGE); await db.exec(DEFAULTS);
+  for (const f of chain) await db.exec(read("supabase/" + f + ".sql"));
+  const fns = (await db.query("SELECT n.nspname s, p.proname n, pg_get_function_identity_arguments(p.oid) a, p.prosrc src, has_function_privilege('anon',p.oid,'EXECUTE') ea, has_function_privilege('authenticated',p.oid,'EXECUTE') eau, has_function_privilege('service_role',p.oid,'EXECUTE') esr FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','risk_internal') AND p.prokind IN ('f','p')")).rows;
+  const byName = new Map(); for (const f of fns) { (byName.get(f.n) || byName.set(f.n, []).get(f.n)).push(f); }
+  const closure = (entry) => { const seen = new Set(), stack = [entry], path = new Map([[entry.n, [entry.n]]]); const all = [];
+    while (stack.length) { const f = stack.pop(); if (seen.has(f.n)) continue; seen.add(f.n); all.push({ f, path: path.get(f.n) });
+      for (const m of f.src.matchAll(/\b(?:public\.|risk_internal\.)?([a-z_][a-z0-9_]*)\s*\(/gi)) { const callee = byName.get(m[1]); if (callee && !seen.has(m[1])) { for (const c of callee) { stack.push(c); if (!path.has(c.n)) path.set(c.n, [...path.get(f.n), c.n]); } } } }
+    return all; };
+  console.log("\n=== " + label + " (" + chain.length + " files): API-executable entry points with reachable writes to trace tables");
+  const rows = [];
+  for (const e of fns) { const roles = [e.ea && "anon", e.eau && "authenticated", e.esr && "service_role"].filter(Boolean); if (!roles.length) continue;
+    const writes = new Map(); for (const { f, path } of closure(e)) { for (const m of f.src.matchAll(WRITE)) { const k = m[1]; if (!writes.has(k)) writes.set(k, path.join(">")); } }
+    if (!writes.size) continue;
+    const own = GATES.filter(([, re]) => re.test(e.src)).map(([n]) => n);
+    const deep = new Set(); for (const { f } of closure(e)) for (const [n, re] of GATES) if (re.test(f.src)) deep.add(n);
+    rows.push({ name: e.n + "(" + e.a.split(",").length + " args)", roles: roles.join("+"), writes: [...writes].map(([t, p]) => t + " via " + p).join("; "), own: own.join(",") || "-", deep: [...deep].join(",") || "NONE" }); }
+  for (const r of rows.sort((a, b) => a.name.localeCompare(b.name))) console.log(r.name.padEnd(36) + " exec=" + r.roles.padEnd(24) + " own-gate=" + r.own.padEnd(36) + " path-gates=" + r.deep + "\n    writes: " + r.writes.slice(0, 230));
+  if (!rows.length) console.log("(none)");
+  await db.close();
+}
+```
+
+### E-AUD-2: вывод (строки обрезаны до 300 символов)
+
+```text
+
+=== Production-future (C) (21 files): API-executable entry points with reachable writes to trace tables
+journal_risk_cas(3 args)             exec=authenticated            own-gate=cloud_sync                           path-gates=cloud_sync
+    writes: heads via journal_risk_cas; objects via journal_risk_cas; operations via journal_risk_cas
+
+=== Full Q4 (Q) (27 files): API-executable entry points with reachable writes to trace tables
+game_apply_reward_for_session(7 args) exec=service_role             own-gate=game_session_check                   path-gates=game_session_check,game_sync,state_check
+    writes: game_ledger via game_apply_reward_for_session>game_apply_reward>game_apply_reward_at; game_source_claims via game_apply_reward_for_session>game_apply_reward>game_apply_reward_at; game_profile via game_apply_reward_for_session>game
+game_day_accept(2 args)              exec=service_role             own-gate=-                                    path-gates=game_lock_account
+    writes: game_days via game_day_accept>game_day_accept_at
+game_day_open(2 args)                exec=service_role             own-gate=-                                    path-gates=game_lock_account
+    writes: game_days via game_day_open>game_day_open_at; game_accounts via game_day_open>game_day_open_at
+game_day_pass(2 args)                exec=service_role             own-gate=-                                    path-gates=game_lock_account
+    writes: game_days via game_day_pass>game_day_pass_at
+game_day_replace(3 args)             exec=service_role             own-gate=-                                    path-gates=game_lock_account
+    writes: game_days via game_day_replace>game_day_replace_at
+game_day_set_mode(3 args)            exec=service_role             own-gate=-                                    path-gates=game_lock_account
+    writes: game_days via game_day_set_mode>game_day_set_mode_at
+game_import_snapshot(8 args)         exec=service_role             own-gate=game_session_check,state_check       path-gates=game_session_check,state_check
+    writes: game_accounts via game_import_snapshot; game_imports via game_import_snapshot
+game_rebuild_profile(1 args)         exec=service_role             own-gate=-                                    path-gates=NONE
+    writes: game_profile via game_rebuild_profile
+game_set_trading_days(2 args)        exec=service_role             own-gate=-                                    path-gates=game_lock_account
+    writes: game_accounts via game_set_trading_days>game_set_trading_days_at
 ```
 
 ### E-AUD: column-level права `authenticated` (цепочка Production-будущая)

@@ -52,9 +52,11 @@ FIX-04 `provision_audit` и покрытие удаления (§7), FIX-05 ма
 
 - **E1 — якорь.** `sync_internal.provisioning_policy` (singleton, неизменяема, нет API-grants): `new_accounts_since timestamptz`,
   `approved_by`, `approved_at`, `reason`, `CHECK (new_accounts_since <= approved_at)`. Строку вносит **оператор по отдельному решению
-  владельца**; миграция её **не** создаёт. Нет строки → `undetermined(policy_missing)` для всех.
+  владельца**; миграция её **не** создаёт. Нет строки → `new_eligible` невозможен: аккаунт без доказанных признаков legacy получает `undetermined(policy_missing)`; доказанный legacy (след, запись истории, флаг) остаётся `legacy` (приоритеты §8.1).
   **Эффективная граница** `effective_since = GREATEST(new_accounts_since, writer_fence_state.installed_at)` (E9): аккаунт, созданный до
-  установки fence, никогда не `new_eligible`, потому что включения флагов до fence не зафиксированы историей.
+  установки fence, никогда не `new_eligible`, потому что включения флагов до fence не зафиксированы историей. `GREATEST` в PostgreSQL игнорирует NULL: без строки `writer_fence_state`
+  значение вырождается в якорь, но P4 всё равно блокирует provisioning (`fence_not_enabled`), поэтому вырождение безопасно. `GREATEST` в PostgreSQL игнорирует NULL: без строки `writer_fence_state`
+  значение вырождается в якорь, но P4 всё равно блокирует provisioning (`fence_not_enabled`), поэтому вырождение безопасно.
 - **E2 — новизна.** `new_eligible` ⇔ **выполнены все** предусловия P1–P13 (§8.1). **Равенство** `created_at = effective_since`
   само по себе eligible **не** даёт: остальные предусловия обязательны (граница включена только как «≥» внутри P3).
 - **E3 — следы.** Только класс 2 реестра §5.2 (реальные данные пользователя), включая мягко удалённые строки (`deleted_at IS NOT NULL`),
@@ -121,8 +123,8 @@ FIX-04 `provision_audit` и покрытие удаления (§7), FIX-05 ма
   закоммиченный во время ожидания (`active` вместо `blocked(deleted)`); раздельные операторы видят (`blocked(deleted)`).
 
 ### 4.3 Порядок блокировок (единый, без циклов)
-`deletion(shared)` → `provision(exclusive)` → (fence-триггер на `user_features`: `provision(shared)` → `writer_history INSERT`) → `account_control INSERT` →
-`provision_audit INSERT`. Существующий порядок 0028 (`deletion shared → control FOR UPDATE`) сохраняется; provisioner **никогда** не берёт
+provisioner: `deletion(shared)` → `provision(exclusive)` → `account_control INSERT` → `provision_audit INSERT`; fence-триггер: `deletion(shared)` → `provision(shared)` → `writer_history INSERT`.
+**Инвариант: на любом пути `deletion` берётся раньше `provision`.** Нарушение (fence с порядком provision→deletion) вместе с `account_deletion_begin` и provisioner даёт мягкую взаимоблокировку: запрос ждёт `deadlock_timeout` (эксперимент D-1/D-4); PostgreSQL разрешает её перестановкой очереди без отката, но это потеря живучести. Существующий порядок 0028 (`deletion shared → control FOR UPDATE`) сохраняется; provisioner **никогда** не берёт
 `control FOR UPDATE` и не обновляет существующую control-строку. Удаление берёт deletion-lock эксклюзивно и **не** берёт provision-lock,
 поэтому цикла нет: удаление ждёт provisioner (shared deletion), provisioner не ждёт удаления после R4.
 
@@ -196,6 +198,10 @@ READ COMMITTED, одна конкурентная транзакция атом�
   таблица человека вне реестра ⇒ `registry_incomplete`. Миграция, добавляющая такую таблицу, обязана внести её в реестр (CI: T-REG-1/2).
   Все **новые** person-таблицы 0031/fence (`provision_audit`, `writer_history`) входят в реестр с явным классом (см. таблицу).
 - **U7.** Класс 3 не участвует в статусе; сбой его чтения фиксируется в снимке.
+- **U9 (снимок каталога).** `to_regclass`, `has_table_privilege`, `pg_attribute`/`pg_trigger` и разрешение имён в динамическом `EXECUTE` используют **каталожный snapshot**, а не snapshot данных оператора:
+  эксперимент M-3 доказывает согласованность **строк данных**, но не согласованность с DDL, выполняемым параллельно. Параллельный DDL приводит к ошибке чтения (U5) ⇒ `undetermined`, а не к смешанному ответу.
+- **U10 (владелец функции).** U3 требует, чтобы роль-владелец функций eligibility **владела** каждым обязательным источником (или имела `BYPASSRLS`), включая `storage.objects`: иначе U3 не доказывает видимость и результат
+  **навсегда** `undetermined` (fail-closed, но eligibility не работает). Это явное предусловие к D1/D4; проверяется тестом T-REG-7 на роли, моделирующей Supabase.
 - **U8.** Версия реестра (константа миграции) и результат каждого источника (`present|absent_known|unknown:<код>`) сохраняются в `provision_audit.traces_seen`.
 - **Storage.** Недоступный Storage ⇒ `undetermined`; объекты ищутся по префиксу `<uid>/` без парсинга имени клиентом.
 
@@ -230,11 +236,14 @@ READ COMMITTED, одна конкурентная транзакция атом�
 видит `FALSE` и отсутствие закоммиченных следов; (5) writer коммитит. Воспроизведено на PostgreSQL 16.16 с тем же шаблоном RLS, что в 0004
 (`WITH CHECK (auth.uid()=user_id AND cloud_sync_enabled())`, функция `STABLE SECURITY DEFINER`), эксперимент X1:
 
+Вывод ниже — **сырой вывод скрипта** (метки `SS.MS` — `clock_timestamp()` на сервере, строки в порядке получения; `docs/sync-05b-experiments.md`, X1). Строка `P … open transactions holding an xid`
+показывает по `pg_stat_activity.backend_xid`, что транзакция писателя W в момент проверки provisioner **ещё открыта и пишет**:
 ```
-W  t=0s  INSERT done (RLS saw cloud_sync=TRUE), transaction stays open
-O  t=1s  cloud_sync set to FALSE, committed
-P  t=2s  provision_v0 -> provisioned
-W  t=4s  COMMIT
+W  42.525  INSERT done (RLS saw cloud_sync=TRUE), transaction stays open, xid=763
+O  43.565  cloud_sync set to FALSE, committed
+P  44.867  open transactions holding an xid (writer W): 1
+P  44.868  provision_v0 -> provisioned
+W  46.545  COMMIT
 RESULT: account_control rows=1, journal_trades rows=1, cloud_sync=false
 ```
 Итог: аккаунт `new_eligible`/`active` **со следом legacy-записи**. Причина — флаг не является долговечным фактом, а запись писателя невидима до коммита.
@@ -249,9 +258,12 @@ Fence **только на включение** этого не закрывае�
    покрывается `protect_all()`.
 3. Триггер `BEFORE INSERT OR UPDATE OF cloud_sync, game_sync ON public.user_features FOR EACH ROW WHEN (NEW.cloud_sync OR NEW.game_sync)`
    (`game_sync` — по каталогу; на Ц следит только за `cloud_sync`). Порядок внутри триггера, **отдельными операторами**:
+   (а0) `pg_advisory_xact_lock_shared(account_deletion_lock_key(NEW.user_id))` — **первым**: порядок «deletion → provision» должен быть одинаков на всех путях (§4.3);
    (а) `pg_advisory_xact_lock_shared(provision_lock_key(NEW.user_id))` — упорядочивает включение флага относительно provisioner;
    (б) если существует `provision_audit(NEW.user_id)` ⇒ `RAISE sync_writers_forbidden_for_provisioned_account` (E10);
    (в) `INSERT INTO writer_history … ON CONFLICT DO NOTHING` — **в той же транзакции**, что и включение флага.
+   Общий row-guard 0023 `account_deletion_guard()` сам deletion-lock **не берёт** (читает `account_deleting()`; lock берёт только guard `storage.objects` и вызывающие RPC 0028), поэтому
+   порядок блокировок fence определяется **только** его собственным телом: без (а0) fence мог бы держать provision(S) и затем запрашивать deletion(S) (§4.3, эксперимент D-1).
 4. Eligibility читает `writer_history`, `writer_fence_state` и `pg_trigger.tgenabled = 'O'` для fence-триггера в **том же** снимке (R5). Нет синглтона / нет
    триггера / триггер выключен (`tgenabled <> 'O'`) ⇒ `undetermined(fence_not_enabled)`.
 
@@ -271,7 +283,7 @@ Fence **только на включение** этого не закрывае�
 X2  P (flag FALSE, writer transaction uncommitted)  -> legacy(writers_ever_enabled)    [account_control=0, journal_trades=1, writer_history=1]
 X2  after DELETE of the user_features row           -> legacy(writers_ever_enabled)
 X2  fence trigger DISABLED                          -> undetermined(fence_not_enabled:D)
-X3  enable racing provisioner: O waits ≈1.9 s until P commits (31.814 -> 33.704); control already committed
+X3  enable racing provisioner: O waits ≈2.0 s until P commits (57.028 -> 59.075); control already committed
 X4  enable for a provisioned account                -> ERROR sync_writers_forbidden_for_provisioned_account (control=1, user_features=0, history=0)
 ```
 **Что контракт НЕ гарантирует транзакционно** — см. §6.5 строки 4–7 и D9: прямой DML `service_role` (BYPASSRLS), владелец БД/суперпользователь
@@ -280,18 +292,29 @@ X4  enable for a provisioned account                -> ERROR sync_writers_forbid
 ### 6.5 FIX-09 — аудит путей записи по итоговым grants обеих цепочек
 Метод: применены **реальные** миграции обеих цепочек в PGlite (Production-будущая: 21 файл; полная Q4: 27 файлов), затем запрошены каталоги
 (`has_table_privilege`, `has_any_column_privilege`, `pg_policies`, `has_function_privilege`, тела функций); скрипт и вывод — `docs/sync-05b-experiments.md` (E-AUD).
-Это **статический факт о каталоге**, а не доказательство отсутствия путей: транзитивные вызовы из тел функций проверяет T-WRT-4.
+Дополнительно построен **граф вызовов** (E-AUD-2): для каждой функции с EXECUTE у `anon/authenticated/service_role` по телам `prosrc` найдены транзитивно достижимые INSERT/UPDATE в таблицы следов и гейты на пути.
+Это **статический разбор каталога** (регулярные выражения по телам функций), а не доказательство отсутствия путей; постоянный контроль — T-WRT-4 в CI.
 
 | # | Путь | Итоговые права (обе цепочки после всех миграций) | Серверный барьер | Закрыто E9/E10? |
 |---|---|---|---|---|
-| 1 | Прямой PostgREST в `journal_*`, `market_user_data` | `authenticated`: INSERT/UPDATE на уровне колонок (все пользовательские колонки), DELETE нет; `anon`: нет; RLS включён; политики INSERT/UPDATE содержат `cloud_sync_enabled()` | флаг `cloud_sync` (0004:261–266; 0008:86–91; 0023:73 добавляет deletion) | **Да** — флаг не может стать TRUE у provisioned-аккаунта (E10), у остальных остаётся история |
+| 1 | Прямой PostgREST в `journal_*`, `market_user_data` (в т. ч. клиентский `lib/market/watchlist-meta-sync.ts` — браузерный клиент, роль `authenticated`, хук `use-watchlist-priorities.ts`) | `authenticated`: INSERT/UPDATE на уровне колонок (все пользовательские колонки), DELETE нет; `anon`: нет; RLS включён; политики INSERT/UPDATE содержат `cloud_sync_enabled()` | флаг `cloud_sync` (0004:261–266; 0008:86–91; 0023:73 добавляет deletion) | **Да** — флаг не может стать TRUE у provisioned-аккаунта (E10), у остальных остаётся история |
+| 1а | Политики `journal_{trades,day_plans,week_plans,notes,no_trades}_game_owner_lock` (**только Q**; UPDATE для роли `game_economy_owner`; 0014:48 даёт `UPDATE(device_id)`) | роль `NOLOGIN`, не API; **флагом не гейтуются** (аудит E-AUD) | нет флага | Не создаёт **первый** след: UPDATE только существующей строки (она уже след); путь вне API |
 | 2 | `journal_attachments` (таблица) и `storage.objects` (INSERT) | политики таблицы и `journal_attachments_files_insert` содержат `cloud_sync_enabled()` (0005:153,158,239) | флаг | **Да** |
 | 3 | `journal_risk_cas` (Ц; `risk_internal.*`) | `authenticated` EXECUTE, `SECURITY DEFINER`, первый оператор проверяет `cloud_sync IS TRUE` (review/0025:37,51), затем `heads FOR UPDATE`/INSERT :60; таблицы `risk_internal.*` — **0/0/0** у всех API-ролей | флаг | **Да** |
-| 4 | **`service_role` прямой DML** в `journal_*`, `market_user_data` | таблично INSERT/UPDATE (BYPASSRLS) | **нет серверного барьера** | **Нет** — доверенный серверный ключ; серверные маршруты `app/api/account/delete`, `game/achievements`, `game/day/[action]`, `game/migration/snapshot`, `game/missions/verify` вызывают **только `.rpc()`**, прямых `.from("journal_…")` в серверном коде нет (grep, не гарантия) |
-| 5 | Q4: `game_*` | API-ролям **нет** INSERT/UPDATE на таблицы (0/0/0); писать могут только `SECURITY DEFINER` функции. **0019:1060–1062** отзывают `EXECUTE` у `service_role` для `game_economy_transition`, `game_begin_migration`, `game_activate_cloud`. Остаются у `service_role` с прямой записью: `game_import_snapshot` (**INSERT в `game_accounts` до `game_session_check`**, но при `game_session_stale`/`game_import_not_open` вся транзакция откатывается; успех только при `migration_pending/cloud_active`, т.е. строку уже создал администратор) и `game_rebuild_profile` (только UPDATE существующего профиля, иначе `game_profile_missing`) | `game_session_check` + состояние; **не** флаг `game_sync` | Частично: создаёт строку только админ-путь (п.6); транзитивные RPC (`game_apply_reward_for_session`, `game_day_*`, достижения) требуют существующего `game_accounts` — проверит T-WRT-4 |
+| 4 | **`service_role` прямой DML** в `journal_*`, `market_user_data` | таблично INSERT/UPDATE (BYPASSRLS) | **нет серверного барьера** | **Нет** — доверенный серверный ключ. Файлы с `SUPABASE_SERVICE_ROLE_KEY` в `app/` и `lib/` (кроме тестов): `app/api/account/delete`, `game/achievements`, `game/day/[action]`, `game/migration/snapshot`, `game/missions/verify` — только `.rpc()` (и `storage.remove` при удалении аккаунта); `market-feeds/collect` — глобальные таблицы лент без `user_id`. Прямых `.from("journal_…"/"market_user_data"/"game_…")` с service-клиентом нет (grep, не гарантия; браузерный `watchlist-meta-sync.ts` — строка 1) |
+| 5 | Q4: `game_*` (граф вызовов E-AUD-2) | API-ролям **нет** INSERT/UPDATE на таблицы (0/0/0); писать могут только `SECURITY DEFINER` функции. **0019:1060–1062** отзывают `EXECUTE` у `service_role` для `game_economy_transition`, `game_begin_migration`, `game_activate_cloud`. Остаются у `service_role` с прямой записью: `game_import_snapshot` (**INSERT в `game_accounts` до `game_session_check`**, но при `game_session_stale`/`game_import_not_open` вся транзакция откатывается; успех только при `migration_pending/cloud_active`, т.е. строку уже создал администратор) и `game_rebuild_profile` (только UPDATE существующего профиля, иначе `game_profile_missing`) | `game_session_check` + состояние; **не** флаг `game_sync` | Частично: создаёт строку только админ-путь (п.6); транзитивные RPC (`game_apply_reward_for_session`, `game_day_*`, достижения) требуют существующего `game_accounts` — проверит T-WRT-4 |
 | 6 | Административный Q4-инструмент: `game_migration_admin` (NOLOGIN, члены — роль, применяющая миграции): `game_mig_reconcile/activate/activate_new/…` (0019:1032–1058) | `EXECUTE` только у `game_migration_admin` | ручной оператор | **Нет**; закрывает только guard-триггер на `game_accounts` (D5) либо E11 (провизия отключена на цепочке с Q4 без guard) |
 | 7 | Владелец БД / SQL editor / `ALTER TABLE … DISABLE TRIGGER` | — | — | **Нет** — вне транзакционных гарантий; обнаруживается только для `tgenabled`; процедура и аудит оператора |
 | 8 | Переключение UI/PWA, наличие `account_control` | — | **не барьер**: старый PWA-кэш может слать PostgREST-записи | Барьер — флаг+E9/E10, а не клиент и не наличие control-строки |
+
+**Результат графа вызовов E-AUD-2** (полный вывод — `docs/sync-05b-experiments.md`):
+- Цепочка Ц: единственная функция API-роли с достижимой записью в след — `journal_risk_cas` (`authenticated`; `heads`/`objects`/`operations`; гейт `cloud_sync`).
+- Цепочка Q: девять функций, **все только `service_role`**: `game_apply_reward_for_session` (гейты `game_session_check`, `game_sync`, состояние; пишет `game_ledger/game_source_claims/game_profile`),
+  `game_day_open/accept/pass/replace/set_mode` и `game_set_trading_days` (гейт `game_lock_account` — **требует существующую** `game_accounts` в `cloud_active` и профиль, иначе `game_account_not_active`;
+  записи в `game_accounts` из них — только `UPDATE` существующей строки, 0015:275, 0016:177,289), `game_import_snapshot` (единственная, кто делает `INSERT` в `game_accounts` до проверок;
+  при `game_session_stale`/`game_import_not_open` транзакция откатывается), `game_rebuild_profile` (UPDATE существующего профиля, иначе `game_profile_missing`; гейта нет, строк не создаёт).
+- Следствие: **первую** строку Q4 (`game_accounts`) не создаёт ни одна функция API-ролей, которая может завершиться успехом; создаёт её только административный путь (`game_migration_admin`, п.6).
+  Все остальные Q4-пути требуют уже существующего `cloud_active`-аккаунта. Это основание E11/D5, а не доказательство: «может завершиться успехом» выведено чтением кода, регрессию ловит T-WRT-4.
 
 Дополнительно: `game_my_day()` (authenticated, 0015:669) пишет только `game_shadow_diagnostics` (глобальная диагностика без `user_id`) — не след.
 
@@ -485,7 +508,7 @@ P13 окружение совместимо (шаг 0).
 
 | ID | Решение | Рекомендация | Зависит от | Критерий подтверждения |
 |---|---|---|---|---|
-| **D1** | Утвердить E1–E11 (включая «доказанный legacy выше неизвестности», приоритеты §8.1, P1–P13) | **Утвердить как написано.** Любое иное правило — новый раунд ревью | — | Подпись AYRA CORE под §3 и §8; каждая строка §8.2 имеет тест T-MATRIX-n, зелёный на PG16 |
+| **D1** | Утвердить E1–E11 (включая «доказанный legacy выше неизвестности», приоритеты §8.1, P1–P13) | **Утвердить как написано.** Любое иное правило — новый раунд ревью | — | Подпись AYRA CORE под §3 и §8; каждая строка §8.2 имеет тест T-MATRIX-n, зелёный на PG16; владелец функций eligibility владеет/обходит RLS всех источников (U10) |
 | **D2** | Значение и процедура `new_accounts_since` | **Не устанавливать сейчас.** Процедура: (1) 0031+0032 применены, `installed_at` записан; (2) закрыты старые клиенты/PWA-кэш (операционное, не гарантия); (3) владелец называет время **не раньше** `installed_at` и записывает его отдельным операторским шагом (`approved_by`, `reason`); `effective_since = GREATEST` | D4 (без fence якорь не может быть применён) | Строка policy есть, `CHECK` проходит; T-POL-1…3 (нельзя UPDATE/DELETE; якорь до `installed_at` ничего не расширяет) |
 | **D3** | Состав классов реестра §5.2 | **Принять:** `journal_settings`, tombstone, `storage.objects`, `risk_internal.*`, все `game_*` с владельцем и `writer_history` — следы; `profiles`, `notifications` — не след; `notification_*`, `telegram_*`, `audit_log` — класс 3 | — | T-REG-1…9 на обеих цепочках |
 | **D4** | Fence на `user_features` (0032, §6.4): история + отказ для provisioned + синглтон `installed_at` | **Одобрить.** Это единственный способ получить транзакционную (а не операционную) гарантию против `TRUE→FALSE`; без него provisioner не запускается (P4) | D1 | T-HIS-1…6, T-CON-2/3; эксперименты X1–X4 повторены на реальных объектах; `tgenabled` проверяется в снимке |
@@ -536,7 +559,9 @@ snapshot × writer; медленный commit/rollback; snapshot/cursor без �
 - T-CON-3 включение флага во время provisioner: S2 provisioner держит lock — включение флага ждёт, затем (E10) отказ `sync_writers_forbidden_for_provisioned_account`; control и audit целы.
 - T-CON-4 provisioner × lifecycle: S1 держит `control FOR UPDATE`; provisioner не ждёт и не обновляет — replay; обратный порядок.
 - T-CON-5 provisioner × deletion: S1 provisioner держит deletion(shared)+provision; S2 `account_deletion_begin` ждёт, затем marker; повторный provisioning ⇒ `sync_account_deleted`.
-- T-CON-6 порядок блокировок: нет deadlock в комбинации {provisioner, deletion, flag-enable, lock_account}; 1000 итераций без срабатывания `deadlock_timeout`.
+- T-CON-6 порядок блокировок: во всех путях сначала `deletion`, затем `provision` (в т. ч. fence-триггер: (а0) → (а)); комбинации {provisioner, `account_deletion_begin`, fence, `lock_account`} — по тройкам сессий в обеих очерёдностях;
+  ни один вызов не ждёт дольше собственного времени держания (**ни одного срабатывания `deadlock_timeout`**: мягкая взаимоблокировка PostgreSQL разрешает перестановкой очереди без отката, но с задержкой = `deadlock_timeout`, эксперимент D-1); 1000 итераций.
+  Отрицательный контроль: fence с обратным порядком (provision→deletion) обязан дать задержку ≥ `deadlock_timeout` в тройке сессий (проверка чувствительности теста).
 - T-CON-7 `ON CONFLICT`: два provisioner обходят lock (искусственно) ⇒ PK даёт одну строку.
 
 **FIX-06 (история и fence):**
@@ -597,12 +622,13 @@ T-POL-1…3: policy неизменяема; отсутствие policy ⇒ `und
 |---|---|---|
 | X1 | Сценарий FIX-06 (`TRUE→FALSE` при открытой транзакции писателя) при флаг-гейте + fence на включение приводит к `account_control=1` **и** `journal_trades=1` | **воспроизведён** |
 | X2 | История включения в той же транзакции, что и флаг, закрывает X1: provisioner ⇒ `legacy(writers_ever_enabled)`; удаление строки `user_features` не стирает признак; выключенный триггер ⇒ `undetermined` | подтверждено |
-| X3 | Fence: включение флага ждёт коммита provisioner (≈1,9 с в опыте), control к этому моменту закоммичена | подтверждено |
+| X3 | Fence: включение флага ждёт коммита provisioner (≈2,0 с в опыте), control к этому моменту закоммичена | подтверждено |
+| D-1…D-4 | Порядок блокировок fence: обратный порядок (provision→deletion) вместе с `account_deletion_begin` и provisioner даёт **мягкую взаимоблокировку**: запрос fence ждёт `deadlock_timeout` (в опыте 200 мс: 18.496→18.698), затем PostgreSQL переставляет очередь, без отката; единый порядок deletion→provision — без задержки; нагрузка 16 клиентов×20 с: 41 257 транзакций (единый порядок, `deadlock_timeout` 1 с) против 8 265 (обратный, 100 мс) при 0 отказов в обоих | подтверждено; **отказов нет — эффект на живучесть, не на корректность**; гарантии «нет deadlock» это не заменяет (T-CON-6) |
 | X4 | Fence отказывает во включении флага для provisioned-аккаунта | подтверждено |
 | M-1…M-6 | Один оператор + `STABLE` helper (в т.ч. динамический `EXECUTE`, блок `EXCEPTION`, `SET search_path`) ⇒ `old/old`; `VOLATILE` helper и два читающих оператора ⇒ `old/new` | подтверждено, **включая отрицательный контроль** |
 | M-7 | Раздельные операторы lock/чтение видят marker, закоммиченный за время ожидания; слитый оператор — нет | подтверждено |
 | C-1 | 40 сессий × 3 вызова на UID: одна control, один audit; без lock sequence расходуется (120 значений ради строки, `epoch=3`) | подтверждено; гарантия формулируется как «одна зафиксированная строка», не «без пропусков» |
-| E-AUD | Итоговые grants/политики/EXECUTE по **реальным** миграциям обеих цепочек (§6.5): `authenticated` пишет journal/market только через RLS с `cloud_sync_enabled()`; `risk_internal.*` и `game_*` без API-grants на таблицы; `service_role` имеет прямой DML на journal/market; 0019:1060–1062 отозвали три Q4 функции у `service_role`; Storage INSERT гейтован | каталожный факт; транзитивные пути проверит T-WRT-4 |
+| E-AUD / E-AUD-2 | Итоговые grants/политики/EXECUTE и **граф вызовов** по **реальным** миграциям обеих цепочек (§6.5): `authenticated` пишет journal/market только через RLS с `cloud_sync_enabled()`; `risk_internal.*` и `game_*` без API-grants на таблицы; `service_role` имеет прямой DML на journal/market; 0019:1060–1062 отозвали три Q4 функции у `service_role`; Storage INSERT гейтован | каталожный факт; граф вызовов — статический разбор, регрессию ловит T-WRT-4 |
 
 **НЕ доказано (будущие тесты на реальных объектах 0031/0032, §12):** поведение реальных RPC/helpers/реестра; реальные политики 0004/0023 под сценарием T-HIS-1; видимость строк владельцем на Supabase (U3 — проверяется
 в самом eligibility, но не на удалённой БД); отсутствие deadlock в комбинации блокировок (T-CON-6); транзитивные пути Q4; поведение при `session_replication_role = replica`;
