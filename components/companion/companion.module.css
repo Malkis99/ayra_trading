@@ -1,0 +1,35 @@
+.root { display: block; overflow: visible; }
+.body { transform-origin: 50px 106px; animation: breathe 3.3s ease-in-out infinite; }
+.hop { animation: hop .62s ease-in-out 3; transform-origin: 50px 106px; }
+.wag { animation: wag 2.4s ease-in-out infinite; }
+.wagFast { animation: wag .42s ease-in-out infinite; }
+.earL { animation: ear 5.2s ease-in-out infinite; }
+.earR { animation: ear 6.7s ease-in-out -2s infinite reverse; }
+.head { transform-origin: 50px 62px; animation: nod 5.6s ease-in-out infinite; }
+.tilt { transform-origin: 50px 62px; transform: rotate(9deg); }
+.blink { animation: blink 4.6s linear infinite; }
+.arm { transition: transform .35s cubic-bezier(.3, 1.4, .5, 1); }
+.wave { animation: wave .55s ease-in-out infinite; }
+.sway { animation: sway 3s ease-in-out infinite; }
+.spark { animation: spark 1.9s ease-in-out infinite; }
+.steam { animation: steam 2.2s ease-out infinite; }
+.talk { transform-origin: 50% 0; transform-box: fill-box; animation: mouth .24s ease-in-out infinite alternate; }
+.float { animation: float 3.8s ease-in-out infinite; }
+.antenna { animation: sway 2.6s ease-in-out infinite; }
+.z { animation: zed 2.6s ease-out infinite; }
+@keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(.988, 1.02); } }
+@keyframes hop { 0%, 100% { transform: translateY(0) scale(1.03, .97); } 45% { transform: translateY(-11px) scale(.98, 1.03); } }
+@keyframes wag { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
+@keyframes ear { 0%, 86%, 100% { transform: rotate(0); } 89%, 95% { transform: rotate(-9deg); } 92%, 98% { transform: rotate(6deg); } }
+@keyframes nod { 0%, 100% { transform: rotate(-1.6deg); } 50% { transform: rotate(1.8deg); } }
+@keyframes blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.08); } }
+@keyframes wave { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(16deg); } }
+@keyframes sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(6deg); } }
+@keyframes spark { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+@keyframes steam { 0% { opacity: 0; transform: translateY(3px); } 30% { opacity: .5; } 100% { opacity: 0; transform: translateY(-9px); } }
+@keyframes mouth { from { transform: scaleY(.45); } to { transform: scaleY(1.15); } }
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes zed { 0% { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(9px, -14px); } }
+/* small copies in lists and on hidden tabs do not need to move */
+.still, .still * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .root * { animation: none !important; transition: none !important; } }

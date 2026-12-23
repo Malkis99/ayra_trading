@@ -25,6 +25,8 @@ export const STORAGE_CONTRACTS: Readonly<Record<string, StorageContract>> = Obje
   ayra_journal_kpi_period: device, ayra_journal_density: device, ayra_prop_toasts_v1: device,
   ayra_journal_setup_seen: device, ayra_profile_choice: device,
   ayra_profile_display_v1: entry("preferences", "domain-adapter"),
+  // the companion's look, reminders and what it already said (docs/companion-01.md): this device only
+  ayra_companion_v1: device, ayra_companion_state_v1: device,
   ayra_social_v1: entry("legacy", "legacy-archive"),
   ayra_economy_mode: transport, ayra_migration_install: transport, ayra_migration_upload: transport,
   ayra_migration_snapshot: entry("legacy", "legacy-archive"),

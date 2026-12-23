@@ -32,6 +32,10 @@ import { UniverseLoader } from "@/components/universe/UniverseBackdrop";
 import { setLocalEraseRunning, useLocalEraseRunning } from "@/lib/auth/local-erase";
 import { useLazyModal as useModal, useModalWarmUp, useOpenedOnce } from "@/components/lazy-modals";
 import { MARKET_WARM_UP_DELAY_MS } from "@/components/lazy-load";
+import dynamic from "next/dynamic";
+
+// The companion is not part of a page's first load (docs/companion-01.md)
+const CompanionDock = dynamic(() => import("@/components/companion/CompanionDock").then((m) => m.CompanionDock), { ssr: false });
 
 
 function ShellSkeleton() {
@@ -301,6 +305,8 @@ function ShellContent({ children }: { children: React.ReactNode }) {
         />
       )}
       {SearchModal && <SearchModal />}
+      {/* The person's companion: inside the app only, never for a visitor who has not signed in or chosen guest mode */}
+      {!isPublicPath && (!isConfigured || !isGuest || guestDismissed) && <CompanionDock />}
       <Toast />
     </div>
   );
