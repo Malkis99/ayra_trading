@@ -44,6 +44,7 @@ export function bubbleAt(body: Box, b: Size, screen: Box, keep: Box | null): Poi
   const spots: Point[] = [{ x, y: body.top - b.h - m }, { x: body.left - b.w - m, y: low }, { x: body.right + m, y: low }, { x, y: body.bottom + m }];
   const boxOf = (p: Point): Box => ({ left: p.x, top: p.y, right: p.x + b.w, bottom: p.y + b.h });
   const inside = spots.filter((p) => { const r = boxOf(p); return r.left >= screen.left && r.right <= screen.right && r.top >= screen.top && r.bottom <= screen.bottom; });
-  // a place as big as the screen cannot be spared, the figure still can
-  return inside.find((p) => !keep || !overlap(boxOf(p), keep)) ?? inside[0] ?? { x, y: clamp(body.top - b.h - m, screen.top, screen.bottom - b.h) };
+  // a place as big as the screen cannot be spared: then as little of it as possible is hidden
+  const hidden = (p: Point) => { const r = boxOf(p); return keep ? Math.max(0, Math.min(r.right, keep.right) - Math.max(r.left, keep.left)) * Math.max(0, Math.min(r.bottom, keep.bottom) - Math.max(r.top, keep.top)) : 0; };
+  return inside.reduce<Point | null>((best, p) => (!best || hidden(p) < hidden(best) ? p : best), null) ?? { x, y: clamp(body.top - b.h - m, screen.top, screen.bottom - b.h) };
 }

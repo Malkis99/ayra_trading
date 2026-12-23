@@ -153,6 +153,12 @@ describe("walks and pointing", () => {
     const target = { left: 200, top: 300, right: 700, bottom: 500 }, body = bodyAt(standBy(target, size, screen).at, size), p = bubbleAt(body, { w: 290, h: 130 }, screen, target);
     expect(overlap({ left: p.x, top: p.y, right: p.x + 290, bottom: p.y + 130 }, target)).toBe(false);
   });
+  it("hides as little as possible of a place that takes the whole height, and never the figure", () => {
+    const target = { left: 240, top: 58, right: 1335, bottom: 890 }, body = bodyAt(standBy(target, size, screen).at, size), p = bubbleAt(body, { w: 290, h: 130 }, screen, target);
+    const r = { left: p.x, top: p.y, right: p.x + 290, bottom: p.y + 130 };
+    expect(overlap(r, body)).toBe(false);
+    expect(Math.min(r.right, target.right) - Math.max(r.left, target.left)).toBeLessThan(150);
+  });
   it("draws one pointing arm for every character", () => {
     for (const skin of ["fox", "bot", "octo", "owl"] as const) {
       const { getAllByTestId } = render(<Companion skin={skin} point={20} />);
