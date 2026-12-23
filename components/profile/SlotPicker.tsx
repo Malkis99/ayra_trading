@@ -9,10 +9,13 @@ import { cn } from "@/components/ui/cn";
 import { ITEMS, SLOT_KEY_MAP, type SlotName } from "@/lib/items";
 import { filterWardrobe, itemState } from "@/lib/profile";
 import { formatString } from "@/lib/i18n";
+import { StageCompanion } from "@/components/companion/StageCompanion";
+import { openCompanion } from "@/components/companion/ui-event";
+import { companionMessages } from "@/lib/companion/messages";
 
 /** Compact chooser for one equipment slot (a dialog; a bottom sheet on phones). Equip / take off in one click. */
 export function SlotPicker({ slot, onClose }: { slot: SlotName | null; onClose: () => void }) {
-  const { dict, showToast } = useApp();
+  const { dict, lang, showToast } = useApp();
   const { gameState, equipItem, unequipSlot } = useGame();
   const slotNames = dict.slots as unknown as Record<string, string>;
   const itemNames = dict.items as unknown as Record<string, string>;
@@ -33,6 +36,23 @@ export function SlotPicker({ slot, onClose }: { slot: SlotName | null; onClose: 
       sheetOnMobile
       data-testid="slot-picker"
     >
+      {slot && SLOT_KEY_MAP[slot] === "companion" && (
+        // the AYRA companion itself is always there; the items below are worn by the person's character
+        <div className="mb-3 flex items-center gap-3 rounded-xl border border-line bg-s2/40 p-2.5" data-testid="slot-companion">
+          <StageCompanion size={56} onOpen={onClose} />
+          <p className="min-w-0 flex-1 text-xs text-mu">{companionMessages(lang).look.hint}</p>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              openCompanion("look");
+            }}
+            className="inline-flex min-h-[44px] shrink-0 items-center rounded-lg bg-pri px-3 text-xs font-semibold text-white hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"
+          >
+            {companionMessages(lang).actions.look}
+          </button>
+        </div>
+      )}
       {items.length === 0 ? (
         <p className="text-sm text-mu">{dict.profile.slotPicker.empty}</p>
       ) : (

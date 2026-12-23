@@ -81,6 +81,8 @@ test.describe("T6a Journal v1 E2E Flow", () => {
     // 6. Open trade card, edit and save
     await page.click("tr:has-text('XAUUSD')");
     await page.click("button:has-text('Редактировать')");
+    // the form appears empty and takes the saved trade a moment later: text typed in between joined it («XAUUSDNAS100»)
+    await expect(page.locator("input[placeholder='XAUUSD, EURUSD...']")).toHaveValue("XAUUSD");
     await page.fill("input[placeholder='XAUUSD, EURUSD...']", "NAS100");
     await page.click("button:has-text('Сохранить сделку')");
 
