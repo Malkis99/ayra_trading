@@ -18,6 +18,9 @@ FIX-11 классы привилегированных writers и отдельн
 **Ревизия 5 (к `dd55335`, независимое чтение AYRA-004 (Gemini) и проверка AYRA-003):** G-001 восстановление после потери непрерывности (§6.4б); G-002 условие запуска Q4 (§6.10 п.5);
 G-003 значение и повтор `lock_timeout` (§6.4а п.3); G-004 измеримая проверка вместо «закрыть старые клиенты» (§11, D2); G-005 завершение трёх миграций (§11);
 C-001 якорь на Production — только после D8 и доменных адаптеров (§11.1, §13.1). Правило E1–E13, приоритеты и P1–P13 **не менялись**.
+**Ревизия 6 (к `b45ceab`, аудит AYRA-004, проверка AYRA-003):** H-007/H-002 законный флаг после D8 больше не блокирует `writer_fence_install`: исключение по `writers_release`
+(§6.4 п.2а и п.3(б), §6.4а п.3(д), §6.4б, §6.6); H-003 0033 завершается новой эпохой (§11, §13.1); H-004 `search_path` функций fence (§6.4а п.3); H-005 срок подписи AYRA CORE (§11, D1).
+H-001 отклонена: порог и формула уже есть в §6.4а п.8; `age()` вместо 64-битной разности `txid_current() − install_txid` не использовать. Правило E1–E13, приоритеты и P1–P13 **не менялись**.
 Чёткое разделение «**доказано экспериментом на синтетической схеме PostgreSQL 16.16**» и «**будущий тест на реальных объектах**» — §14;
 скрипты и вывод — `docs/sync-05b-experiments.md`. Ничего из описанного не реализовано; RED→GREEN для будущих функций не заявляется.
 
@@ -194,7 +197,7 @@ READ COMMITTED, одна конкурентная транзакция атом�
 | `public.account_deletions` (marker) | **О** | Ц, Q (после 0023) | `user_id uuid` | `account_deleting()` (STABLE, 0023:83) в снимке | — | `undetermined(required_missing)` |
 | `sync_internal.account_control` и таблицы 0029 (`command_receipt`, `entity_revision`, `account_cursor`, `change_feed`) | **О** | после 0028/0029 | `user_id uuid` | владелец функции | RLS включён, API-grants нет | `undetermined(required_missing)`; строки 0029 **без** control ⇒ `undetermined(sync_internal_orphan)` |
 | `sync_internal.provision_audit` (новая) | **О** | после 0031 | см. §7 | владелец функции | RLS без политик | `undetermined(required_missing)`; audit **без** control ⇒ `undetermined(audit_without_control)`; не след |
-| `sync_internal.writer_history`, `writer_fence_epochs`, `writer_fence_preexisting` (новые, ревизия 4) | **О** | после fence-миграции (D4) | см. §6.4 | владелец функции | RLS без политик | без них `new_eligible` невозможен: `undetermined(fence_not_installed)` |
+| `sync_internal.writer_history`, `writer_fence_epochs`, `writer_fence_preexisting` (новые, ревизия 4), `writers_release` (ревизия 6; не след и не признак legacy) | **О** | после fence-миграции (D4) | см. §6.4 | владелец функции | RLS без политик | без них `new_eligible` невозможен: `undetermined(fence_not_installed)` |
 | `profiles` (авто `handle_new_user`) | **О** | Ц, Q | класс 1 | — (не читается для решения) | — | в реестре для E7 |
 | `notifications` | **О** | Ц, Q | класс 1 (INSERT-политики для клиента нет, 0011) | — | — | в реестре для E7 |
 | `notification_settings`, `notification_preferences`, `telegram_identities`, `link_tokens`, `audit_log` | **Н** | Ц, Q | класс 3 | читаются **только** для audit-снимка | — | отсутствие/сбой ⇒ `unreadable` в снимке, статус не меняется |
@@ -278,11 +281,15 @@ Fence **только на включение** этого не закрывае�
 2. `sync_internal.writer_history(user_id uuid PK REFERENCES auth.users ON DELETE CASCADE, first_enabled_at, flag text)` — RLS без политик, нет API-grants,
    UPDATE и TRUNCATE запрещены, DELETE — только каскадом удаления аккаунта (как `control_delete_guard` 0028:180); входит в `account_deletion_person_tables()` и
    покрывается `protect_all()`.
+2а. `sync_internal.writers_release(user_id uuid PK REFERENCES auth.users ON DELETE CASCADE, …)` (ревизия 6, H-007) — неизменяемое решение оператора о реклассификации (D8, §6.7 п.3).
+   Те же запреты, что у `writer_history`. Таблицу создаёт **0032, пустой**; строки пишет **только** RPC D8. Она нужна уже в 0032, потому что её читают fence-триггер и `writer_fence_install`:
+   если бы её добавляла миграция D8, пришлось бы заменить функцию fence-триггера, а это разрыв fence и ещё одна эпоха.
 3. Триггер `BEFORE INSERT OR UPDATE OF cloud_sync, game_sync ON public.user_features FOR EACH ROW WHEN (NEW.cloud_sync OR NEW.game_sync)`
    (`game_sync` — по каталогу; на Ц следит только за `cloud_sync`), создаётся и включается **`ENABLE ALWAYS`** (ревизия 4, §6.4а п.6). Порядок внутри триггера, **отдельными операторами**:
    (а0) `pg_advisory_xact_lock_shared(account_deletion_lock_key(NEW.user_id))` — **первым**: порядок «deletion → provision» должен быть одинаков на всех путях (§4.3);
    (а) `pg_advisory_xact_lock_shared(provision_lock_key(NEW.user_id))` — упорядочивает включение флага относительно provisioner;
-   (б) если существует `provision_audit(NEW.user_id)` ⇒ `RAISE sync_writers_forbidden_for_provisioned_account` (E10);
+   (б) если существует `provision_audit(NEW.user_id)` **и нет** `writers_release(NEW.user_id)` ⇒ `RAISE sync_writers_forbidden_for_provisioned_account` (E10). Есть `writers_release` ⇒ включение
+   разрешено, шаг (в) выполняется как обычно. То же исключение — в `writer_fence_install` (§6.4а п.3(д)). На Writer Barrier (§6.10) оно **не** распространяется;
    (в) `INSERT INTO writer_history … ON CONFLICT DO NOTHING` — **в той же транзакции**, что и включение флага.
    Общий row-guard 0023 `account_deletion_guard()` сам deletion-lock **не берёт** (читает `account_deleting()`; lock берёт только guard `storage.objects` и вызывающие RPC 0028), поэтому
    порядок блокировок fence определяется **только** его собственным телом: без (а0) fence мог бы держать provision(S) и затем запрашивать deletion(S) (§4.3, эксперимент D-1).
@@ -332,7 +339,7 @@ RESULT: account_control=1, journal_trades=1, writer_history=0
 
 **Контракт ревизии 4.**
 1. **Потеря непрерывности — определение.** Любое изменение строк каталога fence-набора после начала текущей эпохи. Fence-набор: триггер на
-   `public.user_features`; guard-триггеры `writer_history`, `writer_fence_epochs`, `writer_fence_preexisting`; Writer Barrier-триггеры (§6.10); их функции; функции
+   `public.user_features`; guard-триггеры `writer_history`, `writer_fence_epochs`, `writer_fence_preexisting`, `writers_release`; Writer Barrier-триггеры (§6.10); их функции; функции
    `account_deletion_lock_key`, `provision_lock_key`. **Отпечаток** — упорядоченный список `(имя, oid, xmin, tgenabled)` строк `pg_trigger` и `(имя, oid, xmin)` строк `pg_proc`.
    Каталожные факты (F-3): `DISABLE` и последующий `ENABLE` дают **новые** xmin (1488 → 1492 → 1494 в опыте), `CREATE OR REPLACE FUNCTION` — новый xmin функции,
    DROP/CREATE — новый oid; no-op `ENABLE ALWAYS` при уже `A` строку не меняет; `VACUUM FREEZE` и `VACUUM FULL pg_trigger` xmin **сохраняют** (столбец `xmin` в PG16 возвращает сырой xmin).
@@ -341,13 +348,15 @@ RESULT: account_control=1, journal_trades=1, writer_history=0
    **или** `tgenabled ≠ 'A'` ⇒ `undetermined(fence_continuity_lost)`. Состояние липкое: ни ENABLE, ни повторный CREATE триггера, ни замена функции обратно на прежний текст
    его не снимают (F-2 шаг 9, F-2b — DISABLE+ENABLE в одной транзакции тоже разрыв, F-2c — no-op тело функции при нетронутом триггере). Единственный выход — новая эпоха.
 3. **Безопасная повторная установка** — `sync_internal.writer_fence_install(p_reason text, p_approved_by text, p_lock_timeout text DEFAULT '3s')`, только владелец миграций / привилегированный оператор
-   (нет EXECUTE у `anon/authenticated/service_role`), одна транзакция:
+   (нет EXECUTE у `anon/authenticated/service_role`), одна транзакция. `writer_fence_install` и `fence_fingerprint` создаются с **`SET search_path = ''`** (H-004), все имена в телах — со схемой;
+   любая замена этих функций (в том числе в 0033) обязана сохранить этот параметр. Шаги:
    (а) `set_config('lock_timeout', p_lock_timeout, true)` (действует до конца транзакции; порядок повтора — §6.4б) и `LOCK TABLE public.user_features IN ACCESS EXCLUSIVE MODE` — ждёт **каждую** открытую транзакцию, которая
    писала флаг (`RowExclusiveLock`) **или читала** его (`AccessShareLock` держится до коммита: RLS `cloud_sync_enabled()` 0004, `journal_risk_cas` review/0025, provisioner);
    (б) пересоздаёт fence-триггер (и guard-триггеры при отсутствии), `ENABLE ALWAYS`; (в) вставляет строку эпохи `(epoch, installed_at = clock_timestamp() после lock,
    install_txid = txid_current(), fingerprint, reason, approved_by)`; (г) `INSERT INTO writer_fence_preexisting SELECT id FROM auth.users ON CONFLICT DO NOTHING`;
-   (д) пост-проверка provisioned-аккаунтов: флаг TRUE у аккаунта с `provision_audit` ⇒ **отказ** установки (`fence_install_provisioned_writer_enabled`, решение — D8);
-   строки класса 2 позже `provisioned_at` ⇒ возвращаются как аномалии I3 (не исправляются автоматически). Эпоха 1 создаётся этой же функцией из миграции 0032.
+   (д) пост-проверка provisioned-аккаунтов: флаг TRUE у аккаунта с `provision_audit` и **без `writers_release`** ⇒ **отказ** установки (`fence_install_provisioned_writer_enabled`, порядок действий — §6.4б шаг 5).
+   Аккаунт с `writers_release` установку не останавливает: после D8 флаг TRUE законен (§6.7 п.3), а `provision_audit` неизменяем, и проверка только по нему отказывала бы всегда (H-007);
+   строки класса 2 позже `provisioned_at` у аккаунтов без `writers_release` ⇒ возвращаются как аномалии I3 (не исправляются автоматически). Эпоха 1 создаётся этой же функцией из миграции 0032.
 4. **Новая граница eligibility.** Аккаунт из `writer_fence_preexisting` ⇒ `legacy(pre_fence_epoch)`; иначе `created_at < GREATEST(anchor, installed_at текущей эпохи)` ⇒
    `legacy(before_fence_epoch)`. Почему снимок, а не только время: аккаунт, у которого во время разрыва включили флаг, существовал **до** этого включения
    (`user_features.user_id REFERENCES auth.users`, 0004:21), а все такие включения закоммичены до возврата шага (а) ⇒ аккаунт виден снимку шага (г). Это не зависит от часов
@@ -362,7 +371,7 @@ RESULT: account_control=1, journal_trades=1, writer_history=0
    в PG16 устанавливает только суперпользователь или роль с `GRANT SET` (F-4: `permission denied` для обычной роли); на Supabase права роли `postgres` на этот параметр не проверялись —
    при `ENABLE ALWAYS` они не влияют на fence. Побочный эффект `A`: триггер сработает и при логической репликации в `user_features` (не используется).
 7. **Rollback и reapply миграции.** `0032.down` **отказывает**, если `provision_audit` непуст, без явного параметра владельца (снятие fence снова открывает writers для
-   provisioned-аккаунтов); удаляет **только** триггер и функции, таблицы `writer_history`, `writer_fence_epochs`, `writer_fence_preexisting` **сохраняет** (append-only доказательства;
+   provisioned-аккаунтов); удаляет **только** триггер и функции, таблицы `writer_history`, `writer_fence_epochs`, `writer_fence_preexisting`, `writers_release` **сохраняет** (append-only доказательства;
    их удаление — отдельное деструктивное решение). После down — `fence_continuity_lost` (F-6); повторное применение без `writer_fence_install` — по-прежнему `fence_continuity_lost`;
    reapply вызывает `writer_fence_install('reapply')` ⇒ **новая эпоха**, а не тихое продолжение (F-6: `legacy(pre_fence_epoch)` для существовавшего аккаунта). Если таблицы
    всё же удалены — E8 (`required_missing`) до reapply; reapply начнёт эпоху со снимком всех аккаунтов, т.е. безопасно.
@@ -380,7 +389,7 @@ RESULT: account_control=1, journal_trades=1, writer_history=0
 
 **Повтор.** `lock_not_available` (55P03) откатывает всю транзакцию: эпохи нет, прежнее состояние сохраняется. Оператор делает не больше трёх попыток с паузой не меньше минуты
 в часы низкой нагрузки. После третьей — остановиться, найти держателя блокировки (`pg_locks`, `pg_stat_activity`) и сообщить владельцу. Чужие сессии автоматически не завершаются.
-Для миграции 0032 действует то же правило: неудача откатывает миграцию целиком.
+Для миграций 0032 и 0033 действует то же правило: неудача откатывает миграцию целиком.
 
 **Причины `fence_continuity_lost`, не связанные с атакой.** Восстановление из резервной копии, перенос проекта, обновление платформы или основной версии PostgreSQL могут изменить
 `oid`/`xmin`. На Supabase это **не проверено** (§14). Поведение fail-closed: новые аккаунты получают `undetermined` и повторяют позже, данные не затрагиваются, `existing` работают как раньше
@@ -392,6 +401,10 @@ RESULT: account_control=1, journal_trades=1, writer_history=0
 3. Сверить тела функций и триггеры fence-набора с миграцией. Расхождение — сначала исправляющая миграция.
 4. Посчитать цену: аккаунты без `account_control`, созданные после текущей границы. Новая эпоха **навсегда** переведёт их в `legacy(pre_fence_epoch)`.
 5. Получить решение владельца и вызвать `writer_fence_install(<причина>, <кто одобрил>)`.
+   **Ветка: отказ `fence_install_provisioned_writer_enabled`.** Транзакция откатилась, эпохи нет. Найти UID: флаг TRUE, есть `provision_audit`, нет `writers_release`. По решению владельца
+   провести D8 (`sync_operator_reclassify`) для **каждого** такого UID, затем повторить шаг 5.
+   **D8 обязан работать при `fence_continuity_lost`:** он не вызывает eligibility и не требует текущей эпохи или совпадения отпечатка. Иначе возник бы замкнутый круг: установка ждёт D8, а D8 — установку.
+   Пока D8 не реализован (до шага 6 §13.1), этой ветки нет: остановиться и сообщить владельцу. На Production такого быть не должно: якорь ставится только после D8 (§11.1).
 6. Проверить: отпечаток равен эпохе, аномалий I3 нет, тестовый новый аккаунт получает `new_eligible`.
 
 **Оповещение.** Инвариант I5 (§6.6) входит в монитор вместе с I3/I4 и уточняется: отпечаток сейчас равен отпечатку текущей эпохи, триггер `tgenabled='A'`, эпоха не устарела. Нарушение — сигнал владельцу.
@@ -431,6 +444,7 @@ RESULT: account_control=1, journal_trades=1, writer_history=0
 (I1) `provision_audit` и `account_control` есть и согласованы; (I2) `writer_history` пуст; флаги `FALSE`/строки нет; (I3) нет строк классов 2 с временем **после**
 `provision_audit.provisioned_at`; (I4) нет строки `game_accounts`; (I5) fence включён. Нарушение I2 невозможно транзакционно (E10); нарушения I3/I4 возможны только
 путями §6.5 п.4, 6, 7 и обнаруживаются запросом-монитором (не гарантия).
+Аккаунт с `writers_release` уже не `active` (lifecycle `migration_required`, §6.7 п.3): I2 и I3 к нему не применяются, иначе монитор и шаг 6 §6.4б всегда находили бы у него «аномалию» (H-007).
 
 ### 6.7 Безопасный путь ошибочной классификации (`new`, но на устройстве есть legacy)
 1. Provisioner и bootstrap **не** загружают INITIAL_GAME_STATE, **не** удаляют локальные pending/drafts/conflicts/legacy evidence и **не** делают destructive hydration
@@ -440,7 +454,7 @@ RESULT: account_control=1, journal_trades=1, writer_history=0
    (порядок 0028), переводит lifecycle в `migration_required` и **выдаёт новый `data_epoch`** (серверный триггер 0028): клиент SYNC-05A по смене epoch останавливает
    доставку, сохраняя данные. Только после этого и **только** по записи неизменяемого решения оператора (`writers_release`) fence разрешит включение флага.
 4. Любое восстановление/слияние данных — после lifecycle/epoch fence и по существующему протоколу legacy-миграции; до этого hydration, выгрузка и удаление запрещены.
-Этот RPC **не** реализуется в 05B; тесты T-RECL-1…4 (§12) описывают его контракт.
+Этот RPC **не** реализуется в 05B; он работает и при `fence_continuity_lost` (§6.4б шаг 5). Тесты T-RECL-1…5 (§12) описывают его контракт.
 
 ### 6.8 Вариант B — writer barrier (не рекомендуется сейчас)
 Триггер `BEFORE INSERT OR UPDATE` на каждой следовой таблице: `pg_advisory_xact_lock_shared(provision_lock_key(NEW.user_id))` + отказ для provisioned-аккаунта.
@@ -541,15 +555,22 @@ CREATE TABLE sync_internal.writer_history (
   first_enabled_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   flag             text NOT NULL CHECK (flag IN ('cloud_sync','game_sync') OR flag LIKE 'server:%')   -- server:* — Writer Barrier §6.10
 );
--- Все три: RLS включён, политик нет; REVOKE ALL у PUBLIC/anon/authenticated/service_role;
--- BEFORE UPDATE и BEFORE TRUNCATE — отказ; BEFORE DELETE — отказ (epochs — всегда; history/preexisting — пока auth.users строка жива, каскад проходит).
--- Все guard-триггеры и fence-триггер — ENABLE ALWAYS. sync_internal.fence_fingerprint() — STABLE, без grants.
--- sync_internal.writer_fence_install(p_reason, p_approved_by, p_lock_timeout) — §6.4а п.3, §6.4б; миграция вызывает её для эпохи 1.
+CREATE TABLE sync_internal.writers_release (              -- ревизия 6 (H-007): создаётся пустой, пишет только RPC D8
+  user_id     uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  data_epoch  bigint NOT NULL,                            -- новый epoch, выданный при реклассификации
+  reason      text NOT NULL,
+  approved_by text NOT NULL,
+  released_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+-- Все четыре: RLS включён, политик нет; REVOKE ALL у PUBLIC/anon/authenticated/service_role;
+-- BEFORE UPDATE и BEFORE TRUNCATE — отказ; BEFORE DELETE — отказ (epochs — всегда; history/preexisting/release — пока auth.users строка жива, каскад проходит).
+-- Все guard-триггеры и fence-триггер — ENABLE ALWAYS. sync_internal.fence_fingerprint() — STABLE, SET search_path = '', без grants.
+-- sync_internal.writer_fence_install(p_reason, p_approved_by, p_lock_timeout) — SET search_path = '', §6.4а п.3, §6.4б; 0032 вызывает её для эпохи 1, 0033 — для новой эпохи.
 -- Триггер fence на public.user_features — §6.4 п.3. Миграция заканчивается SELECT public.account_deletion_protect_all();
 ```
 - `writer_history` — таблица человека (`user_id`, FK `auth.users`, RLS, каскад): `account_deletion_coverage()` обязана вернуть **0 строк** после миграции на обеих цепочках (T-DEL-1).
   Запись в неё после marker невозможна (guard 0027): включение флага у удаляемого аккаунта отказывает (`account_deletion_in_progress`) — fail-closed.
-- `provision_audit`, `writer_history`, `writer_fence_epochs`, `writer_fence_preexisting` входят в реестр §5.2 (U6): их отсутствие или неожиданная структура ⇒ `undetermined`.
+- `provision_audit`, `writer_history`, `writer_fence_epochs`, `writer_fence_preexisting`, `writers_release` входят в реестр §5.2 (U6): их отсутствие или неожиданная структура ⇒ `undetermined`.
   `writer_fence_preexisting` — таблица человека (каскад, покрытие удаления); как признак — класс «доказанный legacy» (`pre_fence_epoch`), а не след использования.
 - Каскад удаления аккаунта очищает `writer_history` вместе с остальным (T-DEL-3). Повторное создание auth-пользователя с тем же UUID не наследует историю (каскад её удалил) —
   новый пользователь с тем же UUID получает **новый** `created_at`; допустимо только если он удовлетворяет всем P1–P13.
@@ -686,10 +707,12 @@ P13 окружение совместимо (шаг 0).
 **0031** (`0031_sync_provisioning.sql` + `.down.sql`): `sync_internal.provisioning_policy`, `sync_internal.provision_audit` (RLS, `REVOKE ALL` у API-ролей, триггеры запрета UPDATE/DELETE/TRUNCATE);
 функции `sync_internal.provision_lock_key(uuid)`, `sync_internal.eligibility_snapshot(...)` и probe реестра (**STABLE**), `public.sync_account_eligibility(...)`, `public.sync_provision_account(...)`,
 `public.sync_bootstrap(...)` — `REVOKE ALL … FROM PUBLIC, anon, authenticated, service_role`, затем `GRANT EXECUTE … TO authenticated` только трём public.
-**0032** (отдельное одобрение D4, ревизия 4): `writer_history`, `writer_fence_epochs`, `writer_fence_preexisting`, `fence_fingerprint()` (STABLE), `writer_fence_install(...)` (без grants API-ролям), fence-триггер `ENABLE ALWAYS` на `public.user_features`; миграция вызывает `writer_fence_install` для эпохи 1 (§6.4, §6.4а, §7.1). Без 0032 `new_eligible` невозможен (P4).
+**0032** (отдельное одобрение D4, ревизия 4): `writer_history`, `writer_fence_epochs`, `writer_fence_preexisting`, `writers_release` (пустая), `fence_fingerprint()` (STABLE), `writer_fence_install(...)` (обе с `SET search_path = ''`, без grants API-ролям), fence-триггер `ENABLE ALWAYS` на `public.user_features`; миграция вызывает `writer_fence_install` для эпохи 1 (§6.4, §6.4а, §7.1). Без 0032 `new_eligible` невозможен (P4).
 **0033** (Writer Barrier, §6.10; только для цепочек с `game_accounts`): `sync_internal.writer_barrier()`, триггер `BEFORE INSERT … ENABLE ALWAYS` на `public.game_accounts`, расширение отпечатка fence. До 0033 на Q-цепочке действует E11 (`q4_unguarded`).
+**0033 завершается вызовом `writer_fence_install` — это новая эпоха (H-003).** Состав отпечатка изменился, и без новой эпохи все новые аккаунты остались бы `undetermined(fence_continuity_lost)`.
+**Цена:** аккаунты без `account_control`, созданные до новой эпохи, навсегда становятся `legacy(pre_fence_epoch)`; уже provisioned остаются `existing`. Поэтому 0033 лучше применять до якоря.
 **Каждая** из трёх миграций (0031, 0032, 0033) заканчивается `SELECT public.account_deletion_protect_all();` и проверкой `account_deletion_coverage()` (0 строк). 0033 таблиц не создаёт,
-но выполняет ту же проверку: правило 0027 единое для всех миграций. Миграции 0028–0030, hash v1, Auth/Journal/Risk/Prop/экономика/UI
+но выполняет ту же проверку: правило 0027 единое для всех миграций; в 0033 после неё последним идёт `writer_fence_install`. Миграции 0028–0030, hash v1, Auth/Journal/Risk/Prop/экономика/UI
 не меняются; `game_mig_activate_new` клиенту не открывается. Номера 0031/0032 — предложение, занятость проверяется перед реализацией.
 
 **Окончательные решения владельца / AYRA CORE (ревизия 4).** AYRA CORE условно одобрил E1–E11, неизменяемую `writer_history`, единый snapshot после
@@ -698,14 +721,14 @@ destructive hydration. Ниже — итоговая формулировка с
 
 | ID | Решение | Окончательная рекомендация | Зависит от | Критерий подтверждения |
 |---|---|---|---|---|
-| **D1** | Правило eligibility | **Утвердить E1–E11 как одобрено + E12 (непрерывность fence) + E13 (классы writers)**; приоритеты §8.1, P1–P13 (P4 в редакции ревизии 4) | — | Подпись AYRA CORE под §3 и §8; тест T-MATRIX-n на каждую строку §8.2 (включая 18в/18г/19а–19в), зелёный на PG16 |
+| **D1** | Правило eligibility | **Утвердить E1–E11 как одобрено + E12 (непрерывность fence) + E13 (классы writers)**; приоритеты §8.1, P1–P13 (P4 в редакции ревизии 4) | — | Подпись AYRA CORE под §3 и §8 — **до merge миграций** 0031–0033; для Draft PR шагов 1–4 §13.1 она не требуется (H-005); тест T-MATRIX-n на каждую строку §8.2 (включая 18в/18г/19а–19в), зелёный на PG16 |
 | **D2** | Якорь `new_accounts_since` | **Не устанавливать.** Процедура: (1) 0031+0032 применены, эпоха 1 записана; (2) **измеримая проверка вместо «закрыты старые клиенты» (G-004):** 0 аккаунтов с флагом TRUE, которых нет ни в `writer_fence_preexisting`, ни в `writer_history`; монитор I3/I4/I5 — 0 строк; (3) владелец называет время **не раньше** `installed_at` эпохи 1 и вносит отдельным операторским шагом (`approved_by`, `reason`). Граница всегда дополнительно режет `writer_fence_preexisting`. На Production — только при условиях §11.1 | D4 | Строка policy есть, `CHECK` проходит; T-POL-1…3 |
-| **D3** | Реестр источников | **Принять** состав ревизии 3 + `writer_fence_epochs`, `writer_fence_preexisting` как обязательные источники (U6) | — | T-REG-1…9 на обеих цепочках |
-| **D4** | Fence (0032) | **Одобрить в редакции ревизии 4:** история + отказ для provisioned + **эпохи с отпечатком каталога**, `ENABLE ALWAYS`, `writer_fence_install` с `ACCESS EXCLUSIVE`, снимок pre-existing, `0032.down` сохраняет доказательства и отказывает при непустом `provision_audit`. Повторное включение триггера доверия **не** восстанавливает | D1 | T-HIS-1…6, T-FEN-1…9, T-CON-2/3/6; F-1 (RED на ревизии 3) и F-2…F-6 повторены на реальных объектах |
+| **D3** | Реестр источников | **Принять** состав ревизии 3 + `writer_fence_epochs`, `writer_fence_preexisting`, `writers_release` как обязательные источники (U6) | — | T-REG-1…9 на обеих цепочках |
+| **D4** | Fence (0032) | **Одобрить в редакции ревизии 4:** история + отказ для provisioned (кроме аккаунтов с `writers_release`, ревизия 6) + **эпохи с отпечатком каталога**, `ENABLE ALWAYS`, `writer_fence_install` с `ACCESS EXCLUSIVE`, снимок pre-existing, `0032.down` сохраняет доказательства и отказывает при непустом `provision_audit`. Повторное включение триггера доверия **не** восстанавливает | D1 | T-HIS-1…6, T-FEN-1…12, T-CON-2/3/6; F-1 (RED на ревизии 3) и F-2…F-6 повторены на реальных объектах |
 | **D5** | Q4 guard | **Заменён Writer Barrier (0033, §6.10)**: тот же отказ на `game_accounts` + запись `writer_history` + отпечаток. До 0033 — E11 `q4_unguarded`; Production (без Q4) не затронут | D1, D4; согласование с экономикой по факту триггера | T-WB-1…7, T-WRT-4/5 |
 | **D6** | Lifecycle новой строки | **`active`, домены `not_implemented`** | D1 | T-MATRIX-7/15 |
 | **D7** | Кто вызывает provisioner | **Только `authenticated`**, UID = `auth.uid()`; `anon`/`service_role` без EXECUTE | D1, D4 | T-GRANT-1, T-CON-1 |
-| **D8** | Реклассификация | **Отдельная задача до любой hydration**: `sync_operator_reclassify` (lifecycle → `migration_required`, новый epoch, `writers_release`); также разбирает аномалии `writer_fence_install` (флаг у provisioned, I3) и A6–A8 (§9.1). Не часть 05B | D4 | T-RECL-1…4 |
+| **D8** | Реклассификация | **Отдельная задача до любой hydration**: `sync_operator_reclassify` (lifecycle → `migration_required`, новый epoch, `writers_release`); также разбирает аномалии `writer_fence_install` (флаг у provisioned, I3) и A6–A8 (§9.1); работает при `fence_continuity_lost` (§6.4б). Не часть 05B | D4 | T-RECL-1…5 |
 | **D9** | Пути вне транзакционных гарантий | **W1/W2 — транзакционно** (на Ц таких путей нет; на Q — Writer Barrier D5). **W3** для `journal_*`/`market_user_data` — операционное доверие + статический тест T-WRT-6 + монитор I3/I4 (**не** барьер). **W4** — вне гарантий; отпечаток лишь обнаруживает штатный DDL над fence-набором. Вариант B (§6.8) — только по отдельному решению, если доверие W3 не принимается | D1, D5 | T-WRT-4/6/7 зелёные; монитор 0 строк на PG16-фикстуре |
 
 ### 11.1 Решение владельца 2026-12-23 и условия ревизии 5
@@ -715,14 +738,14 @@ destructive hydration. Ниже — итоговая формулировка с
 1. **C-001. Якорь на Production ставится последним.** RPC provisioning доступен любому вошедшему пользователю (D7), поэтому после установки якоря новый аккаунт может быть
    provisioned, даже если интерфейс к RPC ещё не подключён. Такому аккаунту запрещён `cloud_sync` (E10), а домены ещё `not_implemented` (D6): он остался бы **без облака**.
    Поэтому якорь на Production — только когда выполнено всё:
-   - D8 (`sync_operator_reclassify`) в `main`, T-RECL-1…4 зелёные;
+   - D8 (`sync_operator_reclassify`) в `main`, T-RECL-1…5 зелёные;
    - готовы адаптеры всех доменов, которые сегодня открывает `cloud_sync`: `journal_*`, `journal_attachments` и файлы Storage, `market_user_data`, а также `journal_risk_cas`, если он применён;
    - работает монитор I3/I4/I5 (§6.4б);
    - условие Q4 (§6.10 п.5) выполнено;
    - есть отдельное решение владельца с датой.
 2. **Пробный запуск** (шаг 5) — только в среде, которая не является Production, на тестовых аккаунтах.
 3. **Существующие аккаунты**, включая аккаунт владельца, остаются `legacy` навсегда. SYNC-05B их не синхронизирует: перенос legacy-аккаунта — отдельная задача.
-4. Утверждение не заменяет независимое ревью миграций 0031–0033 перед merge.
+4. Утверждение не заменяет независимое ревью миграций 0031–0033 и подпись AYRA CORE (D1) перед merge. Draft PR шагов 1–4 можно открывать до подписи.
 
 **Старые клиенты (к G-004).** Service worker в `main` нет, поэтому старый код живёт только в открытых вкладках. Он не является угрозой: барьер — флаг и E9/E10, а не версия клиента
 (§6.5 п.8, T-WRT-8). Если service worker появится до установки якоря, этот пункт пересматривается.
@@ -778,20 +801,20 @@ snapshot × writer; медленный commit/rollback; snapshot/cursor без �
 - T-HIS-2: оператор `DELETE FROM user_features` после включения ⇒ история остаётся ⇒ `legacy`.
 - T-HIS-3 (**ревизия 4, заменяет прежний**): `ALTER TABLE user_features DISABLE TRIGGER` ⇒ `undetermined(fence_continuity_lost)`; повторное `ENABLE`/`ENABLE ALWAYS` ⇒
   **по-прежнему** `fence_continuity_lost`; только `writer_fence_install` ⇒ новая эпоха; аккаунт, существовавший до неё, ⇒ `legacy(pre_fence_epoch)`.
-- T-HIS-4: включение флага для provisioned-аккаунта ⇒ отказ; для нового (не provisioned) — запись истории; повтор включения идемпотентен (`ON CONFLICT DO NOTHING`).
+- T-HIS-4: включение флага для provisioned-аккаунта без `writers_release` ⇒ отказ; с `writers_release` ⇒ разрешено, история записана; для нового (не provisioned) — запись истории; повтор включения идемпотентен (`ON CONFLICT DO NOTHING`).
 - T-HIS-5: `game_sync` на Q-цепочке, `cloud_sync` на Ц-цепочке: триггер создаётся по каталогу; INSERT строки `user_features` сразу с TRUE (а не UPDATE) тоже пишет историю.
-- T-HIS-6: `writer_history`: прямые INSERT/UPDATE/DELETE/TRUNCATE от `anon/authenticated/service_role` — отказ; DELETE владельцем при живом пользователе — отказ; каскад удаления аккаунта — проходит.
+- T-HIS-6: `writer_history` и `writers_release`: прямые INSERT/UPDATE/DELETE/TRUNCATE от `anon/authenticated/service_role` — отказ; DELETE владельцем при живом пользователе — отказ; каскад удаления аккаунта — проходит.
 
 **FIX-10 (непрерывность fence, ревизия 4):**
 - T-FEN-1: восемь шагов ревью **дословно** на реальных объектах 0031/0032 (аналог F-1/F-2): fence → аккаунт после эпохи → DISABLE → флаг TRUE → writer держит транзакцию → флаг FALSE →
   ENABLE → provisioner ⇒ `undetermined(fence_continuity_lost)`, control **не** создана; writer коммитит. **Отрицательный контроль**: та же проверка в редакции «`tgenabled` сейчас» обязана дать `provisioned` (F-1).
 - T-FEN-2: DISABLE+ENABLE в одной транзакции без изменения флагов ⇒ разрыв (F-2b); `CREATE OR REPLACE` любой функции fence-набора (в т.ч. на идентичный текст) ⇒ разрыв (F-2c);
-  DROP/CREATE триггера ⇒ разрыв; выключение guard-триггера `writer_history`/`writer_fence_epochs`/`writer_fence_preexisting`/Writer Barrier ⇒ разрыв.
+  DROP/CREATE триггера ⇒ разрыв; выключение guard-триггера `writer_history`/`writer_fence_epochs`/`writer_fence_preexisting`/`writers_release`/Writer Barrier ⇒ разрыв.
 - T-FEN-3: каталожные факты на целевой версии PG: no-op `ENABLE ALWAYS` не меняет отпечаток; `VACUUM FREEZE`/`VACUUM FULL pg_trigger`, `ANALYZE`, рестарт сервера — не меняют (F-3 проверил первые три).
 - T-FEN-4: `writer_fence_install` ждёт открытую запись флага и открытого legacy writer (`AccessShareLock` из RLS) — порядок коммитов по `pg_locks` (F-5, F-2 шаг 10); `lock_timeout` ⇒ откат установки без частичной эпохи.
 - T-FEN-5: после новой эпохи: существовавший аккаунт ⇒ `legacy(pre_fence_epoch)`; аккаунт, созданный после неё, ⇒ `new_eligible`; аккаунт, созданный в транзакции, начатой до эпохи и
   закоммиченной после, ⇒ не `new_eligible`; перекос часов Auth (искусственно поздний `created_at` у существовавшего аккаунта) ⇒ всё равно `legacy(pre_fence_epoch)`.
-- T-FEN-6: пост-проверка установки: provisioned-аккаунт с флагом TRUE ⇒ установка отказывает; строки класса 2 после `provisioned_at` ⇒ перечислены как аномалии I3.
+- T-FEN-6: пост-проверка установки: provisioned-аккаунт с флагом TRUE без `writers_release` ⇒ установка отказывает, эпох не прибавилось; строки класса 2 после `provisioned_at` ⇒ перечислены как аномалии I3.
 - T-FEN-7: `session_replication_role = replica` (суперпользователь в тестовой БД): fence `A` срабатывает и пишет историю; намеренно `O` (отрицательный контроль) — не срабатывает и не
   меняет каталог (F-4); обычная роль не может установить параметр.
 - T-FEN-8: `0032.down` при непустом `provision_audit` — отказ; при пустом — удаляет только триггер/функции, таблицы и строки сохранены; повторное применение без установки ⇒
@@ -799,7 +822,10 @@ snapshot × writer; медленный commit/rollback; snapshot/cursor без �
 - T-FEN-10 (G-003): `p_lock_timeout`: по умолчанию `3s`; `0` и нечитаемое значение ⇒ отказ; при удерживаемой блокировке установка завершается за заданное время, эпох не прибавилось, очередь читателей
   `user_features` освобождается; повтор после снятия блокировки проходит. То же для вызова из 0032.
 - T-FEN-11 (G-001): подмена отпечатка в фикстуре ⇒ I5 даёт ровно одну строку, `existing`-аккаунт по-прежнему `existing`; после §6.4б — 0 строк, не-provisioned аккаунт прошлой эпохи ⇒ `legacy(pre_fence_epoch)`.
-- T-FEN-9: `fence_epoch_stale` при искусственно большом `txid_current() − install_txid` (через `install_txid` в фикстуре); `fence_fingerprint` — `provolatile='s'`, без grants.
+- T-FEN-9: `fence_epoch_stale` при искусственно большом `txid_current() − install_txid` (через `install_txid` в фикстуре); `fence_fingerprint` — `provolatile='s'`, без grants;
+  у `fence_fingerprint` и `writer_fence_install` `proconfig` содержит `search_path=""` (H-004). На Q-цепочке проверка повторяется после 0033.
+- T-FEN-12 (H-007, строка `writers_release` вставлена фикстурой): provisioned → `writers_release` → флаг TRUE → разрыв fence → `writer_fence_install` **проходит**, эпоха новая, аккаунт `existing`, в аномалиях I3 его нет.
+  Отрицательный контроль: без `writers_release` или с записью **другого** аккаунта ⇒ `fence_install_provisioned_writer_enabled`.
 
 **FIX-11 (Writer Barrier, 0033; только цепочки с `game_accounts`):**
 - T-WB-1: INSERT в `game_accounts` для provisioned-аккаунта от `service_role` RPC (`game_import_snapshot`), админ-пути `game_mig_activate_new` и прямого DML `postgres` ⇒ отказ.
@@ -807,6 +833,8 @@ snapshot × writer; медленный commit/rollback; snapshot/cursor без �
 - T-WB-3: гонка: серверная транзакция с первой строкой `game_accounts` открыта ⇒ provisioner после своего lock видит историю ⇒ `legacy(writers_ever_enabled)`; обратный порядок ⇒ отказ writer.
 - T-WB-4: порядок блокировок deletion → provision (тройки сессий с `account_deletion_begin`, provisioner, fence) — без срабатывания `deadlock_timeout`.
 - T-WB-5: выключение/замена Writer Barrier ⇒ `fence_continuity_lost`; без 0033 на Q-цепочке ⇒ `undetermined(q4_unguarded)`.
+  (H-003) 0033 сама открывает новую эпоху: номер вырос на 1, отпечаток включает Writer Barrier и равен текущему; прежний аккаунт без control ⇒ `legacy(pre_fence_epoch)`, provisioned ⇒ `existing`,
+  созданный после 0033 (остальные P выполнены) ⇒ `new_eligible`. Отрицательный контроль: 0033 без вызова `writer_fence_install` ⇒ новый аккаунт `undetermined(fence_continuity_lost)`.
 - T-WB-6: значения `game_*`, ledger, XP/Coins до/после для не-provisioned аккаунта идентичны (барьер не меняет экономику).
 - T-WB-7: `0033.down` при непустом `provision_audit` — отказ.
 
@@ -830,9 +858,11 @@ snapshot × writer; медленный commit/rollback; snapshot/cursor без �
 - T-RECL-2: до записи `writers_release` включение флага отказывает; после — разрешено, история записывается.
 - T-RECL-3: клиент SYNC-05A при смене epoch останавливает доставку; локальные pending/drafts не удаляются.
 - T-RECL-4: operator RPC недоступен `authenticated`/`anon`.
+- T-RECL-5 (H-007, реальный D8): provisioned → D8 → флаг TRUE → разрыв fence → `writer_fence_install` проходит. Второй порядок (§6.4б шаг 5): provisioned → разрыв (триггер выключен) → флаг TRUE → установка отказывает →
+  D8 проходит **при `fence_continuity_lost`** → повторная установка проходит.
 
 **FIX-04 (audit и удаление):**
-- T-DEL-1 `account_deletion_coverage()` пуст после 0031/0032 на обеих цепочках; `provision_audit`, `writer_history`, `writer_fence_preexisting`, `provisioning_policy`, `writer_fence_epochs` классифицированы.
+- T-DEL-1 `account_deletion_coverage()` пуст после 0031/0032 на обеих цепочках; `provision_audit`, `writer_history`, `writer_fence_preexisting`, `writers_release`, `provisioning_policy`, `writer_fence_epochs` классифицированы.
 - T-DEL-2 прямые `INSERT/UPDATE/DELETE/TRUNCATE` от `anon/authenticated/service_role` ⇒ отказ; RLS без политик; нет grants.
 - T-DEL-3 удаление **уже provisioned** аккаунта: marker → guard запрещает запись в `provision_audit`, `account_control`, `writer_history`; финальное удаление `auth.users` каскадом очищает control, receipts, feed, cursor, audit и history; покрытие чистое.
 - T-DEL-4 конкурентная запись: provisioning-повтор/replay и `account_deletion_begin` в обе очерёдности; ни одной «висящей» строки после каскада.
@@ -856,18 +886,19 @@ T-POL-1…3: policy неизменяема; отсутствие policy ⇒ `und
 
 Ревизия 4: RED приведён только для **архитектурного** дефекта ревизии 3 (F-1, синтетическая схема) — это не RED→GREEN для кода: кода нет.
 
-### 13.1 Точная последовательность реализации 05B (после подписи D1–D9)
+### 13.1 Точная последовательность реализации 05B (после утверждения D1–D9 владельцем)
 Каждый шаг — отдельный Draft PR, один шаг = одна задача; ни один шаг не применяет SQL к удалённому Supabase и не подключает runtime.
+Подпись AYRA CORE под §3 и §8 (D1) нужна **до merge миграций** 0031–0033, а не до Draft PR шагов 1–4 (H-005).
 
 | Шаг | Содержание | Предусловие | Выход (что должно быть зелёным) | Эффект в среде |
 |---|---|---|---|---|
 | **0** | Утверждение D1–D9 (**выполнено владельцем 2026-12-23**, §11.1); проверка свободных номеров миграций по всем веткам перед каждым PR | — | запись решения в PR #312 | нет |
 | **1. 05B-1** | `0031` + `.down`: `provisioning_policy`, `provision_audit`, `provision_lock_key`, STABLE `eligibility_snapshot` и probe реестра, `sync_account_eligibility`, `sync_provision_account` (исходы §9.1), `sync_bootstrap`; grants D7 | шаг 0 | T-MVCC-1…12, T-REG-1…9, T-CON-1/4/5/7, T-AUD-1…9, T-SEQ-1/2, T-DEL-1…6, T-GRANT, T-MATRIX (кроме fence-строк), PGlite обеих цепочек (apply/down/reapply), hash parity, регрессия SYNC-01–05A | без 0032 каждый вызов ⇒ `undetermined(fence_not_installed)`: **provisioning невозможен** |
-| **2. 05B-2** | `0032` + `.down`: `writer_history`, `writer_fence_epochs`, `writer_fence_preexisting`, `fence_fingerprint`, `writer_fence_install`, fence-триггер `ENABLE ALWAYS`; эпоха 1 из миграции | шаг 1 (или вместе с ним до включения где-либо), D4 | T-HIS-1…6, T-FEN-1…9, T-CON-2/3/6, T-MATRIX 17а/18а–18г, T-DEL-1 | `new_eligible` возможен **только** для аккаунтов после эпохи 1 и только после якоря (шаг 5) |
-| **3. 05B-WB** | `0033` + `.down`: Writer Barrier на `game_accounts`, расширение отпечатка | шаг 2, D5 | T-WB-1…7, T-WRT-4/5 | нужен только для цепочек с `game_accounts`; до него там `q4_unguarded`. Production-цепочку не блокирует |
+| **2. 05B-2** | `0032` + `.down`: `writer_history`, `writer_fence_epochs`, `writer_fence_preexisting`, `writers_release` (пустая), `fence_fingerprint`, `writer_fence_install`, fence-триггер `ENABLE ALWAYS`; эпоха 1 из миграции | шаг 1 (или вместе с ним до включения где-либо), D4 | T-HIS-1…6, T-FEN-1…12, T-CON-2/3/6, T-MATRIX 17а/18а–18г, T-DEL-1 | `new_eligible` возможен **только** для аккаунтов после эпохи 1 и только после якоря (шаг 5) |
+| **3. 05B-WB** | `0033` + `.down`: Writer Barrier на `game_accounts`, расширение отпечатка; **завершается `writer_fence_install`** (новая эпоха, H-003) | шаг 2, D5 | T-WB-1…7 (новую эпоху проверяет T-WB-5), T-WRT-4/5, повтор T-FEN-9 | нужен только для цепочек с `game_accounts`; до него там `q4_unguarded`. Цена: аккаунты без control, созданные до новой эпохи, становятся `legacy(pre_fence_epoch)`. Production-цепочку не блокирует |
 | **4. 05B-3** | Клиентский bootstrap-координатор (матрица §10), **не** подключён к runtime | шаги 1–2 | unit/e2e координатора на фейковом сервере; поздние ответы, offline, потеря ACK (A4) | нет |
 | **5** | Пробный запуск **не на Production**, по отдельному решению владельца: применить 0031/0032 → проверить эпоху 1 и отпечаток → проверка D2 (2) → якорь в пробной среде → базовая линия монитора I3/I4/I5 → учебное восстановление по §6.4б | шаги 1–2 смержены | монитор 0 строк; eligibility и provisioning на тестовых аккаунтах; учение пройдено | provisioning только в пробной среде |
-| **6** | D8 `sync_operator_reclassify` | шаг 2 | T-RECL-1…4 | обязателен до любой hydration и до якоря на Production |
+| **6** | D8 `sync_operator_reclassify` | шаг 2 | T-RECL-1…5 | обязателен до любой hydration и до якоря на Production |
 | **7** | Подключение координатора к runtime / первые доменные адаптеры | шаги 4–6, отдельная задача (SYNC-06) | — | — |
 | **8** | Production: применение миграций, затем якорь — **два отдельных решения владельца** | шаги 1–7, все условия §11.1 | монитор 0 строк | первое реальное provisioning |
 
@@ -895,7 +926,7 @@ T-POL-1…3: policy неизменяема; отсутствие policy ⇒ `und
 | G-1…G-7 | control/audit: конкурентная control другим путём ⇒ replay без audit (`concurrent_other_path`), откат другого пути ⇒ provisioned; потеря ACK ⇒ replay без `nextval`; control без audit ⇒ audit не досоздаётся; audit без control и расхождение project ⇒ fail-closed; параллельный audit ⇒ откат всего вызова | подтверждено |
 
 **НЕ доказано (будущие тесты на реальных объектах 0031/0032, §12):** поведение реальных RPC/helpers/реестра; реальные политики 0004/0023 под сценарием T-HIS-1; видимость строк владельцем на Supabase (U3 — проверяется
-в самом eligibility, но не на удалённой БД); отсутствие deadlock в комбинации блокировок (T-CON-6, T-WB-4); транзитивные пути Q4; реальный Writer Barrier; отпечаток на реальном fence-наборе и на Supabase (права роли `postgres`, `supautils`);
+в самом eligibility, но не на удалённой БД); отсутствие deadlock в комбинации блокировок (T-CON-6, T-WB-4); исключение `writers_release` (T-FEN-12, T-RECL-5) и новая эпоха из 0033 (T-WB-5) — экспериментов по ним не было; транзитивные пути Q4; реальный Writer Barrier; отпечаток на реальном fence-наборе и на Supabase (права роли `postgres`, `supautils`);
 устойчивость xmin к процедурам Supabase (обновления платформы, восстановление из бэкапа — ожидается fail-closed `fence_continuity_lost`);
 корректность монитора I3/I4. Утверждения о документации PG (snapshot VOLATILE/STABLE, очередь advisory-lock) подтверждены X/M-опытами, но финальным доказательством остаются сценарии T-MVCC/T-CON.
 
