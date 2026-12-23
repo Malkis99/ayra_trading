@@ -25,6 +25,9 @@ export function turnHue(hex: string, degrees: number): string {
   return `#${channel(0)}${channel(8)}${channel(4)}`;
 }
 const Turn = createContext(0);
+/** Feet move while the figure walks; with `Points` its right arm gives way to the pointing one. */
+const Gait = createContext(false);
+const Points = createContext(false);
 const useTint = () => { const turn = useContext(Turn); return (hex: string) => turnHue(hex, turn); };
 
 type BlobProps = { d: string; a: string; c?: string; x1?: number; y1?: number; x2?: number; y2?: number; o?: number; className?: string };
@@ -54,13 +57,35 @@ const At = ({ x, y, r = 0, k = 1, className, children }: { x: number; y: number;
   </g>
 );
 /** An arm: the angle follows the mood softly, `wave` keeps moving. */
-const Arm = ({ x, y, aim, wave, k = 1, children }: { x: number; y: number; aim: number; wave?: boolean; k?: number; children: React.ReactNode }) => (
-  <g transform={`translate(${x} ${y})`}>
-    <g className={s.arm} style={{ transform: `rotate(${aim}deg) scale(${k})` }}>
-      <g className={wave ? s.wave : undefined}>{children}</g>
+const Arm = ({ x, y, aim, wave, k = 1, children }: { x: number; y: number; aim: number; wave?: boolean; k?: number; children: React.ReactNode }) => {
+  if (useContext(Points) && x > 50) return null;
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <g className={s.arm} style={{ transform: `rotate(${aim}deg) scale(${k})` }}>
+        <g className={wave ? s.wave : undefined}>{children}</g>
+      </g>
     </g>
-  </g>
-);
+  );
+};
+/** A foot: steps in turn with the other one. */
+const Foot = ({ x, y, children }: { x: number; y: number; children: React.ReactNode }) => <At x={x} y={y} className={useContext(Gait) ? (x < 50 ? s.stepL : s.stepR) : undefined}>{children}</At>;
+/** The arm that shows a place: a sleeve of the character's colour and a white glove with a straight finger. */
+const SHOULDER: Record<CompanionSkin, [number, number, string, string]> = { fox: [65, 77, "#9A78EC", "#5B3BB4"], bot: [71, 71, "#D8CDF3", "#9484C4"], octo: [74, 80, "#F08CC4", "#B45CC0"], owl: [73, 67, "#9B7DEB", "#5636A6"] };
+function PointArm({ skin, angle }: { skin: CompanionSkin; angle: number }) {
+  const [x, y, a, c] = SHOULDER[skin];
+  return (
+    <g transform={`translate(${x} ${y})`} data-testid="companion-pointing">
+      <g className={s.arm} style={{ transform: `rotate(${angle}deg)` }}>
+        <g className={s.poke}>
+          <Blob d="M -3 -5 C 8 -7 18 -6 25 -4.4 L 25 4.4 C 18 6 8 7 -3 5 C -8 3 -8 -3 -3 -5 Z" a={a} c={c} y1={-6} y2={6} />
+          <rect x={23} y={-5.8} width={5.4} height={11.6} rx={2.4} fill="#FFC861" />
+          <path d="M 28 -5.4 C 33 -8 39 -7.4 41.5 -4.6 L 54 -4.4 C 57.6 -4.3 57.6 0.8 54 0.9 L 43 1.2 C 43.6 3 42.6 4.6 41 4.9 C 40.6 7 37 8.2 33 7.4 C 28 6.6 26.6 -4.4 28 -5.4 Z" fill="#FFFFFF" stroke="#3A2160" strokeWidth={1.3} strokeLinejoin="round" />
+          <path d="M 36 1.4 L 43 1.2 M 36.4 4.8 L 41 4.9" fill="none" stroke="#3A2160" strokeWidth={1.1} strokeLinecap="round" />
+        </g>
+      </g>
+    </g>
+  );
+}
 
 const eyeOf = (mood: CompanionMood) => (mood === "done" ? "happy" : mood === "sleep" ? "closed" : mood === "wait" || mood === "alert" ? "wide" : "open");
 
@@ -123,8 +148,8 @@ function Fox({ mood, wear }: PetProps) {
         <Blob d="M 18 -47 C 26 -44 36 -36 35 -21 C 31 -27 27 -24 24 -29 C 22 -25 17 -27 15 -29 C 19 -34 20 -40 18 -47 Z" a="#FFF3CF" c="#FFC861" x1={18} y1={-47} x2={30} y2={-22} />
         {[[14, -55], [27, -58], [35, -50]].map(([x, y], i) => <rect key={i} x={x} y={y} width={3} height={3} fill="#FFE9AE" transform={`rotate(45 ${x} ${y})`} className={s.spark} style={{ animationDelay: `${i * -0.6}s` }} />)}
       </At>
-      <At x={39} y={104}><Blob d="M -9 3 C -10 -4 -4 -7 1 -7 C 7 -7 9 -2 8 2 C 7 5 -8 6 -9 3 Z" a="#4B2D97" c="#301A6B" y1={-7} y2={5} /></At>
-      <At x={61} y={104}><Blob d="M 9 3 C 10 -4 4 -7 -1 -7 C -7 -7 -9 -2 -8 2 C -7 5 8 6 9 3 Z" a="#4B2D97" c="#301A6B" y1={-7} y2={5} /></At>
+      <Foot x={39} y={104}><Blob d="M -9 3 C -10 -4 -4 -7 1 -7 C 7 -7 9 -2 8 2 C 7 5 -8 6 -9 3 Z" a="#4B2D97" c="#301A6B" y1={-7} y2={5} /></Foot>
+      <Foot x={61} y={104}><Blob d="M 9 3 C 10 -4 4 -7 -1 -7 C -7 -7 -9 -2 -8 2 C -7 5 8 6 9 3 Z" a="#4B2D97" c="#301A6B" y1={-7} y2={5} /></Foot>
       <Blob d="M 50 62 C 63 62 71 78 71 91 C 71 102 62 106 50 106 C 38 106 29 102 29 91 C 29 78 37 62 50 62 Z" a="#8D6AE6" c="#54349F" y1={62} y2={106} />
       <Blob d="M 50 70 C 59 70 63 82 63 91 C 63 100 57 104 50 104 C 43 104 37 100 37 91 C 37 82 41 70 50 70 Z" a="#FBF5FF" c="#D9C8F8" y1={70} y2={104} />
       <Arm x={33} y={76} aim={mood === "done" ? 118 : 14} wave={mood === "done"}><Blob d="M -4 -2 C -8 6 -7 14 -3 17 C 1 18 4 14 4 8 C 4 2 1 -4 -4 -2 Z" a="#7D5AD8" c="#3C2283" y1={-2} y2={17} /></Arm>
@@ -174,10 +199,10 @@ function Bot({ mood, wear }: PetProps) {
       {[39, 61].map((x) => (
         <g key={x}>
           {[0, 1, 2].map((i) => <rect key={i} x={x - 5} y={88 + i * 3.6} width={10} height={2.6} rx={1.3} fill={tint(i % 2 ? "#8C7BB8" : "#C3B6E4")} transform={`rotate(${i % 2 ? 8 : -8} ${x} ${89 + i * 3.6})`} />)}
-          <At x={x} y={104}>
+          <Foot x={x} y={104}>
             <Blob d="M -10 4 C -11 -4 -7 -8 0 -8 C 7 -8 11 -4 10 4 C 9 6 -9 6 -10 4 Z" a="#6A4DB8" c="#33206E" y1={-8} y2={5} />
             <rect x={-10} y={2.6} width={20} height={3.4} rx={1.7} fill="#FFC861" />
-          </At>
+          </Foot>
         </g>
       ))}
       <Blob d="M 34 64 L 66 64 C 70 64 73 68 73 72 L 71 88 C 70 93 66 95 62 95 L 38 95 C 34 95 30 93 29 88 L 27 72 C 27 68 30 64 34 64 Z" a="#CFC3EE" c="#7E68BC" y1={64} y2={95} />
@@ -236,6 +261,7 @@ function Tentacle({ x, y, n, thick, bend, aim, front = true, delay = 0, fast }: 
     px -= Math.sin(r) * w * 0.62;
     py += Math.cos(r) * w * 0.62;
   }
+  if (useContext(Points) && x > 70) return null;
   const f = (v: number) => Number(v.toFixed(2)); // the same digits on the server and in the browser
   return (
     <g transform={`translate(${x} ${y})`}>
@@ -308,7 +334,7 @@ function Owl({ mood, wear }: PetProps) {
   return (
     <>
       <Blob d="M 40 96 L 60 96 L 64 108 L 57 105 L 50 110 L 43 105 L 36 108 Z" a="#4B2F94" c="#2C1960" y1={96} y2={110} />
-      {[40, 60].map((x) => <At key={x} x={x} y={104}><Blob d="M -8 3 C -8 -1 -4 -1 -4 1 C -3 -3 3 -3 4 1 C 4 -1 8 -1 8 3 C 7 6 3 5 2.6 4 C 1 7 -1 7 -2.6 4 C -3 5 -7 6 -8 3 Z" a="#FFC861" c="#D07A1E" y1={-3} y2={6} /></At>)}
+      {[40, 60].map((x) => <Foot key={x} x={x} y={104}><Blob d="M -8 3 C -8 -1 -4 -1 -4 1 C -3 -3 3 -3 4 1 C 4 -1 8 -1 8 3 C 7 6 3 5 2.6 4 C 1 7 -1 7 -2.6 4 C -3 5 -7 6 -8 3 Z" a="#FFC861" c="#D07A1E" y1={-3} y2={6} /></Foot>)}
       <Blob d="M 50 46 C 70 46 80 62 80 80 C 80 97 67 105 50 105 C 33 105 20 97 20 80 C 20 62 30 46 50 46 Z" a="#7C5CCB" c="#3A2480" y1={46} y2={105} />
       <Blob d="M 50 58 C 63 58 69 70 69 82 C 69 95 60 102 50 102 C 40 102 31 95 31 82 C 31 70 37 58 50 58 Z" a="#F6EBD8" c="#D5B8E8" y1={58} y2={102} />
       <Line d="M 38 80 Q 42 84 46 80 Q 50 84 54 80 Q 58 84 62 80 M 36 87 Q 40 91 45 87 Q 50 91 55 87 Q 60 91 64 87 M 40 94 Q 45 98 50 94 Q 55 98 60 94" c="#A883CF" w={1.7} />
@@ -402,6 +428,10 @@ type Props = {
   mood?: CompanionMood;
   /** Width in px; the height is 112 % of it. Omit to fill the parent. */
   size?: number;
+  /** On the way: the feet step, in the air they hang. */
+  pose?: "walk" | "fly";
+  /** Points with a finger, degrees from its right hand side (down is positive). */
+  point?: number;
   /** No movement: small copies in lists. */
   still?: boolean;
   /** Keeps the current pose for a while. */
@@ -411,9 +441,11 @@ type Props = {
   label?: string;
 };
 
-export function Companion({ skin, color = "violet", wear = "none", mood = "idle", size, still, rest, className, label }: Props) {
+export function Companion({ skin, color = "violet", wear = "none", mood = "idle", size, pose, point, still, rest, className, label }: Props) {
   const uid = useId();
   const Pet = PETS[skin];
+  const points = point !== undefined;
+  const shown: CompanionMood = points && skin === "octo" ? "wait" : mood; // the octopus puts its cup away
   return (
     <svg
       viewBox="-6 -22 112 134"
@@ -429,13 +461,18 @@ export function Companion({ skin, color = "violet", wear = "none", mood = "idle"
       className={cn(s.root, still && s.still, rest && s.rest, className)}
     >
       <Uid.Provider value={uid.replace(/:/g, "")}>
-        <ellipse cx={50} cy={108} rx={28} ry={3.4} fill="#000" opacity={0.28} />
+        <Gait.Provider value={pose === "walk"}>
+        <Points.Provider value={points}>
+        {pose !== "fly" && <ellipse cx={50} cy={108} rx={28} ry={3.4} fill="#000" opacity={0.28} />}
         <Turn.Provider value={COMPANION_COLORS[color]}>
-          <g className={mood === "done" ? s.hop : s.body}>
-            <Pet mood={mood} wear={wear === "none" ? null : <Turn.Provider value={0}><Wear skin={skin} wear={wear} /></Turn.Provider>} />
+          <g className={pose === "walk" ? s.waddle : pose === "fly" ? s.float : mood === "done" ? s.hop : s.body}>
+            <Pet mood={shown} wear={wear === "none" ? null : <Turn.Provider value={0}><Wear skin={skin} wear={wear} /></Turn.Provider>} />
+            {points && <PointArm skin={skin} angle={point} />}
           </g>
         </Turn.Provider>
         {mood === "sleep" && <text x={82} y={6} fontSize={17} fontWeight={700} fill="#C9B6FF" className={s.z}>z</text>}
+        </Points.Provider>
+        </Gait.Provider>
       </Uid.Provider>
     </svg>
   );

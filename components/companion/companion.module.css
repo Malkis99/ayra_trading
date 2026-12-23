@@ -17,6 +17,13 @@
 .float { animation: float 3.8s ease-in-out infinite; }
 .antenna { animation: sway 2.6s ease-in-out infinite; }
 .z { animation: zed 2.6s ease-out infinite; }
+.waddle { transform-origin: 50px 106px; animation: waddle .56s ease-in-out infinite; }
+.stepL { animation: step .56s linear infinite; }
+.stepR { animation: step .56s linear -.28s infinite; }
+.poke { animation: poke 1.1s ease-in-out infinite; }
+@keyframes waddle { 0%, 100% { transform: rotate(-3.4deg); } 25%, 75% { transform: translateY(-2.6px); } 50% { transform: rotate(3.4deg); } }
+@keyframes step { 0% { transform: translate(5px, 0); } 50% { transform: translate(-5px, 0); } 75% { transform: translate(0, -5px) rotate(-10deg); } 100% { transform: translate(5px, 0); } }
+@keyframes poke { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
 @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(.988, 1.02); } }
 @keyframes hop { 0%, 100% { transform: translateY(0) scale(1.03, .97); } 45% { transform: translateY(-11px) scale(.98, 1.03); } }
 @keyframes wag { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
@@ -36,4 +43,49 @@
 .rest *, :global(body[style*="overflow: hidden"]) .dock * { animation-play-state: paused !important; }
 .rest .blink, :global(body[style*="overflow: hidden"]) .dock .blink { animation: none !important; }
 .dock { position: relative; display: block; }
-@media (prefers-reduced-motion: reduce) { .root * { animation: none !important; transition: none !important; } }
+
+/* ---- the window: an island that grows out of the edge of the screen, in the colours of AYRA Monitor ---- */
+.island {
+  --c-ink: 11 9 16; --c-s1: 23 19 31; --c-s2: 33 26 49; --c-line: 43 37 57; --c-tx: 243 240 249; --c-mu: 165 157 184; --c-field: 15 12 22; --c-edge: 84 76 110;
+  position: relative; display: flex; flex-direction: column; min-height: 0; max-height: 100%; background: rgb(var(--c-ink)); color: rgb(var(--c-tx)); font-size: 13px; line-height: 1.35;
+}
+.glass { background: rgb(var(--c-ink) / .84); backdrop-filter: blur(18px) saturate(1.2); }
+.frame { position: fixed; z-index: 40; pointer-events: none; display: flex; }
+.frame > * { pointer-events: auto; }
+.right, .left { top: 14px; bottom: 14px; flex-direction: column; }
+.right { right: 0; align-items: flex-end; }
+.left { left: 0; align-items: flex-start; }
+.top, .bottom { left: 14px; right: 14px; max-height: calc(100dvh - 28px); }
+.top { top: 0; align-items: flex-start; }
+.bottom { bottom: 0; align-items: flex-end; }
+.right > .island { border-radius: 24px 0 0 24px; box-shadow: -14px 10px 44px #0009; }
+.left > .island { border-radius: 0 24px 24px 0; box-shadow: 14px 10px 44px #0009; }
+.top > .island { border-radius: 0 0 24px 24px; box-shadow: 0 14px 44px #0009; }
+.bottom > .island { border-radius: 24px 24px 0 0; box-shadow: 0 -14px 44px #0009; }
+/* the soft joint with the edge: a square with a quarter of a circle cut out */
+.ear { position: absolute; width: 14px; height: 14px; pointer-events: none; color: rgb(var(--c-ink)); }
+.glass .ear { opacity: .84; }
+.right .ear:first-child { right: 0; top: -14px; background: radial-gradient(circle at 0 0, transparent 13.5px, currentColor 14px); }
+.right .ear:last-child { right: 0; bottom: -14px; background: radial-gradient(circle at 0 100%, transparent 13.5px, currentColor 14px); }
+.left .ear:first-child { left: 0; top: -14px; background: radial-gradient(circle at 100% 0, transparent 13.5px, currentColor 14px); }
+.left .ear:last-child { left: 0; bottom: -14px; background: radial-gradient(circle at 100% 100%, transparent 13.5px, currentColor 14px); }
+.top .ear:first-child { top: 0; left: -14px; background: radial-gradient(circle at 0 100%, transparent 13.5px, currentColor 14px); }
+.top .ear:last-child { top: 0; right: -14px; background: radial-gradient(circle at 100% 100%, transparent 13.5px, currentColor 14px); }
+.bottom .ear:first-child { bottom: 0; left: -14px; background: radial-gradient(circle at 0 0, transparent 13.5px, currentColor 14px); }
+.bottom .ear:last-child { bottom: 0; right: -14px; background: radial-gradient(circle at 100% 0, transparent 13.5px, currentColor 14px); }
+@media (max-width: 767px) { .closed { display: none; } }
+.grab { cursor: grab; touch-action: none; }
+.moving, .moving * { cursor: grabbing !important; user-select: none; }
+.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(var(--c-line)) transparent; }
+.right > .open { animation: fromRight .26s cubic-bezier(.22, 1, .36, 1); }
+.left > .open { animation: fromLeft .26s cubic-bezier(.22, 1, .36, 1); }
+.top > .open { animation: fromTop .26s cubic-bezier(.22, 1, .36, 1); }
+.bottom > .open { animation: fromBottom .26s cubic-bezier(.22, 1, .36, 1); }
+/* `translate` is separate from `transform`, which holds the place along the edge */
+@keyframes fromRight { from { translate: 60px 0; opacity: 0; } }
+@keyframes fromLeft { from { translate: -60px 0; opacity: 0; } }
+@keyframes fromTop { from { translate: 0 -60px; opacity: 0; } }
+@keyframes fromBottom { from { translate: 0 60px; opacity: 0; } }
+.target { animation: target 1.5s ease-in-out infinite; }
+@keyframes target { 0%, 100% { box-shadow: 0 0 0 3px rgb(var(--c-vi) / .28), 0 0 26px rgb(var(--c-vi) / .35); } 50% { box-shadow: 0 0 0 8px rgb(var(--c-vi) / .12), 0 0 40px rgb(var(--c-vi) / .55); } }
+@media (prefers-reduced-motion: reduce) { .root * { animation: none !important; transition: none !important; } .open, .target { animation: none !important; } }

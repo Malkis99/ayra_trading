@@ -1,182 +1,227 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
-import { Check, Trash2 } from "lucide-react";
-import { Button, Drawer, Input, Segmented, Tabs, Toggle } from "@/components/ui";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, BookOpen, CalendarDays, CandlestickChart, Footprints, MapPin, Pin, Pointer, Settings, Sun, Wrench, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/components/ui/cn";
-import { Character } from "@/components/Character";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { xpForNextLevel } from "@/lib/game";
-import { TITLES_CATALOG, titleDisplayName } from "@/lib/titles";
-import { formatNumber, formatString } from "@/lib/i18n";
-import { clockOf } from "@/lib/market/sessions";
-import { COMPANION_MANNERS, COMPANION_OFTEN, normalizeReminder, REMINDER_LIMIT, REMINDER_TEXT, wearUnlocked, type CompanionManner, type CompanionMood, type CompanionOften, type CompanionSettings } from "@/lib/companion/model";
-import { companionMessages, type CompanionMessages } from "@/lib/companion/messages";
-import { candidates, markDone, reminderDone, setMute, type Nudge, type NudgeAction } from "@/lib/companion/nudges";
-import { speak } from "@/lib/companion/speech";
-import type { useCompanion } from "@/lib/companion/use-companion";
+import { formatString } from "@/lib/i18n";
+import { ACCENTS, PAGES, TEXT_ZOOM, wearUnlocked, WINDOW_WIDTH, type CompanionMood, type Edge, type Page, type Ring } from "@/lib/companion/model";
+import { companionMessages } from "@/lib/companion/messages";
+import { spanText, windowMessages, type WindowMessages } from "@/lib/companion/window-messages";
+import type { Nudge, NudgeAction } from "@/lib/companion/nudges";
+import type { PlaceId } from "@/lib/companion/places";
+import type { CompanionStore } from "@/lib/companion/use-companion";
 import type { CompanionFacts } from "@/lib/companion/use-facts";
+import { CalendarPage } from "./CalendarPage";
 import { Companion } from "./Companion";
-import { CompanionLook } from "./CompanionLook";
+import { DiaryPage } from "./DiaryPage";
 import { GateTab } from "./GateTab";
-import { companionName, NudgeActions, nudgeText } from "./NudgeParts";
-import type { CompanionTab } from "./ui-event";
+import { GuidePage } from "./GuidePage";
+import { MarketPage } from "./MarketPage";
+import { companionName } from "./NudgeParts";
+import { Gauge, IconButton, ring, type PageProps } from "./parts";
+import { alongAt, edgeOf, nearestEdge, usePhone } from "./screen";
+import { SettingsPages } from "./SettingsPages";
+import { NowTab, RemindersTab } from "./TodayPages";
+import { AlarmTool, CalcTool, FocusTool, RiskTool, ToolsPage } from "./ToolPages";
+import styles from "./companion.module.css";
+import { isSetting, isTool, type CompanionTab } from "./ui-event";
 
-type Store = ReturnType<typeof useCompanion>;
-const TABS: CompanionTab[] = ["now", "gate", "reminders", "look", "settings"];
+const ICONS: Record<Page, LucideIcon> = { now: Sun, market: CandlestickChart, diary: BookOpen, calendar: CalendarDays, tools: Wrench, guide: MapPin };
+type Gauges = { id: Ring; value: number; text: string; label: string; tone?: "vi" | "success" | "danger" | "mu" }[];
 
-/** The person first: their own character, name, title and level, exactly as on the profile. */
-function PersonCard({ t, onClose }: { t: CompanionMessages; onClose: () => void }) {
-  const { dict, lang } = useApp();
+/** The four rings of the window: the level, quests, the day's loss limit (or trades) and the session. */
+export function useGauges(facts: CompanionFacts, w: WindowMessages, sessions: Record<string, string>, hide: readonly string[]): Gauges {
   const { gameState } = useGame();
-  const next = xpForNextLevel(gameState.level);
-  const title = TITLES_CATALOG.find((x) => x.id === gameState.selectedTitle) || TITLES_CATALOG[0];
-  return (
-    <Link href="/profile" onClick={onClose} aria-label={`${t.now.profile}: ${gameState.name}`} data-testid="companion-person" className="flex items-center gap-3 rounded-xl border border-line bg-s2/40 p-3 transition-colors hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
-      <span aria-hidden="true" className="grid h-14 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-pri/20"><Character appearance={gameState.profile.appearance} equipment={gameState.equipment} size="avatar" /></span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-serif text-base font-bold text-tx">{gameState.name}</span>
-        <span className="block truncate text-xs font-semibold text-vi">{titleDisplayName(dict, title.id)}</span>
-        <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-s2"><span className="block h-full rounded-full bg-gradient-to-r from-pri to-vi" style={{ width: `${Math.min(100, Math.round((gameState.xp / next) * 100))}%` }} /></span>
-        <span className="mt-1 flex flex-wrap justify-between gap-x-3 text-[11px] text-mu"><span>{formatString(t.now.level, { level: gameState.level })}</span><span className="tabular-nums">{formatString(t.now.xp, { xp: formatNumber(lang, gameState.xp), next: formatNumber(lang, next) })}</span></span>
-      </span>
-    </Link>
-  );
+  const open = facts.openSessions[0], left = open ? open.end - facts.now : 0, span = open?.start ? open.end - open.start : 0;
+  const all: Gauges = [
+    { id: "level", value: gameState.xp / xpForNextLevel(gameState.level), text: String(gameState.level), label: w.rings.level },
+    { id: "quests", value: facts.questsTotal ? facts.questsDone / facts.questsTotal : 0, text: facts.rest ? "–" : `${facts.questsDone}/${facts.questsTotal}`, label: facts.rest ? w.rings.rest : w.rings.quests, tone: facts.questsTotal > 0 && facts.questsDone >= facts.questsTotal ? "success" : "vi" },
+    facts.limitPct !== null ? { id: "limit", value: Math.min(1, facts.limitPct / 100), text: `${Math.round(facts.limitPct)}%`, label: w.rings.limit, tone: facts.limitPct >= 80 ? "danger" : facts.limitPct >= 50 ? "vi" : "success" } : { id: "limit", value: 0, text: String(facts.tradesToday), label: w.rings.trades, tone: "mu" },
+    open ? { id: "session", value: span ? left / span : 1, text: left >= 3_600_000 ? formatString(w.time.h, { n: Math.round(left / 3_600_000) }) : spanText(w, left), label: sessions[open.id], tone: "success" } : { id: "session", value: 0, text: "–", label: w.rings.closed, tone: "mu" },
+  ];
+  return all.filter((g) => !hide.includes(g.id));
 }
 
-function Fact({ label, value, href, onClose, warn }: { label: string; value: string; href: string; onClose: () => void; warn?: boolean }) {
-  return (
-    <Link href={href} onClick={onClose} className="min-w-0 rounded-xl border border-line bg-s2/40 p-2.5 transition-colors hover:border-vi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
-      <span className="block text-[11px] text-mu">{label}</span>
-      <span className={cn("block break-words text-sm font-semibold", warn ? "text-danger" : "text-tx")}>{value}</span>
-    </Link>
-  );
+/** Colours of the person's choice for everything inside. */
+export const accentStyle = (accent: keyof typeof ACCENTS) => ({ "--c-vi": ACCENTS[accent][0], "--c-pri": ACCENTS[accent][1] }) as React.CSSProperties;
+/** The box moves by the free room along its edge, so 0 and 1 always touch the ends. */
+const placeStyle = (edge: Edge, along: number): React.CSSProperties => (edge === "left" || edge === "right" ? { top: `${along * 100}%`, transform: `translateY(${-along * 100}%)` } : { left: `${along * 100}%`, transform: `translateX(${-along * 100}%)` });
+
+/** Drags a box along the edges of the screen; the place is kept when it is dropped. */
+export function useEdgeDrag(store: CompanionStore, box: React.RefObject<HTMLElement>, phone: boolean) {
+  const { showToast, lang } = useApp();
+  const win = store.settings.win;
+  const [live, setLive] = useState<{ edge: Edge; along: number } | null>(null);
+  const moved = useRef(false);
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (phone || e.button !== 0 || !box.current) return;
+    const r = box.current.getBoundingClientRect(), grab = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }, from = { x: e.clientX, y: e.clientY };
+    let at = { edge: win.edge, along: win.along };
+    moved.current = false;
+    const move = (m: PointerEvent) => {
+      if (!moved.current && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 6) return;
+      moved.current = true;
+      const size = box.current?.getBoundingClientRect();
+      if (!size) return;
+      const edge = nearestEdge(m.clientX, m.clientY, window.innerWidth, window.innerHeight, at.edge), side = edge === "left" || edge === "right";
+      at = { edge, along: side ? alongAt(m.clientY, grab.y, size.height, window.innerHeight) : alongAt(m.clientX, grab.x, size.width, window.innerWidth) };
+      setLive(at);
+    };
+    const drop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", drop);
+      window.removeEventListener("pointercancel", drop);
+      if (moved.current && !store.updateWindow(at)) showToast(companionMessages(lang).look.failed);
+      setLive(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", drop);
+    window.addEventListener("pointercancel", drop);
+  };
+  const edge = live?.edge ?? edgeOf(win, phone), along = live?.along ?? win.along;
+  return { edge, moving: live !== null, moved, onPointerDown, style: phone ? undefined : placeStyle(edge, along) };
 }
 
-function NowTab({ t, store, facts, onAction, onClose }: { t: CompanionMessages; store: Store; facts: CompanionFacts; onAction: (a: NudgeAction, n: Nudge) => void; onClose: () => void }) {
+interface PanelProps {
+  store: CompanionStore;
+  facts: CompanionFacts;
+  tab: CompanionTab;
+  /** What it says in the head: a remark that was opened, or a thought. */
+  opening: string | null;
+  onTab: (t: CompanionTab) => void;
+  onClose: () => void;
+  onAction: (a: NudgeAction, n: Nudge) => void;
+  onPlaces: (ids: PlaceId[] | "here") => void;
+  /** The person pressed the character: it says something. */
+  onTalk?: () => void;
+}
+
+/**
+ * The companion's window: an island at the edge of the screen, as in AYRA Monitor. The page behind stays in use; the
+ * person moves the window to any edge, pins it and chooses its colour, size and contents.
+ */
+export function CompanionPanel({ store, facts, tab, opening, onTab, onClose, onAction, onPlaces, onTalk }: PanelProps) {
+  const { lang, showToast } = useApp();
   const { gameState } = useGame();
-  const n = t.now, { settings, state } = store;
-  const list = candidates(settings, { ...state, met: true }, facts);
-  const time = (at: number) => clockOf(at, facts.zone);
-  const open = facts.openSessions[0];
-  const session = open ? formatString(n.sessionOpen, { name: facts.openSessions.map((s) => t.sessions[s.id]).join(", "), time: time(Math.min(...facts.openSessions.map((s) => s.end))) })
-    : facts.trading && facts.session ? formatString(n.sessionNext, { name: t.sessions[facts.session.id], time: time(facts.session.at) }) : n.sessionNone;
-  return (
-    <div className="space-y-4">
-      <PersonCard t={t} onClose={onClose} />
-      <section aria-label={n.next} className="space-y-2" data-testid="companion-today">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-mu">{n.next}</h3>
-        {list.length === 0 ? <p className="text-sm text-mu">{n.nothing}</p> : (
-          <ul className="space-y-2">{list.map((x) => <li key={x.key} className="space-y-2 rounded-xl border border-line bg-s1/70 p-3" data-nudge={x.id}><p className="break-words text-sm text-tx">{nudgeText(t, x, settings, gameState.name)}</p><NudgeActions nudge={{ ...x, actions: x.actions.filter((a) => a !== "later") }} t={t} onAction={onAction} /></li>)}</ul>
-        )}
-      </section>
-      <div className="grid grid-cols-2 gap-2">
-        <Fact label={n.plan} value={facts.hasPlan ? n.planYes : n.planNo} href="/journal?tab=plan" onClose={onClose} />
-        <Fact label={n.quests} value={facts.rest ? n.questsRest : formatString(n.questsDone, { done: facts.questsDone, total: facts.questsTotal })} href="/quests" onClose={onClose} />
-        <Fact label={n.trades} value={String(facts.tradesToday)} href="/journal?tab=trades" onClose={onClose} />
-        {facts.limitPct !== null ? <Fact label={n.limit} value={formatString(n.limitUsed, { pct: Math.round(facts.limitPct) })} href="/journal?tab=accounts" onClose={onClose} warn={facts.limitPct >= 80} /> : <Fact label={n.review} value={String(facts.unreviewed)} href="/journal?tab=trades" onClose={onClose} />}
-        <Fact label={n.session} value={session} href="/market" onClose={onClose} />
-        <Fact label={n.news} value={facts.news ? formatString(n.newsAt, { title: facts.news.title, time: time(facts.news.at) }) : facts.newsStatus === "ready" ? n.newsNone : facts.newsStatus === "unknown" ? n.newsUnknown : n.newsLoading} href="/market?tab=calendar" onClose={onClose} />
-      </div>
-    </div>
-  );
-}
+  const t = companionMessages(lang), w = windowMessages(lang), { settings } = store, win = settings.win;
+  const phone = usePhone(), pinned = win.pin && !phone;
+  const box = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
+  const drag = useEdgeDrag(store, box, phone);
+  const gauges = useGauges(facts, w, t.sessions, win.hide);
+  const [fits, setFits] = useState<boolean | null>(null);
+  const [talking, setTalking] = useState(true);
+  useEffect(() => { setTalking(true); const x = setTimeout(() => setTalking(false), 2600); return () => clearTimeout(x); }, [opening]);
+  useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [tab]);
 
-function RemindersTab({ t, store, facts }: { t: CompanionMessages; store: Store; facts: CompanionFacts }) {
-  const { showToast } = useApp();
-  const r = t.reminders, { settings, state, update, updateState } = store;
-  const [text, setText] = useState(""), [at, setAt] = useState("09:00"), [days, setDays] = useState<number[]>([]);
-  const next = normalizeReminder({ id: `r_${Date.now().toString(36)}_${settings.reminders.length}`, text, at, days });
-  const check = (saved: boolean) => { if (!saved) showToast(t.look.failed); };
-  const full = settings.reminders.length >= REMINDER_LIMIT;
-  const add = (e: React.FormEvent) => {
+  // the keyboard starts inside the window and goes back to where it came from
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null, el = box.current;
+    el?.focus({ preventScroll: true });
+    return () => { if (!document.activeElement || document.activeElement === document.body || el?.contains(document.activeElement)) before?.focus?.({ preventScroll: true }); };
+  }, []);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const above = '[class*="z-[120]"],[aria-modal="true"]'; // lists and dialogs opened over the window
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(above)) close.current(); };
+    const away = (e: Event) => {
+      const at = e.target as Element | null;
+      if (!pinned && at?.closest && !box.current?.contains(at) && !at.closest(`${above},[data-companion]`)) close.current();
+    };
+    document.addEventListener("keydown", key);
+    document.addEventListener("pointerdown", away, true);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", away, true); };
+  }, [pinned]);
+
+  const leave = useCallback(() => { if (!pinned) close.current(); }, [pinned]);
+  const hour = Math.floor(facts.minute / 60), hello = t.now.hello[hour < 5 ? 3 : hour < 12 ? 0 : hour < 18 ? 1 : 2];
+  const mood: CompanionMood = tab === "gate" ? (fits ? "done" : "think") : talking ? "talk" : "idle";
+  const pages = PAGES.filter((id) => !win.hide.includes(id)), page: Page | null = isTool(tab) ? "tools" : isSetting(tab) ? null : tab;
+  const props: PageProps = { t, w, store, facts, go: onTab, leave, show: (id) => onPlaces([id]) };
+  const set = (ok: boolean) => { if (!ok) showToast(t.look.failed); };
+  const arrows = (e: React.KeyboardEvent) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
     e.preventDefault();
-    if (!next || full) return;
-    if (!update({ reminders: [...settings.reminders, next] })) return showToast(t.look.failed);
-    setText("");
-    setDays([]);
+    const next = pages[(pages.indexOf(page ?? pages[0]) + step + pages.length) % pages.length];
+    onTab(next);
+    box.current?.querySelector<HTMLElement>(`#companion-tab-${next}`)?.focus();
   };
   return (
-    <div className="space-y-4" data-testid="companion-reminders">
-      <form onSubmit={add} className="space-y-3 rounded-xl border border-line bg-s2/40 p-3">
-        <Input label={r.text} value={text} maxLength={REMINDER_TEXT} placeholder={r.placeholder} onChange={(e) => setText(e.target.value)} data-testid="companion-reminder-text" />
-        <div className="flex flex-wrap items-end gap-3">
-          <Input label={r.time} type="time" value={at} onChange={(e) => setAt(e.target.value)} containerClassName="w-32" data-testid="companion-reminder-time" />
-          <div role="group" aria-label={r.days} className="min-w-0 flex-1 basis-56">
-            <p className="mb-1.5 text-xs font-semibold text-tx" aria-hidden="true">{r.days}: <span className="font-normal text-mu">{days.length ? [...days].sort().map((d) => t.weekdays[d]).join(", ") : r.everyDay}</span></p>
-            <div className="grid grid-cols-7 gap-1">
-              {t.weekdays.map((d, i) => <button key={d} type="button" aria-pressed={days.includes(i)} onClick={() => setDays((x) => (x.includes(i) ? x.filter((y) => y !== i) : [...x, i]))} className={cn("min-h-[44px] rounded-lg border text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", days.includes(i) ? "border-vi bg-vi/20 text-tx" : "border-edge bg-field text-mu hover:text-tx")}>{d}</button>)}
+    <div className={cn(styles.frame, styles[drag.edge])} data-testid="companion-frame" data-edge={drag.edge} data-companion>
+      <section ref={box} role="dialog" aria-labelledby="companion-window-name" tabIndex={-1} data-testid="companion-panel" style={{ ...accentStyle(win.accent), ...drag.style, width: phone ? "100%" : `min(100%, ${WINDOW_WIDTH[win.width]}px)`, maxHeight: phone ? "84dvh" : "min(760px, 100%)", ...(phone && { margin: "0 -14px", width: "100vw", flexShrink: 0 }) }}
+        className={cn(styles.island, styles.open, win.glass && styles.glass, drag.moving && styles.moving, "focus:outline-none")}>
+        <span aria-hidden="true" className={styles.ear} />
+        <header onPointerDown={(e) => { if (!(e.target as Element).closest("button")) drag.onPointerDown(e); }} title={phone ? undefined : w.head.move} className={cn("flex shrink-0 gap-3 px-3.5 pb-2 pt-3", !phone && styles.grab)} data-testid="companion-head">
+          <button type="button" onClick={onTalk} aria-label={`${w.head.tickle}: ${companionName(t, settings)}`} className={cn("w-[68px] shrink-0 self-center rounded-2xl transition-transform motion-safe:hover:scale-105 md:w-[84px]", ring)}>
+            <Companion skin={settings.skin} color={settings.color} wear={wearUnlocked(settings.wear, gameState.level) ? settings.wear : "none"} mood={mood} className="h-auto w-full" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-end">
+              <h2 id="companion-window-name" className="min-w-0 flex-1 truncate text-xs font-semibold text-vi">{companionName(t, settings)}</h2>
+              <IconButton label={w.head.show} onClick={() => onPlaces("here")} data-testid="companion-show"><Pointer size={16} aria-hidden="true" /></IconButton>
+              <IconButton label={w.head.walk} on={settings.walk} onClick={() => set(store.update({ walk: !settings.walk }))} data-testid="companion-walk"><Footprints size={16} aria-hidden="true" /></IconButton>
+              <IconButton label={w.head.settings} on={isSetting(tab)} onClick={() => onTab(isSetting(tab) ? pages[0] : "look")} data-testid="companion-settings-open"><Settings size={16} aria-hidden="true" /></IconButton>
+              {!phone && <IconButton label={w.head.pin} on={win.pin} onClick={() => set(store.updateWindow({ pin: !win.pin }))} data-testid="companion-pin"><Pin size={16} aria-hidden="true" /></IconButton>}
+              <IconButton label={t.close} onClick={onClose}><X size={17} aria-hidden="true" /></IconButton>
             </div>
+            <p className="break-words font-semibold leading-snug" aria-live="polite">{tab === "look" ? t.about[settings.skin] : opening ?? formatString(hello, { name: gameState.name })}</p>
+            {gauges.length > 0 && <ul className="mt-2 flex gap-3 md:gap-5" data-testid="companion-rings">{gauges.map((g) => <li key={g.id} className="w-[52px]" data-ring={g.id}><Gauge value={g.value} text={g.text} label={g.label} tone={g.tone} /></li>)}</ul>}
+          </div>
+        </header>
+        <div role="tablist" aria-label={t.tabs.label} onKeyDown={arrows} className="flex shrink-0 gap-1.5 px-3 pb-2.5 pt-1">
+          {pages.map((id) => {
+            const Icon = ICONS[id], on = page === id;
+            return (
+              <button key={id} type="button" role="tab" id={`companion-tab-${id}`} aria-selected={on} aria-controls={on ? `companion-panel-${id}` : undefined} aria-label={w.pages[id]} title={w.pages[id]} tabIndex={on || (!page && id === pages[0]) ? 0 : -1} onClick={() => onTab(id)}
+                className={cn("flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-semibold transition-colors md:h-8", ring, on ? "bg-pri text-white" : "flex-1 bg-s1 text-mu hover:bg-s2 hover:text-tx md:max-w-[40px]")}>
+                <Icon size={16} className="shrink-0" aria-hidden="true" />{on && <span className="truncate">{w.pages[id]}</span>}
+              </button>
+            );
+          })}
+        </div>
+        <div ref={body} className={cn(styles.scroll, "min-h-0 flex-1 px-3 pb-3.5")}>
+          <div role={page ? "tabpanel" : undefined} id={page ? `companion-panel-${page}` : undefined} aria-labelledby={page ? `companion-tab-${page}` : undefined} style={{ zoom: TEXT_ZOOM[win.text] }} data-tab={tab}>
+            {isTool(tab) && <button type="button" onClick={() => onTab("tools")} className={cn("mb-2 flex min-h-[44px] items-center gap-2 rounded-sm pr-2 font-semibold md:min-h-[30px]", ring)}><ArrowLeft size={16} className="text-mu" aria-label={w.head.back} />{w.tools.names[tab]}</button>}
+            {tab === "now" && <NowTab t={t} store={store} facts={facts} onAction={onAction} onClose={leave} />}
+            {tab === "market" && <MarketPage {...props} />}
+            {tab === "diary" && <DiaryPage {...props} />}
+            {tab === "calendar" && <CalendarPage {...props} />}
+            {tab === "tools" && <ToolsPage {...props} />}
+            {tab === "guide" && <GuidePage {...props} tour={() => onPlaces("here")} />}
+            {tab === "gate" && <GateTab t={t} owner={store.owner} facts={facts} onClose={leave} onResult={setFits} />}
+            {tab === "risk" && <RiskTool {...props} />}
+            {tab === "calc" && <CalcTool {...props} />}
+            {tab === "alarm" && <AlarmTool {...props} />}
+            {tab === "focus" && <FocusTool {...props} />}
+            {tab === "reminders" && <RemindersTab t={t} store={store} facts={facts} />}
+            {isSetting(tab) && <SettingsPages {...props} tab={tab} />}
           </div>
         </div>
-        <Button type="submit" disabled={!next || full} data-testid="companion-reminder-add">{r.add}</Button>
-        <p className="text-xs text-mu">{r.siteOnly} {full && formatString(r.limit, { n: REMINDER_LIMIT })}</p>
-      </form>
-      <section aria-label={r.title}>
-        {settings.reminders.length === 0 ? <p className="text-sm text-mu">{r.empty}</p> : (
-          <ul className="space-y-2">
-            {[...settings.reminders].sort((a, b) => a.at.localeCompare(b.at)).map((x) => {
-              const done = reminderDone(state, facts.day, x.id);
-              return (
-                <li key={x.id} className="flex items-center gap-2 rounded-xl border border-line bg-s1/70 p-2" data-testid="companion-reminder">
-                  <button type="button" aria-pressed={done} aria-label={`${r.done}: ${x.text}`} title={r.done} onClick={() => check(updateState((s) => markDone(s, facts.day, x.id, !done)))} className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", done ? "border-success/60 bg-success/15 text-success" : "border-edge text-mu hover:text-tx")}><Check size={16} aria-hidden="true" /></button>
-                  <span className="min-w-0 flex-1"><span className={cn("block break-words text-sm", done ? "text-mu" : "text-tx")}>{x.text}</span><span className="block text-[11px] text-mu">{x.at} · {x.days.length ? x.days.map((d) => t.weekdays[d]).join(", ") : r.everyDay}</span></span>
-                  <button type="button" aria-label={`${r.remove}: ${x.text}`} title={r.remove} onClick={() => check(update({ reminders: settings.reminders.filter((y) => y.id !== x.id) }))} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-mu hover:bg-s2 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"><Trash2 size={16} aria-hidden="true" /></button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <span aria-hidden="true" className={styles.ear} />
       </section>
     </div>
   );
 }
 
-function SettingsTab({ t, store, facts }: { t: CompanionMessages; store: Store; facts: CompanionFacts }) {
-  const { lang, showToast } = useApp();
-  const s = t.settings, { settings, state, update, updateState } = store;
-  const save = (patch: Partial<CompanionSettings>) => { if (!update(patch)) showToast(t.look.failed); };
-  return (
-    <div className="space-y-4" data-testid="companion-settings">
-      <Segmented<CompanionManner> label={s.manner} value={settings.manner} onChange={(manner) => save({ manner })} options={COMPANION_MANNERS.map((value) => ({ value, label: t.manners[value], tone: "neutral" }))} />
-      <Toggle label={s.talks} description={s.talksHint} checked={settings.talks} onChange={(talks) => save({ talks })} />
-      {settings.talks && <Segmented<CompanionOften> label={s.often} value={settings.often} onChange={(often) => save({ often })} options={COMPANION_OFTEN.map((value) => ({ value, label: t.often[value], tone: "neutral" }))} />}
-      <Toggle label={s.quiet} description={s.quietHint} checked={state.mute === facts.day} onChange={(on) => { if (!updateState((x) => setMute(x, facts.day, on))) showToast(t.look.failed); }} />
-      <Toggle label={s.aloud} description={s.aloudHint} checked={settings.aloud} onChange={(aloud) => { save({ aloud }); if (aloud) speak(t.cheer[0], lang); }} />
-      <Toggle label={s.on} description={s.onHint} checked={settings.on} onChange={(on) => save({ on })} />
-    </div>
-  );
-}
-
-export function CompanionPanel({ store, facts, tab, onTab, opening, onClose, onAction }: { store: Store; facts: CompanionFacts; tab: CompanionTab; opening: string | null; onTab: (t: CompanionTab) => void; onClose: () => void; onAction: (a: NudgeAction, n: Nudge) => void }) {
+/** What stays at the edge while the window is closed: a narrow handle, or a strip with the rings. */
+export function ClosedEdge({ store, facts, onOpen }: { store: CompanionStore; facts: CompanionFacts; onOpen: () => void }) {
   const { lang } = useApp();
-  const { gameState } = useGame();
-  const t = companionMessages(lang);
-  const { settings } = store;
-  const [fits, setFits] = useState<boolean | null>(null);
-  const [greeting, setGreeting] = useState(true);
-  useEffect(() => { const x = setTimeout(() => setGreeting(false), 2600); return () => clearTimeout(x); }, []);
-  const hour = Math.floor(facts.minute / 60);
-  const hello = t.now.hello[hour < 5 ? 3 : hour < 12 ? 0 : hour < 18 ? 1 : 2];
-  const mood: CompanionMood = tab === "gate" ? (fits === null ? "think" : fits ? "done" : "think") : greeting ? "talk" : "idle";
+  const t = companionMessages(lang), w = windowMessages(lang), win = store.settings.win;
+  const box = useRef<HTMLButtonElement>(null);
+  const drag = useEdgeDrag(store, box, false);
+  const gauges = useGauges(facts, w, t.sessions, win.hide), side = drag.edge === "left" || drag.edge === "right", strip = win.closed === "strip" && gauges.length > 0;
+  if (win.closed === "none") return null;
   return (
-    <Drawer isOpen onClose={onClose} title={companionName(t, settings)} subtitle={t.subtitle} closeLabel={t.close} width="md" data-testid="companion-panel">
-      <div className="space-y-4">
-        <div className="flex items-end gap-3">
-          <Companion skin={settings.skin} color={settings.color} wear={wearUnlocked(settings.wear, gameState.level) ? settings.wear : "none"} mood={mood} size={84} className="shrink-0" />
-          <p className="mb-3 min-w-0 break-words rounded-2xl rounded-bl-sm border border-line bg-s2/60 px-3 py-2 text-sm text-tx">{tab === "look" ? t.about[settings.skin] : opening ?? formatString(hello, { name: gameState.name })}</p>
-        </div>
-        <Tabs idPrefix="companion" label={t.tabs.label} value={tab} onChange={onTab} items={TABS.map((id) => ({ id, label: t.tabs[id as keyof typeof t.tabs] }))} />
-        <div role="tabpanel" id={`companion-panel-${tab}`} aria-labelledby={`companion-tab-${tab}`}>
-          {tab === "now" && <NowTab t={t} store={store} facts={facts} onAction={onAction} onClose={onClose} />}
-          {tab === "gate" && <GateTab t={t} owner={store.owner} facts={facts} onClose={onClose} onResult={setFits} />}
-          {tab === "reminders" && <RemindersTab t={t} store={store} facts={facts} />}
-          {tab === "look" && <CompanionLook />}
-          {tab === "settings" && <SettingsTab t={t} store={store} facts={facts} />}
-        </div>
-      </div>
-    </Drawer>
+    <div className={cn(styles.frame, styles[drag.edge], styles.closed)} data-companion>
+      <button ref={box} type="button" onPointerDown={drag.onPointerDown} onClick={() => { if (!drag.moved.current) onOpen(); }} aria-haspopup="dialog" aria-label={w.handle} title={w.handle} data-testid="companion-handle" data-edge={drag.edge}
+        style={{ ...accentStyle(win.accent), ...drag.style, borderRadius: side ? (drag.edge === "right" ? "14px 0 0 14px" : "0 14px 14px 0") : drag.edge === "top" ? "0 0 14px 14px" : "14px 14px 0 0" }}
+        className={cn(styles.island, styles.grab, drag.moving && styles.moving, ring, "items-center justify-center transition-[filter] hover:brightness-150", !side && "!flex-row", strip ? (side ? "gap-2 px-1.5 py-3" : "gap-3 px-3 py-1.5") : side ? "h-24 w-[18px]" : "h-[18px] w-24")}>
+        {strip ? gauges.map((g) => <Gauge key={g.id} value={g.value} text={g.text} tone={g.tone} size={38} />) : <span aria-hidden="true" className={cn("rounded-full bg-vi", side ? "h-9 w-1" : "h-1 w-9")} />}
+      </button>
+    </div>
   );
 }

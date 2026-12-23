@@ -4,9 +4,9 @@ import type { CompanionMood, CompanionReminder, CompanionSettings, CompanionStat
  * What the companion says first and when (docs/companion-01.md). A pure rule set over the person's own saved data: one
  * thing at a time, the most useful first, never blaming, never a trade signal. Nothing here grants or removes rewards.
  */
-export const NUDGE_IDS = ["hello", "limit", "reminder", "news", "session", "plan", "review", "quests"] as const;
+export const NUDGE_IDS = ["hello", "limit", "reminder", "entry", "news", "session", "plan", "tomorrow", "review", "quests"] as const;
 export type NudgeId = (typeof NUDGE_IDS)[number];
-export type NudgeAction = "done" | "later" | "gate" | "plan" | "trades" | "quests" | "market" | "panel" | "account" | "look";
+export type NudgeAction = "done" | "later" | "gate" | "plan" | "trades" | "quests" | "market" | "panel" | "account" | "look" | "tick" | "calendar";
 
 export interface Nudge {
   /** What is not repeated: «plan», «reminder:abc», «news:id». */
@@ -37,6 +37,10 @@ export interface NudgeFacts {
   session: { id: string; at: number } | null;
   /** The next important calendar event. */
   news: { id: string; title: string; at: number } | null;
+  /** Own entries of the companion's calendar with a time, not done yet. */
+  entries?: { id: string; text: string; at: string }[];
+  /** How many own entries wait tomorrow, and the first of them. */
+  tomorrow?: { n: number; text: string } | null;
 }
 
 const MIN = 60_000;
@@ -61,27 +65,34 @@ export function candidates(settings: CompanionSettings, state: CompanionState, f
   if (f.limitPct !== null && f.limitPct >= LIMIT_FROM) add("limit", "limit", "alert", ["account", "later"], { pct: Math.floor(f.limitPct) });
   for (const r of [...settings.reminders].sort((a, b) => a.at.localeCompare(b.at)))
     if (reminderDue(r, f) && !reminderDone(state, f.day, r.id)) add(`reminder:${r.id}`, "reminder", "wait", ["done", "later"], { text: r.text, id: r.id });
+  for (const e of f.entries ?? []) {
+    const [h, m] = e.at.split(":").map(Number);
+    if (f.minute >= h * 60 + m) add(`entry:${e.id}`, "entry", "wait", ["tick", "later"], { text: e.text, id: e.id });
+  }
   const toNews = f.news ? Math.ceil((f.news.at - f.now) / MIN) : null;
   if (f.news && toNews !== null && toNews > 0 && toNews <= 20) add(`news:${f.news.id}`, "news", "alert", ["market", "later"], { title: f.news.title, min: toNews });
   const toSession = f.session ? Math.ceil((f.session.at - f.now) / MIN) : null;
   if (f.trading && f.session && toSession !== null && toSession > 0 && toSession <= 10) add(`session:${f.session.id}`, "session", "talk", ["gate", "later"], { session: f.session.id, min: toSession });
   if (f.trading && !f.hasPlan && f.minute >= 7 * 60 && f.minute < 20 * 60) add("plan", "plan", "wait", ["plan", "later"]);
+  if (f.tomorrow && f.minute >= 20 * 60) add("tomorrow", "tomorrow", "talk", ["calendar", "later"], { n: f.tomorrow.n, text: f.tomorrow.text });
   if (f.unreviewed > 0) add("review", "review", "wait", ["trades", "later"], { n: f.unreviewed });
   if (!f.rest && f.questsOpen > 0 && f.minute >= 17 * 60 && f.minute < 23 * 60) add("quests", "quests", "talk", ["quests", "later"], { n: f.questsOpen });
   return out;
 }
 
-const URGENT: ReadonlySet<NudgeId> = new Set<NudgeId>(["hello", "limit", "reminder", "news", "session"]);
+/** What the person wrote down for themselves: it is said on a quiet day too, until it is done. */
+export const isOwn = (id: NudgeId) => id === "reminder" || id === "entry";
+const URGENT: ReadonlySet<NudgeId> = new Set<NudgeId>(["hello", "limit", "news", "session", "tomorrow"]);
 
 /** The one thing to say now, or nothing. */
 export function pickNudge(settings: CompanionSettings, state: CompanionState, f: NudgeFacts, quiet = false): Nudge | null {
   if (!settings.on || !settings.talks || quiet) return null;
   return candidates(settings, state, f).find((n) => {
     // a quiet day keeps only what the person asked to be reminded of
-    if (state.mute === f.day && n.id !== "reminder") return false;
+    if (state.mute === f.day && !isOwn(n.id)) return false;
     if ((state.later[n.key] ?? 0) > f.now) return false;
     const said = state.said[`${f.day}|${n.key}`] ?? 0;
-    if (n.id === "reminder") return said < 3;
+    if (isOwn(n.id)) return said < 3;
     if (URGENT.has(n.id)) return said < 1 && !(n.id === "session" && settings.often === "rare");
     return said < TIMES[settings.often] && f.now - state.last >= GAP[settings.often];
   }) ?? null;

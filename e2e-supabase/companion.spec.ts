@@ -20,7 +20,7 @@ test("Companion of an account: own profile, own look, nothing for the next accou
   await page.getByTestId("companion-open").click();
   const panel = page.getByTestId("companion-panel");
   await expect(panel.getByTestId("companion-person")).toContainText(first);
-  await panel.getByRole("tab").nth(3).click();
+  await panel.getByTestId("companion-settings-open").click();
   await panel.getByTestId("companion-skin-owl").click();
   await page.keyboard.press("Escape");
   await expect(skin(page)).toHaveAttribute("data-skin", "owl");

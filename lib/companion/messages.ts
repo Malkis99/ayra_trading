@@ -2,6 +2,7 @@ import type { NoTradeReason } from "@/lib/journal/types";
 import type { CompanionColor, CompanionManner, CompanionOften, CompanionSize, CompanionSkin, CompanionWear } from "./model";
 import type { GateId } from "./gate";
 import type { NudgeAction, NudgeId } from "./nudges";
+import { entrySayEn, entrySayRu } from "./window-messages";
 
 /** Texts of the companion (kept beside it, as lib/journal/risk/messages.ts). Soft tone: no blame, no pressure, no signals. */
 export const companionRu = {
@@ -55,9 +56,10 @@ export const companionRu = {
   reasons: { setup_incomplete: "Сетап не завершён", outside_session: "Вне сессии", risk_limit: "Лимит риска", news: "Новости", emotional_state: "Состояние", plan_not_matching: "Не по плану", other: "Другое" } satisfies Record<NoTradeReason, string>,
   reminders: { title: "Свои напоминания", empty: "Пока пусто. Напиши, о чём напомнить, и время.", text: "О чём напомнить", placeholder: "Например, разобрать сделки", time: "Время", days: "Дни", everyDay: "Каждый день", add: "Добавить", remove: "Удалить", done: "Готово на сегодня", limit: "Можно хранить до {n} напоминаний", siteOnly: "Напоминаю, пока открыт сайт." },
   weekdays: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
-  actions: { done: "Готово", later: "Позже", gate: "Перед сделкой", plan: "Открыть план", trades: "К сделкам", quests: "К заданиям", market: "Календарь", panel: "Познакомиться", account: "К счетам", look: "Сменить облик" } satisfies Record<NudgeAction, string>,
+  actions: { done: "Готово", later: "Позже", gate: "Перед сделкой", plan: "Открыть план", trades: "К сделкам", quests: "К заданиям", market: "Календарь", panel: "Познакомиться", account: "К счетам", look: "Сменить облик", tick: "Готово", calendar: "Календарь" } satisfies Record<NudgeAction, string>,
   /** Friend, mentor, coach, analyst. */
   say: {
+    ...entrySayRu,
     hello: ["Привет, {name}! Я {me}. Буду напоминать о плане и сверять сделки с твоими правилами.", "Здравствуй, {name}. Я {me}. Помогу держаться плана, который ты сам себе составил.", "{name}, привет! Я {me}. Держим твой ритм вместе.", "Привет, {name}. Я {me}. Слежу за планом, лимитами и новостями по твоим данным."],
     limit: ["Дневной лимит использован на {pct}%. Может, на сегодня хватит?", "Лимит дня использован на {pct}%. Капитал важнее одной сделки.", "Лимит дня: {pct}%. Пауза тоже часть игры.", "Использовано {pct}% дневного лимита убытка."],
     reminder: ["Ты просил напомнить: {text}", "Напоминаю о твоём деле: {text}", "Время: {text}", "Напоминание: {text}"],
@@ -117,8 +119,9 @@ export const companionEn: typeof companionRu = {
   reasons: { setup_incomplete: "Setup incomplete", outside_session: "Outside the session", risk_limit: "Risk limit", news: "News", emotional_state: "State", plan_not_matching: "Not in the plan", other: "Other" },
   reminders: { title: "Your reminders", empty: "Nothing yet. Write what to remind you of and when.", text: "Remind me to", placeholder: "For example, review the trades", time: "Time", days: "Days", everyDay: "Every day", add: "Add", remove: "Remove", done: "Done for today", limit: "You can keep up to {n} reminders", siteOnly: "I remind you while the site is open." },
   weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-  actions: { done: "Done", later: "Later", gate: "Before a trade", plan: "Open the plan", trades: "To trades", quests: "To quests", market: "Calendar", panel: "Get to know", account: "To accounts", look: "Change the look" },
+  actions: { done: "Done", later: "Later", gate: "Before a trade", plan: "Open the plan", trades: "To trades", quests: "To quests", market: "Calendar", panel: "Get to know", account: "To accounts", look: "Change the look", tick: "Done", calendar: "Calendar" },
   say: {
+    ...entrySayEn,
     hello: ["Hi {name}! I am {me}. I will remind you of the plan and compare trades with your rules.", "Hello {name}. I am {me}. I will help you keep to the plan you made.", "{name}, hi! I am {me}. Let us keep your rhythm together.", "Hi {name}. I am {me}. I watch the plan, limits and news from your own data."],
     limit: ["{pct}% of the daily limit is used. Maybe that is enough for today?", "{pct}% of the daily limit is used. Capital matters more than one trade.", "Daily limit: {pct}%. A pause is part of the game too.", "{pct}% of the daily loss limit is used."],
     reminder: ["You asked me to remind you: {text}", "A reminder of your task: {text}", "Time for: {text}", "Reminder: {text}"],

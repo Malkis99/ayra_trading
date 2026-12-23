@@ -3,6 +3,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { AppStorage } from "@/lib/storage";
+import { EMPTY_DESK } from "@/lib/companion/desk";
 import { DEFAULT_COMPANION, EMPTY_STATE, type CompanionSettings, type CompanionState } from "@/lib/companion/model";
 import { companionEn, companionRu } from "@/lib/companion/messages";
 import { checkGate, gateGaps, type GateContext, type GateInput } from "@/lib/companion/gate";
@@ -14,7 +15,7 @@ import { DEFAULT_AVATAR_APPEARANCE } from "@/lib/avatar";
 const MIN = 60_000, NOW = Date.parse("2026-12-23T12:00:00Z"), DRAFT = "ayra_trade_draft";
 const h = vi.hoisted(() => ({
   read: vi.fn(), noCloud: false, toast: vi.fn(), openForm: vi.fn(), saves: true, owner: "guest", journal: {} as Record<string, unknown>, game: {} as Record<string, unknown>,
-  store: {} as { settings: unknown; state: unknown; update: (...a: unknown[]) => boolean; updateState: (...a: unknown[]) => boolean },
+  store: {} as { settings: unknown; state: unknown; update: (...a: unknown[]) => boolean; updateState: (...a: unknown[]) => boolean; desk?: unknown; updateDesk?: (...a: unknown[]) => boolean; updateWindow?: (...a: unknown[]) => boolean },
 }));
 vi.mock("@/lib/supabase/browser", () => ({ createSupabaseBrowserClient: () => {
   if (h.noCloud) return null;
@@ -49,7 +50,7 @@ beforeEach(() => {
   for (const f of [h.read, h.toast, h.openForm]) f.mockReset();
   h.game = { gameState: { name: "Trader", level: 1, xp: 0, isRestDay: false, equipment: {}, profile: { timezone: "UTC", appearance: DEFAULT_AVATAR_APPEARANCE }, completedQuestsToday: {}, passedQuestsToday: {}, questReplacements: {} }, gameDay: "2026-12-23", recordNoTrade: vi.fn() };
   h.journal = { accounts: [account], trades: [], strategies: [], noTrades: [], plans: [], preferences: {}, lastSelectedAccountId: "a1", lastSelectedInstrument: "", ready: true, getTradingPlan: () => null, saveNoTrade: vi.fn() };
-  h.store = { settings: settings(), state: { ...EMPTY_STATE, met: true } satisfies CompanionState, update: vi.fn(() => h.saves), updateState: vi.fn(() => h.saves) };
+  h.store = { settings: settings(), state: { ...EMPTY_STATE, met: true } satisfies CompanionState, update: vi.fn(() => h.saves), updateState: vi.fn(() => h.saves), desk: EMPTY_DESK, updateDesk: vi.fn(() => h.saves), updateWindow: vi.fn(() => h.saves) };
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.doUnmock("@/lib/companion/use-facts"); });
 
