@@ -149,7 +149,7 @@ function SettingsTab({ t, store, facts }: { t: CompanionMessages; store: Store; 
   );
 }
 
-export function CompanionPanel({ store, facts, tab, onTab, onClose, onAction }: { store: Store; facts: CompanionFacts; tab: CompanionTab; onTab: (t: CompanionTab) => void; onClose: () => void; onAction: (a: NudgeAction, n: Nudge) => void }) {
+export function CompanionPanel({ store, facts, tab, onTab, opening, onClose, onAction }: { store: Store; facts: CompanionFacts; tab: CompanionTab; opening: string | null; onTab: (t: CompanionTab) => void; onClose: () => void; onAction: (a: NudgeAction, n: Nudge) => void }) {
   const { lang } = useApp();
   const { gameState } = useGame();
   const t = companionMessages(lang);
@@ -165,7 +165,7 @@ export function CompanionPanel({ store, facts, tab, onTab, onClose, onAction }: 
       <div className="space-y-4">
         <div className="flex items-end gap-3">
           <Companion skin={settings.skin} color={settings.color} wear={wearUnlocked(settings.wear, gameState.level) ? settings.wear : "none"} mood={mood} size={84} className="shrink-0" />
-          <p className="mb-3 min-w-0 break-words rounded-2xl rounded-bl-sm border border-line bg-s2/60 px-3 py-2 text-sm text-tx">{tab === "look" ? t.about[settings.skin] : formatString(hello, { name: gameState.name })}</p>
+          <p className="mb-3 min-w-0 break-words rounded-2xl rounded-bl-sm border border-line bg-s2/60 px-3 py-2 text-sm text-tx">{tab === "look" ? t.about[settings.skin] : opening ?? formatString(hello, { name: gameState.name })}</p>
         </div>
         <Tabs idPrefix="companion" label={t.tabs.label} value={tab} onChange={onTab} items={TABS.map((id) => ({ id, label: t.tabs[id as keyof typeof t.tabs] }))} />
         <div role="tabpanel" id={`companion-panel-${tab}`} aria-labelledby={`companion-tab-${tab}`}>

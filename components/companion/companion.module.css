@@ -32,4 +32,8 @@
 @keyframes zed { 0% { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(9px, -14px); } }
 /* small copies in lists and on hidden tabs do not need to move */
 .still, .still * { animation: none !important; }
+/* between its small moves, and behind an open window, the figure costs the page nothing: the pose stays, the eyes are open */
+.rest *, :global(body[style*="overflow: hidden"]) .dock * { animation-play-state: paused !important; }
+.rest .blink, :global(body[style*="overflow: hidden"]) .dock .blink { animation: none !important; }
+.dock { position: relative; display: block; }
 @media (prefers-reduced-motion: reduce) { .root * { animation: none !important; transition: none !important; } }

@@ -404,12 +404,14 @@ type Props = {
   size?: number;
   /** No movement: small copies in lists. */
   still?: boolean;
+  /** Keeps the current pose for a while. */
+  rest?: boolean;
   className?: string;
   /** Accessible name; without it the drawing is decorative. */
   label?: string;
 };
 
-export function Companion({ skin, color = "violet", wear = "none", mood = "idle", size, still, className, label }: Props) {
+export function Companion({ skin, color = "violet", wear = "none", mood = "idle", size, still, rest, className, label }: Props) {
   const uid = useId();
   const Pet = PETS[skin];
   return (
@@ -424,7 +426,7 @@ export function Companion({ skin, color = "violet", wear = "none", mood = "idle"
       data-testid="companion-figure"
       data-skin={skin}
       data-mood={mood}
-      className={cn(s.root, still && s.still, className)}
+      className={cn(s.root, still && s.still, rest && s.rest, className)}
     >
       <Uid.Provider value={uid.replace(/:/g, "")}>
         <ellipse cx={50} cy={108} rx={28} ry={3.4} fill="#000" opacity={0.28} />

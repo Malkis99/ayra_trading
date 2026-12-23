@@ -36,12 +36,20 @@ for (const lang of ["ru", "en"] as const) for (const width of [360, 1440]) {
     await expect(page.getByTestId("companion-open")).toBeVisible();
     await page.clock.runFor(6000);
     const bubble = page.getByTestId("companion-bubble");
-    await expect(bubble).toHaveAttribute("data-nudge", "hello");
-    await expect(bubble).toContainText("JournalTester");
+    const panel = page.getByTestId("companion-panel");
+    if (width < 768) {
+      // nothing covers the page on a phone: a dot, and the words when the person opens it
+      await expect(page.getByTestId("companion-dot")).toBeVisible();
+      await expect(bubble).toHaveCount(0);
+    } else {
+      await expect(bubble).toHaveAttribute("data-nudge", "hello");
+      await expect(bubble).toContainText("JournalTester");
+    }
     await fits(page);
     await shot(page, `hello-${lang}-${width}`);
-    await bubble.getByRole("button", { name: t.actions.panel }).click();
-    const panel = page.getByTestId("companion-panel");
+    if (width < 768) await page.getByTestId("companion-open").click();
+    else await bubble.getByRole("button", { name: t.actions.panel }).click();
+    await expect(panel).toContainText(t.skins.fox);
     await expect(panel.getByTestId("companion-person")).toContainText("JournalTester");
     await expect(panel.getByTestId("companion-person")).toHaveAttribute("href", "/profile");
     await expect(panel.getByTestId("companion-today").locator('[data-nudge="plan"]')).toBeVisible();
@@ -139,6 +147,17 @@ for (const lang of ["ru", "en"] as const) for (const width of [360, 1440]) {
     await fits(page);
   });
 }
+
+test("Companion: a soft remark leaves as soon as the person works with the page, and a window stops the figure", async ({ page }) => {
+  await open(page, "en", 1440);
+  await expect(page.getByTestId("companion-open")).toBeVisible();
+  await page.clock.runFor(6000);
+  await expect(page.getByTestId("companion-bubble")).toBeVisible();
+  await page.mouse.click(700, 60);
+  await expect(page.getByTestId("companion-bubble")).toHaveCount(0);
+  await page.getByTestId("companion-open").click();
+  await expect.poll(() => page.evaluate(() => document.querySelector('[data-testid="companion-open"] svg')!.getAnimations({ subtree: true }).filter((a) => a.playState === "running").length)).toBe(0);
+});
 
 test("Companion: silent in focus mode, absent on sign-in and legal pages, off by one switch", async ({ page }) => {
   await open(page, "en", 1440);
