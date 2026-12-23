@@ -42,6 +42,7 @@ export const JSON_KEYS: Readonly<Record<string, "object" | "array" | "either">> 
   ayra_attachments_in_cloud: "array", ayra_migration_snapshot: "object", ayra_migration_upload: "object",
   ayra_market_watchlist: "either", ayra_market_chart: "object", ayra_market_chart_view: "object", ayra_market_notes: "either",
   ayra_market_calendar: "object", ayra_market_sessions: "object",
+  ayra_companion_v1: "object", ayra_companion_state_v1: "object", ayra_companion_desk_v1: "object",
 });
 /** `schemaVersion` this build writes; a higher one was saved by a newer build (a test keeps them equal to the code). */
 export const SCHEMA_VERSIONS: Readonly<Record<string, number>> = Object.freeze({ ayra_journal_v1: 6, ayra_social_v1: 1 });

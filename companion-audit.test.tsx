@@ -38,7 +38,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ 
 const account = { id: "a1", name: "Main", type: "personal", currency: "USD", startBalance: 10_000, platform: "manual", createdAt: "2026-01-01T00:00:00Z" } as unknown as Account;
 const facts = (p: Partial<CompanionFacts> = {}): CompanionFacts => ({
   now: NOW, day: "2026-12-23", zone: "UTC", minute: 720, weekday: 2, trading: true, rest: false, hasPlan: true, unreviewed: 0, questsOpen: 0, questsDone: 0, questsTotal: 3, limitPct: null, session: null, news: null, nearNews: null, newsStatus: "ready",
-  tradesToday: 0, openSessions: [], sessionIds: [], ...p,
+  tradesToday: 0, journalDay: "2026-12-23", planLoss: null, openSessions: [], sessionIds: [], ...p,
 });
 const reminder = { id: "r1", text: "Вода", at: "11:00", days: [] };
 const settings = (p: Partial<CompanionSettings> = {}): CompanionSettings => ({ ...DEFAULT_COMPANION, ...p });
@@ -57,7 +57,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.doUnmo
 const openPanel = async (tab: "now" | "gate" | "reminders" | "settings", f = facts()) => {
   const { CompanionPanel } = await import("@/components/companion/CompanionPanel");
   const onClose = vi.fn();
-  const props = { store: { owner: h.owner, ...h.store }, facts: f, tab, onTab: vi.fn(), opening: null, onClose, onAction: vi.fn() };
+  const props = { store: { owner: h.owner, ...h.store }, day: { date: "2026-12-23", timezone: "UTC", plans: [], plan: null, broken: false, can: true, write: vi.fn() }, stage: null, facts: f, tab, onTab: vi.fn(), opening: null, onClose, onAction: vi.fn() };
   render(<CompanionPanel {...(props as unknown as React.ComponentProps<typeof CompanionPanel>)} />);
   return onClose;
 };

@@ -44,6 +44,7 @@ export const companionRu = {
   rows: {
     stop: ["Стоп указан", "Стоп не указан"], stopSide: ["", "Стоп стоит не с той стороны от входа"], stopNoEntry: ["Укажи вход, чтобы проверить сторону стопа", ""], target: ["", "Цель не указана"], rr: ["Риск к прибыли 1 к {rr}", "Риск к прибыли 1 к {rr}"],
     risk: ["", "Риск не указан"], planRisk: ["Риск {risk}% в пределах плана дня", "Риск {risk}%, а в плане дня не больше {max}%"], planTrades: ["Сделок сегодня: {n} из {max}", "Сделок сегодня уже {n}, в плане не больше {max}"],
+    planLoss: ["После стопа дневной лимит плана будет использован на {pct}%", "После стопа дневной лимит плана будет использован на {pct}%"], setup: ["Сетап есть в плане дня", "Этого сетапа нет в плане дня"],
     strategyRisk: ["Риск {risk}% в пределах стратегии", "Риск {risk}%, а в стратегии не больше {max}%"], session: ["Сессия по стратегии: {session}", "Сейчас не твоя сессия: {session}"], system: ["{rule}", "{rule}: не по правилам"],
     prop: ["Если сработает стоп, лимит будет использован на {pct}%", "Если сработает стоп, лимит будет использован на {pct}%"], news: ["", "Важная новость через {min} мин: {title}"], newsUnknown: ["", "Новости не загрузились, проверь календарь"], newsLoading: ["", "Новости ещё загружаются"], bias: ["Направление по плану дня", "Направление против плана дня"],
     noPlan: ["", "Плана на сегодня нет"], rule: ["{text}", "{text}"], calm: ["Спокойное состояние", "Отметь, что ты спокоен"],
@@ -56,7 +57,7 @@ export const companionRu = {
   reasons: { setup_incomplete: "Сетап не завершён", outside_session: "Вне сессии", risk_limit: "Лимит риска", news: "Новости", emotional_state: "Состояние", plan_not_matching: "Не по плану", other: "Другое" } satisfies Record<NoTradeReason, string>,
   reminders: { title: "Свои напоминания", empty: "Пока пусто. Напиши, о чём напомнить, и время.", text: "О чём напомнить", placeholder: "Например, разобрать сделки", time: "Время", days: "Дни", everyDay: "Каждый день", add: "Добавить", remove: "Удалить", done: "Готово на сегодня", limit: "Можно хранить до {n} напоминаний", siteOnly: "Напоминаю, пока открыт сайт." },
   weekdays: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
-  actions: { done: "Готово", later: "Позже", gate: "Перед сделкой", plan: "Открыть план", trades: "К сделкам", quests: "К заданиям", market: "Календарь", panel: "Познакомиться", account: "К счетам", look: "Сменить облик", tick: "Готово", calendar: "Календарь" } satisfies Record<NudgeAction, string>,
+  actions: { done: "Готово", later: "Позже", gate: "Перед сделкой", plan: "Открыть план", trades: "К сделкам", quests: "К заданиям", market: "Календарь", panel: "Познакомиться", account: "К счетам", look: "Сменить облик", tick: "Готово", calendar: "Календарь", pause: "Пауза", wrap: "Закрыть день" } satisfies Record<NudgeAction, string>,
   /** Friend, mentor, coach, analyst. */
   say: {
     ...entrySayRu,
@@ -66,6 +67,9 @@ export const companionRu = {
     news: ["Через {min} мин выйдет важное: {title}", "Через {min} мин {title}. Рынок может стать резким.", "{min} мин до новости: {title}", "Событие через {min} мин: {title}. Возможна высокая волатильность."],
     session: ["{session} откроется через {min} мин. Проверим условия?", "Через {min} мин открывается {session}. Самое время свериться с планом.", "{session} через {min} мин. Условия готовы?", "Открытие через {min} мин: {session}."],
     plan: ["Плана на сегодня пока нет. Набросаем?", "С планом решения даются легче. Составим на сегодня?", "Начнём день с плана? Это пара минут.", "План на сегодня не заполнен."],
+    streak: ["Убытков подряд: {n}. Сделаем паузу? Рынок подождёт.", "Убытков подряд: {n}. Пауза помогает вернуться к плану.", "Подряд убытков: {n}. Передышка сейчас полезна.", "Серия убытков: {n}. Можно поставить день на паузу."],
+    cap: ["Сделок по плану на сегодня достаточно: {n}. Закрываем день?", "Ты сделал столько сделок, сколько планировал: {n}. Время подвести итог.", "План по сделкам выполнен: {n}. Закрываем?", "Сделок сегодня {n}, в плане {max}."],
+    wrap: ["День подходит к концу. Подведём итог вместе?", "Короткий разбор сейчас поможет завтра. Закроем день?", "Финиш дня: пара строк, и отдых.", "Торговый день ещё не закрыт."],
     review: ["Есть сделки без разбора: {n}. Запишешь пару слов, пока свежо?", "Сделок без разбора: {n}. В них может быть твой следующий урок.", "Разберём сделки? Осталось: {n}.", "Сделок без разбора: {n}."],
     quests: ["На сегодня ещё есть задания: {n}. Успеваешь, если хочется.", "Открытых заданий: {n}. Выбери одно, самое полезное.", "Ещё заданий: {n}. Возьмём одно?", "Открытых заданий на сегодня: {n}."],
   } satisfies Record<NudgeId, [string, string, string, string]>,
@@ -107,6 +111,7 @@ export const companionEn: typeof companionRu = {
   rows: {
     stop: ["Stop is set", "Stop is not set"], stopSide: ["", "The stop is on the wrong side of the entry"], stopNoEntry: ["Add the entry to check the side of the stop", ""], target: ["", "Target is not set"], rr: ["Risk to reward 1 to {rr}", "Risk to reward 1 to {rr}"],
     risk: ["", "Risk is not set"], planRisk: ["Risk {risk}% is within the day plan", "Risk {risk}%, the day plan allows {max}%"], planTrades: ["Trades today: {n} of {max}", "Already {n} trades today, the plan allows {max}"],
+    planLoss: ["After the stop {pct}% of the plan's daily limit will be used", "After the stop {pct}% of the plan's daily limit will be used"], setup: ["The setup is in the day plan", "This setup is not in the day plan"],
     strategyRisk: ["Risk {risk}% is within the strategy", "Risk {risk}%, the strategy allows {max}%"], session: ["Session of the strategy: {session}", "Not your session now: {session}"], system: ["{rule}", "{rule}: outside the rule"],
     prop: ["If the stop is hit, {pct}% of the limit will be used", "If the stop is hit, {pct}% of the limit will be used"], news: ["", "Key news in {min} min: {title}"], newsUnknown: ["", "The news did not load, check the calendar"], newsLoading: ["", "The news is still loading"], bias: ["Direction matches the day plan", "Direction is against the day plan"],
     noPlan: ["", "There is no plan for today"], rule: ["{text}", "{text}"], calm: ["Calm state", "Tick that you are calm"],
@@ -119,7 +124,7 @@ export const companionEn: typeof companionRu = {
   reasons: { setup_incomplete: "Setup incomplete", outside_session: "Outside the session", risk_limit: "Risk limit", news: "News", emotional_state: "State", plan_not_matching: "Not in the plan", other: "Other" },
   reminders: { title: "Your reminders", empty: "Nothing yet. Write what to remind you of and when.", text: "Remind me to", placeholder: "For example, review the trades", time: "Time", days: "Days", everyDay: "Every day", add: "Add", remove: "Remove", done: "Done for today", limit: "You can keep up to {n} reminders", siteOnly: "I remind you while the site is open." },
   weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-  actions: { done: "Done", later: "Later", gate: "Before a trade", plan: "Open the plan", trades: "To trades", quests: "To quests", market: "Calendar", panel: "Get to know", account: "To accounts", look: "Change the look", tick: "Done", calendar: "Calendar" },
+  actions: { done: "Done", later: "Later", gate: "Before a trade", plan: "Open the plan", trades: "To trades", quests: "To quests", market: "Calendar", panel: "Get to know", account: "To accounts", look: "Change the look", tick: "Done", calendar: "Calendar", pause: "Pause", wrap: "Close the day" },
   say: {
     ...entrySayEn,
     hello: ["Hi {name}! I am {me}. I will remind you of the plan and compare trades with your rules.", "Hello {name}. I am {me}. I will help you keep to the plan you made.", "{name}, hi! I am {me}. Let us keep your rhythm together.", "Hi {name}. I am {me}. I watch the plan, limits and news from your own data."],
@@ -128,6 +133,9 @@ export const companionEn: typeof companionRu = {
     news: ["Important in {min} min: {title}", "In {min} min: {title}. The market may move sharply.", "{min} min to the news: {title}", "Event in {min} min: {title}. Volatility may be high."],
     session: ["{session} opens in {min} min. Shall we check the conditions?", "{session} opens in {min} min. A good time to look at the plan.", "{session} in {min} min. Are the conditions ready?", "Opens in {min} min: {session}."],
     plan: ["There is no plan for today yet. Shall we sketch one?", "Decisions are easier with a plan. Shall we make one for today?", "Start the day with a plan? It takes a couple of minutes.", "The plan for today is empty."],
+    streak: ["Losses in a row: {n}. Shall we take a pause? The market will wait.", "Losses in a row: {n}. A pause helps to come back to the plan.", "Losses in a row: {n}. A breather is useful now.", "A series of losses: {n}. You can put the day on pause."],
+    cap: ["That is enough trades by your plan: {n}. Close the day?", "You made as many trades as you planned: {n}. Time to sum up.", "The plan for trades is complete: {n}. Shall we close?", "Trades today: {n}, planned: {max}."],
+    wrap: ["The day is coming to an end. Shall we sum it up together?", "A short review now will help tomorrow. Close the day?", "The finish of the day: a couple of lines and a rest.", "The trading day is not closed yet."],
     review: ["Trades without a review: {n}. A few words while it is fresh?", "Trades without a review: {n}. Your next lesson may be there.", "Shall we review the trades? Left: {n}.", "Trades without a review: {n}."],
     quests: ["Quests left for today: {n}. There is time if you feel like it.", "Open quests: {n}. Pick the most useful one.", "Quests left: {n}. Shall we take one?", "Open quests for today: {n}."],
   },

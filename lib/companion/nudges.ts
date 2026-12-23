@@ -1,12 +1,14 @@
+import { LIMIT_FROM, STREAK_FROM } from "@/lib/journal/trading-day";
+import type { DayStatus } from "@/lib/journal/types";
 import type { CompanionMood, CompanionReminder, CompanionSettings, CompanionState } from "./model";
 
 /**
  * What the companion says first and when (docs/companion-01.md). A pure rule set over the person's own saved data: one
  * thing at a time, the most useful first, never blaming, never a trade signal. Nothing here grants or removes rewards.
  */
-export const NUDGE_IDS = ["hello", "limit", "reminder", "entry", "news", "session", "plan", "tomorrow", "review", "quests"] as const;
+export const NUDGE_IDS = ["hello", "limit", "reminder", "entry", "news", "session", "streak", "cap", "plan", "wrap", "tomorrow", "review", "quests"] as const;
 export type NudgeId = (typeof NUDGE_IDS)[number];
-export type NudgeAction = "done" | "later" | "gate" | "plan" | "trades" | "quests" | "market" | "panel" | "account" | "look" | "tick" | "calendar";
+export type NudgeAction = "done" | "later" | "gate" | "plan" | "trades" | "quests" | "market" | "panel" | "account" | "look" | "tick" | "calendar" | "pause" | "wrap";
 
 export interface Nudge {
   /** What is not repeated: «plan», «reminder:abc», «news:id». */
@@ -41,6 +43,15 @@ export interface NudgeFacts {
   entries?: { id: string; text: string; at: string }[];
   /** How many own entries wait tomorrow, and the first of them. */
   tomorrow?: { n: number; text: string } | null;
+  /** Status of the trading day; null: the person has not touched it. */
+  status?: DayStatus | null;
+  /** Used share of the day plan's own loss limit, percent. */
+  planLossPct?: number | null;
+  /** Losses in a row today. */
+  streak?: number;
+  /** Trades opened today and how many the plan has. */
+  tradesToday?: number;
+  maxTrades?: number | null;
 }
 
 const MIN = 60_000;
@@ -49,7 +60,6 @@ export const LATER_MS = 30 * MIN;
 const GAP: Record<CompanionSettings["often"], number> = { rare: 150 * MIN, normal: 50 * MIN, often: 20 * MIN };
 /** The same soft remark in one day. */
 const TIMES: Record<CompanionSettings["often"], number> = { rare: 1, normal: 2, often: 3 };
-const LIMIT_FROM = 70;
 
 export const reminderDue = (r: CompanionReminder, facts: Pick<NudgeFacts, "minute" | "weekday">) => {
   const [h, m] = r.at.split(":").map(Number);
@@ -62,7 +72,9 @@ export function candidates(settings: CompanionSettings, state: CompanionState, f
   const out: Nudge[] = [];
   const add = (key: string, id: NudgeId, mood: CompanionMood, actions: NudgeAction[], params: Nudge["params"] = {}) => out.push({ key, id, mood, actions, params });
   if (!state.met) add("hello", "hello", "talk", ["panel", "look"]);
-  if (f.limitPct !== null && f.limitPct >= LIMIT_FROM) add("limit", "limit", "alert", ["account", "later"], { pct: Math.floor(f.limitPct) });
+  // while the day is paused or closed the person has already stopped: nothing more about losses, sessions and trades
+  const working = f.status !== "paused" && f.status !== "closed", used = Math.max(f.limitPct ?? 0, f.planLossPct ?? 0);
+  if (working && used >= LIMIT_FROM) add("limit", "limit", "alert", ["pause", "wrap", "later"], { pct: Math.floor(used) });
   for (const r of [...settings.reminders].sort((a, b) => a.at.localeCompare(b.at)))
     if (reminderDue(r, f) && !reminderDone(state, f.day, r.id)) add(`reminder:${r.id}`, "reminder", "wait", ["done", "later"], { text: r.text, id: r.id });
   for (const e of f.entries ?? []) {
@@ -72,8 +84,11 @@ export function candidates(settings: CompanionSettings, state: CompanionState, f
   const toNews = f.news ? Math.ceil((f.news.at - f.now) / MIN) : null;
   if (f.news && toNews !== null && toNews > 0 && toNews <= 20) add(`news:${f.news.id}`, "news", "alert", ["market", "later"], { title: f.news.title, min: toNews });
   const toSession = f.session ? Math.ceil((f.session.at - f.now) / MIN) : null;
-  if (f.trading && f.session && toSession !== null && toSession > 0 && toSession <= 10) add(`session:${f.session.id}`, "session", "talk", ["gate", "later"], { session: f.session.id, min: toSession });
-  if (f.trading && !f.hasPlan && f.minute >= 7 * 60 && f.minute < 20 * 60) add("plan", "plan", "wait", ["plan", "later"]);
+  if (working && (f.streak ?? 0) >= STREAK_FROM) add(`streak:${f.streak}`, "streak", "wait", ["pause", "wrap", "later"], { n: f.streak! });
+  if (working && f.maxTrades && (f.tradesToday ?? 0) >= f.maxTrades) add("cap", "cap", "wait", ["wrap", "later"], { n: f.tradesToday!, max: f.maxTrades });
+  if (working && f.trading && f.session && toSession !== null && toSession > 0 && toSession <= 10) add(`session:${f.session.id}`, "session", "talk", ["gate", "later"], { session: f.session.id, min: toSession });
+  if (f.status !== "closed" && f.trading && !f.hasPlan && f.minute >= 7 * 60 && f.minute < 20 * 60) add("plan", "plan", "wait", ["plan", "later"]);
+  if ((f.status === "active" || f.status === "paused") && f.minute >= 20 * 60) add("wrap", "wrap", "talk", ["wrap", "later"]);
   if (f.tomorrow && f.minute >= 20 * 60) add("tomorrow", "tomorrow", "talk", ["calendar", "later"], { n: f.tomorrow.n, text: f.tomorrow.text });
   if (f.unreviewed > 0) add("review", "review", "wait", ["trades", "later"], { n: f.unreviewed });
   if (!f.rest && f.questsOpen > 0 && f.minute >= 17 * 60 && f.minute < 23 * 60) add("quests", "quests", "talk", ["quests", "later"], { n: f.questsOpen });
@@ -82,7 +97,7 @@ export function candidates(settings: CompanionSettings, state: CompanionState, f
 
 /** What the person wrote down for themselves: it is said on a quiet day too, until it is done. */
 export const isOwn = (id: NudgeId) => id === "reminder" || id === "entry";
-const URGENT: ReadonlySet<NudgeId> = new Set<NudgeId>(["hello", "limit", "news", "session", "tomorrow"]);
+const URGENT: ReadonlySet<NudgeId> = new Set<NudgeId>(["hello", "limit", "streak", "cap", "news", "session", "tomorrow"]);
 
 /** The one thing to say now, or nothing. */
 export function pickNudge(settings: CompanionSettings, state: CompanionState, f: NudgeFacts, quiet = false): Nudge | null {

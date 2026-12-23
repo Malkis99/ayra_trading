@@ -39,3 +39,30 @@ test("Companion of an account: own profile, own look, nothing for the next accou
   await expect(panel.getByTestId("companion-person")).toContainText(second);
   await expect(panel).not.toContainText(first);
 });
+
+// COMPANION-02: the trading day is a part of the account's Journal; the next account of this browser gets none of it
+test("The trading day of an account: kept in its own journal, empty for the next account", async ({ page, request }) => {
+  const panel = page.getByTestId("companion-panel"), day = page.getByTestId("companion-day");
+  const openDay = async () => { await page.goto("/quests"); await page.getByTestId("companion-open").click(); await panel.getByTestId("companion-day-open").click(); await expect(day).toBeVisible(); };
+  const userId = await account(page, request, `Da${Date.now() % 100000}`);
+  await openDay();
+  await day.getByTestId("companion-day-focus").fill("Focus of A");
+  await expect(day.getByTestId("companion-day-focus")).toBeEnabled();
+  await day.getByTestId("companion-day-focus-save").click();
+  await expect(day.getByTestId("companion-day-focus-save")).toHaveCount(0);
+  await day.getByTestId("companion-checklist-add").fill("Item of A");
+  await day.getByTestId("companion-checklist-add").press("Enter");
+  await expect(day.getByRole("checkbox", { name: "Item of A" })).toBeVisible();
+  const holders = () => page.evaluate(() => Object.keys(localStorage).filter((k) => localStorage.getItem(k)!.includes("Focus of A")));
+  expect((await holders()).every((k) => k.startsWith(`ayra:${userId}:`))).toBe(true);
+  expect(await holders()).toContain(`ayra:${userId}:ayra_journal_v1`);
+
+  await page.keyboard.press("Escape");
+  await page.getByTestId("sidebar-sign-out").click();
+  await page.waitForURL("**/login**");
+  await account(page, request, `Db${Date.now() % 100000}`);
+  await openDay();
+  await expect(day).toHaveAttribute("data-status", "none");
+  await expect(day.getByTestId("companion-day-focus")).toHaveValue("");
+  await expect(panel).not.toContainText("Item of A");
+});

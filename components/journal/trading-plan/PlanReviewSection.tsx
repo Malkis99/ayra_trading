@@ -3,18 +3,9 @@
 import React from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { useApp } from "@/lib/context";
+import { emptyDayReview } from "@/lib/journal/checklist";
 import { EMOTIONS_CATALOG, type DayReview, type TradingPlan } from "@/lib/journal/types";
 import type { DayPlanUpdate } from "./types";
-
-/** A fresh review for a plan that has none yet (unchanged legacy defaults: rating 0, followedPlan "yes" until confirmed). */
-export const emptyDayReview = (): DayReview => ({
-  rating: 0,
-  followedPlan: "yes",
-  emotions: [],
-  whatWorked: "",
-  whatToImprove: "",
-  lesson: "",
-});
 
 /** Applies a change to the day review, starting from an empty review when there is none. */
 export const updateDayReview = (update: DayPlanUpdate, updater: (prevReview: DayReview) => DayReview) =>

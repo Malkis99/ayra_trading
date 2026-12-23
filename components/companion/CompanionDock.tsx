@@ -17,6 +17,11 @@ import { useCompanion } from "@/lib/companion/use-companion";
 import { useCompanionFacts } from "@/lib/companion/use-facts";
 import { GAIT } from "@/lib/companion/walk";
 import { windowMessages } from "@/lib/companion/window-messages";
+import { AppStorage } from "@/lib/storage";
+import { dayMessages } from "@/lib/journal/day-messages";
+import { setDayStatus } from "@/lib/journal/trading-day";
+import { useDayPlan } from "@/lib/journal/use-day-plan";
+import type { DayStage } from "./DayPage";
 import { AlarmBell } from "./AlarmBell";
 import { accentStyle, ClosedEdge, CompanionPanel } from "./CompanionPanel";
 import { companionName, NudgeActions, nudgeText } from "./NudgeParts";
@@ -62,7 +67,9 @@ export function CompanionDock() {
   /** What the companion says in its window after a remark or a press. */
   const [opening, setOpening] = useState<Nudge | string | null>(null);
   const [resting, setResting] = useState(false);
-  const facts = useCompanionFacts(settings.on || tab !== null, desk);
+  const facts = useCompanionFacts(settings.on || tab !== null, desk, owner);
+  const day = useDayPlan(owner, facts?.now ?? Date.now());
+  const [stage, setStage] = useState<DayStage | null>(null);
   const t = companionMessages(lang), w = windowMessages(lang);
   const quiet = focusMode || desk.timer?.kind === "focus";
   const onProfile = pathname === "/profile"; // there it stands next to the person's character
@@ -166,7 +173,18 @@ export function CompanionDock() {
     if (action === "done" && facts && !updateState((s) => markDone(s, facts.day, id))) return failed();
     if (action === "tick" && facts && !updateDesk((d) => changeEntry(d, facts.day, id, { done: true }))) return failed();
     if (action === "later" && !updateState((s) => ({ ...s, later: { ...s.later, [nudge.key]: Date.now() + LATER_MS } }))) return failed();
+    if (action === "pause") {
+      void day.write((p) => setDayStatus(p, "paused")).then((out) => {
+        if (AppStorage.getActiveSpaceId() !== owner) return; // the answer belongs to the account that asked
+        const m = dayMessages(lang);
+        if (out !== "saved") return showToast(out === "stale" ? m.stale : m.failed);
+        setBubble(null);
+        showToast(formatString(m.move.saved, { status: m.status.paused }));
+      });
+      return;
+    }
     setBubble(null);
+    if (action === "wrap") { setStage("post"); return open("day"); }
     if (action === "gate" || action === "look" || action === "calendar") return open(action);
     if (action === "panel") { setOpening(nudge); return open("now"); }
     if ((action === "done" || action === "tick") && facts) {
@@ -224,7 +242,7 @@ export function CompanionDock() {
         )}
       </div>
       {settings.on && tab === null && <ClosedEdge store={store} facts={facts} onOpen={() => { setOpening(null); open(lastTab.current); }} />}
-      {tab && <CompanionPanel store={store} facts={facts} tab={tab} onTab={(next) => { setOpening(null); open(next); }} opening={typeof opening === "string" ? opening : opening && nudgeText(t, opening, settings, gameState.name)} onClose={() => setTab(null)} onAction={act} onPlaces={(ids) => (ids === "here" ? tour() : show(ids))} onTalk={() => setOpening(thoughtNow())} />}
+      {tab && <CompanionPanel store={store} day={day} stage={stage} facts={facts} tab={tab} onTab={(next) => { setOpening(null); setStage(null); open(next); }} opening={typeof opening === "string" ? opening : opening && nudgeText(t, opening, settings, gameState.name)} onClose={() => { setTab(null); setStage(null); }} onAction={act} onPlaces={(ids) => (ids === "here" ? tour() : show(ids))} onTalk={() => setOpening(thoughtNow())} />}
       <AlarmBell store={store} onDone={() => react("done", 2600)} />
     </>
   );

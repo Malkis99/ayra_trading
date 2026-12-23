@@ -11,9 +11,10 @@ import { getLocalDateString } from "@/lib/date-utils";
 import { mondayOfKey, tryAddDaysToKey } from "@/lib/day-key";
 import { AppStorage } from "@/lib/storage";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
+import { newDayPlan } from "@/lib/journal/checklist";
 import { shiftPlanDay } from "@/lib/journal/plan-workspace";
 import { validWeekStart } from "@/lib/journal/week-plan";
-import { ReliablePlanQueue, planDrafts, type PlanDraft, type PlanWriteState as PlanSaveState } from "@/lib/journal/plan-persistence";
+import { ReliablePlanQueue, planDrafts, registerPlanEditor, type PlanDraft, type PlanWriteState as PlanSaveState } from "@/lib/journal/plan-persistence";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import styles from "./TradingPlan.module.css";
 import { DailyPlanOverview } from "./DailyPlanOverview";
@@ -21,6 +22,7 @@ import { PlanBackupTools } from "./PlanBackupTools";
 import { PlanToolbar } from "./trading-plan/PlanToolbar";
 import { PlanWorkspaceNotices } from "./trading-plan/PlanWorkspaceNotices";
 import { PlanDayActions } from "./trading-plan/PlanDayActions";
+import { PlanDayLine } from "./trading-plan/PlanDayLine";
 import { PlanPrepConfirm } from "./trading-plan/PlanPrepConfirm";
 import { PlanBiasSection } from "./trading-plan/PlanBiasSection";
 import { PlanLevelsSection } from "./trading-plan/PlanLevelsSection";
@@ -34,14 +36,6 @@ import { WeekPlanEditor } from "./trading-plan/WeekPlanEditor";
 /** The week n days away, or the same week when that would leave the supported date range (0000-01-01 … 9999-12-31). */
 const shiftDay = (day: string, n: number) => { const next = tryAddDaysToKey(day, n); return validPlanDate(next) ? next : day; };
 const shiftWeek = (monday: string, n: number) => { const next = tryAddDaysToKey(monday, n); return next !== null && validWeekStart(next) ? next : monday; };
-
-export const STANDARD_CHECKLIST_KEYS = [
-  "bias_defined",
-  "key_levels_marked",
-  "events_checked",
-  "risk_limits_checked",
-  "ready_to_follow_plan",
-] as const;
 
 const subscribeSpace = (notify: () => void) => spaceTabChannel.subscribe(() => notify());
 export function TradingPlanTab() {
@@ -135,18 +129,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
 
   // Current Day Plan state
   const [dayPlan, setDayPlan] = useState<TradingPlan>(() => {
-    const existing = getTradingPlan(dayStr);
-    if (existing) return existing;
-    const nowIso = new Date().toISOString();
-    return {
-      date: dayStr,
-      bias: [],
-      levels: [],
-      events: [],
-      checklist: STANDARD_CHECKLIST_KEYS.map((key) => ({ key, done: false })),
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
+    return getTradingPlan(dayStr) ?? newDayPlan(dayStr);
   });
 
   // Current Week Plan state
@@ -204,8 +187,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     // Cloud/another tab can load a plan after mount. Never replace an unconfirmed local draft.
     if (dayRef.current.date === dayStr && dayQueue.hasPending()) return;
     const existing = getTradingPlan(dayStr);
-    const now = new Date().toISOString();
-    const plan = existing || { date: dayStr, bias: [], levels: [], events: [], checklist: STANDARD_CHECKLIST_KEYS.map(key => ({ key, done: false })), createdAt: now, updatedAt: now };
+    const plan = existing || newDayPlan(dayStr);
     dayQueue.observe(existing); dayRef.current = plan; setDayPlan(plan); setDaySaveState(existing ? "saved" : "idle");
   }, [dayStr, getTradingPlan, plans, dayQueue]);
   useEffect(() => {
@@ -221,7 +203,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     window.addEventListener("beforeunload", beforeUnload);
     const unbind = spaceTabChannel.subscribe(() => { if (AppStorage.getActiveSpaceId() !== scope) { dayQueue.stop(); weekQueue.stop(); } });
     const unregister = AppStorage.registerFlushHandler(async oldScope => { if (oldScope === scope) await flushPending(); });
-    return () => { mounted.current = false; unregister(); if (AppStorage.getActiveSpaceId() !== scope) { dayQueue.stop(); weekQueue.stop(); } window.removeEventListener("beforeunload", beforeUnload); void flushPending().finally(unbind); };
+    const leaveEditors = registerPlanEditor(scope, flushPending);
+    return () => { mounted.current = false; leaveEditors(); unregister(); if (AppStorage.getActiveSpaceId() !== scope) { dayQueue.stop(); weekQueue.stop(); } window.removeEventListener("beforeunload", beforeUnload); void flushPending().finally(unbind); };
   }, [flushPending, dayQueue, weekQueue, scope]);
   const updateDayPlan = useCallback((updater: (previous: TradingPlan) => TradingPlan) => {
     dayChosen.current = true;
@@ -362,6 +345,8 @@ function TradingPlanEditor({ scope }: { scope: string }) {
       {mode === "day" && (
         <div className="space-y-4">
           <PlanPrepConfirm plan={dayPlan} dayStr={dayStr} gameDay={gameDay} timezone={gameState.profile?.timezone} saved={!!getTradingPlan(dayStr)} update={updateDayPlan} />
+
+          <PlanDayLine plan={dayPlan} strategies={strategies} />
 
           <DailyPlanOverview plan={getTradingPlan(dayStr) ?? dayPlan} trades={trades} timezone={gameState.profile?.timezone} dict={dict} />
 

@@ -7,6 +7,8 @@ import { useJournal } from "@/lib/journal/context";
 import { calculatePropMetrics } from "@/lib/journal/prop";
 import { isTradeReviewed } from "@/lib/journal/backtest";
 import { getLocalDateString } from "@/lib/journal/stats";
+import { dayLoss, dayStatus, lossStreak, tradesOf, type DayLoss } from "@/lib/journal/trading-day";
+import { planShapeBroken } from "@/lib/journal/plan-validation";
 import type { TradeSession } from "@/lib/journal/types";
 import { useClock } from "@/lib/market/live-clock";
 import { clockOf, isForexOpen, MAIN_SESSIONS, sessionDefs, windowStatus, type MainSessionId } from "@/lib/market/sessions";
@@ -23,6 +25,10 @@ export interface CompanionFacts extends NudgeFacts {
   questsDone: number;
   questsTotal: number;
   tradesToday: number;
+  /** The day of the Journal: the date of today's plan. */
+  journalDay: string;
+  /** The day's loss against the plan's own limit; null: no such limit. */
+  planLoss: DayLoss | null;
   openSessions: { id: MainSessionId; start?: number; end: number }[];
   sessionIds: TradeSession[];
   /** The nearest important event within the last half hour or ahead. */
@@ -33,21 +39,27 @@ export interface CompanionFacts extends NudgeFacts {
   newsList?: { id: string; title: string; at: number; country: string; previous: string | null }[];
 }
 
-/** The person's day from saved data; null until the clock and the data are there. */
-export function useCompanionFacts(enabled: boolean, desk?: CompanionDesk): CompanionFacts | null {
+/**
+ * The person's day from saved data; null until the clock and the data of this very account are there. Every number is
+ * counted from the Journal's records by the Journal's own functions, nothing is kept here.
+ */
+export function useCompanionFacts(enabled: boolean, desk?: CompanionDesk, owner?: string): CompanionFacts | null {
   const now = useClock("minute");
   const { dict } = useApp();
   const { gameState, gameDay } = useGame();
-  const { accounts, trades, plans, ready } = useJournal();
+  const { accounts, trades, plans, ready, evidenceSnapshot } = useJournal();
+  const foreign = owner !== undefined && !!evidenceSnapshot && evidenceSnapshot.owner !== owner;
   const [market] = useMarketSettings();
   const { events, status: newsStatus } = useCompanionNews(enabled, now);
   const timezone = gameState.profile?.timezone;
   return useMemo(() => {
-    if (!enabled || !now || !ready) return null;
+    if (!enabled || !now || !ready || foreign) return null;
     const zone = displayTimeZone(timezone);
     const day = dayKeyInZone(new Date(now), zone);
     const [h, m] = clockOf(now, zone).split(":").map(Number);
     const journalDay = getLocalDateString(new Date(now), timezone);
+    const stored = plans.find((p) => p.date === journalDay) ?? null, plan = stored && !planShapeBroken(stored) ? stored : null;
+    const planLoss = dayLoss(plan, trades, accounts.filter((a) => !a.archivedAt), timezone, new Date(now));
     const quests = todaysQuests(gameState, gameDay).core;
     const open = quests.filter((q) => !gameState.completedQuestsToday[q.id] && !gameState.passedQuestsToday[q.id]);
     const defs = sessionDefs(market.sessions);
@@ -61,13 +73,13 @@ export function useCompanionFacts(enabled: boolean, desk?: CompanionDesk): Compa
     const near = timed.map((e) => ({ title: e.title, minutes: Math.round((e.at - now) / 60_000) })).filter((e) => e.minutes >= -30).sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0] ?? null;
     return {
       now, day, zone, minute: h * 60 + m, weekday: weekdayOfKey(day), trading: isForexOpen(now) && !gameState.isRestDay, rest: gameState.isRestDay,
-      hasPlan: plans.some((p) => p.date === journalDay),
+      hasPlan: stored !== null, journalDay, planLoss, planLossPct: planLoss?.pct ?? null, status: dayStatus(plan), streak: lossStreak(trades, journalDay, timezone), maxTrades: plan?.limits?.maxTrades ?? null,
       unreviewed: trades.filter((t) => t.status === "closed" && t.closedAt && now - Date.parse(t.closedAt) < 48 * 3_600_000 && !isTradeReviewed(t)).length,
       questsOpen: open.length, questsTotal: quests.length, questsDone: quests.filter((q) => gameState.completedQuestsToday[q.id]).length,
       limitPct: limits.length ? Math.max(...limits) : null, session: next, openSessions, sessionIds: openSessions.map((s) => s.id),
       entries: (desk?.days[day] ?? []).filter((e) => e.at && !e.done), tomorrow: later.length ? { n: later.length, text: later[0].text } : null, newsList: timed.filter((e) => e.at > now - 3_600_000),
       news: timed.filter((e) => e.at > now)[0] ?? null, nearNews: near, newsStatus,
-      tradesToday: trades.filter((t) => getLocalDateString(new Date(t.openedAt), timezone) === journalDay).length,
+      tradesToday: tradesOf(trades, journalDay, timezone).length,
     };
-  }, [enabled, now, ready, timezone, gameState, gameDay, accounts, trades, plans, market.sessions, events, newsStatus, dict, desk]);
+  }, [enabled, now, ready, foreign, timezone, gameState, gameDay, accounts, trades, plans, market.sessions, events, newsStatus, dict, desk]);
 }

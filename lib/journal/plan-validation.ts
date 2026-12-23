@@ -1,4 +1,4 @@
-import type {PlanLimits,RiskLimit,TradingPlan,WeekPlan} from './types';
+import {DAY_STATUSES,type PlanLimits,type RiskLimit,type TradingPlan,type WeekPlan} from './types';
 import type {PlanRecord} from './plan-persistence';
 import {validWeekStart,weekPlanValidation} from './week-plan';
 import {capProblem,countProblem,type LimitProblem} from './limit-problems';
@@ -21,6 +21,7 @@ const INSTANT=/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?
 const optionalInstant=(v:unknown)=>v===undefined||typeof v==='string'&&INSTANT.test(v)&&validPlanDate(v.slice(0,10))&&Number.isFinite(Date.parse(v));
 const DIRECTIONS:readonly unknown[]=['bullish','bearish','neutral'];
 const FOLLOWED:readonly unknown[]=['yes','partly','no'];
+const STATUSES:readonly unknown[]=DAY_STATUSES;
 /** A cap the limits form can render: exact unit and a finite number. Its range is checked separately. */
 const capShape=(v:unknown):v is RiskLimit=>v===undefined||obj(v)&&(v.type==='r'||v.type==='percent')&&finite(v.value);
 /** Limits the form can render. A wrong shape opens the record protected (code `limits`), never rewritten. */
@@ -37,7 +38,7 @@ export function dayLimitProblems(plan:TradingPlan):Partial<Record<'maxRiskPerTra
  return out;
 }
 /**
- * Error codes. Shape codes (date, structure, bias, levels, events, checklist, review, limits; week: weekStartDate,
+ * Error codes. Shape codes (date, structure, bias, levels, events, checklist, review, day, limits; week: weekStartDate,
  * goals, weekSections) make the record unreadable: the editor shows the protected message and never saves it.
  * Range codes (maxRiskPerTrade, maxDailyLoss, maxTrades; week: weekLimits) keep it editable; it is not saved until fixed.
  */
@@ -56,13 +57,16 @@ export function planValidation(record:PlanRecord):string[] {
   if(review!==undefined&&(!obj(review)||!Number.isInteger(review.rating)||(review.rating as number)<0||(review.rating as number)>5||!FOLLOWED.includes(review.followedPlan)
    ||!Array.isArray(review.emotions)||review.emotions.some(v=>typeof v!=='string')||!optionalText(review.whatWorked)||!optionalText(review.whatToImprove)||!optionalText(review.lesson)
    ||!optionalInstant(review.followedPlanConfirmedAt)||!optionalInstant(review.completedAt)))errors.push('review');
+  const day=r.day;
+  if(day!==undefined&&(!obj(day)||!STATUSES.includes(day.status)||day.changedAt===undefined||!optionalInstant(day.changedAt)||!optionalText(day.focus)||!optionalInstant(day.openCheckedAt)
+   ||day.setups!==undefined&&(!Array.isArray(day.setups)||day.setups.some(v=>typeof v!=='string'))))errors.push('day');
   if(!limitsShape(r.limits))errors.push('limits');
   else errors.push(...Object.keys(dayLimitProblems(record)));
  }else{if(!validWeekStart(record.weekStartDate))errors.push('weekStartDate');if(!Array.isArray(record.goals)||record.goals.some(item=>typeof item!=='string'))errors.push('goals');errors.push(...weekPlanValidation(record as WeekPlan));}
  for(const key of ['createdAt','updatedAt']as const)if(typeof record[key]!=='string'||!Number.isFinite(Date.parse(record[key]!)))errors.push(key);
  return errors;
 }
-const SHAPE_CODES={day:['structure','bias','levels','events','checklist','review','limits'],week:['weekStartDate','goals','weekSections']};
+const SHAPE_CODES={day:['structure','bias','levels','events','checklist','review','day','limits'],week:['weekStartDate','goals','weekSections']};
 /**
  * The record cannot be shown or edited: every screen shows the protected message (or nothing of it) and never saves it.
  * Range problems (limits out of range) are not shape errors: the editor shows them field by field.
