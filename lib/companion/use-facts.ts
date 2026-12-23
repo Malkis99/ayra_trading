@@ -15,7 +15,7 @@ import { todaysQuests } from "@/lib/quests-view";
 import { dayKeyInZone, weekdayOfKey } from "@/lib/day-key";
 import { displayTimeZone } from "@/lib/time-zone";
 import type { NudgeFacts } from "./nudges";
-import { useCompanionNews } from "./use-news";
+import { useCompanionNews, type NewsStatus } from "./use-news";
 
 export interface CompanionFacts extends NudgeFacts {
   zone: string;
@@ -26,6 +26,8 @@ export interface CompanionFacts extends NudgeFacts {
   sessionIds: TradeSession[];
   /** The nearest important event within the last half hour or ahead. */
   nearNews: { title: string; minutes: number } | null;
+  /** An empty `news` means «nothing soon» only when this is «ready». */
+  newsStatus: NewsStatus;
 }
 
 /** The person's day from saved data; null until the clock and the data are there. */
@@ -35,7 +37,7 @@ export function useCompanionFacts(enabled: boolean): CompanionFacts | null {
   const { gameState, gameDay } = useGame();
   const { accounts, trades, plans, ready } = useJournal();
   const [market] = useMarketSettings();
-  const events = useCompanionNews(enabled, now);
+  const { events, status: newsStatus } = useCompanionNews(enabled, now);
   const timezone = gameState.profile?.timezone;
   return useMemo(() => {
     if (!enabled || !now || !ready) return null;
@@ -59,8 +61,8 @@ export function useCompanionFacts(enabled: boolean): CompanionFacts | null {
       unreviewed: trades.filter((t) => t.status === "closed" && t.closedAt && now - Date.parse(t.closedAt) < 48 * 3_600_000 && !isTradeReviewed(t)).length,
       questsOpen: open.length, questsTotal: quests.length, questsDone: quests.filter((q) => gameState.completedQuestsToday[q.id]).length,
       limitPct: limits.length ? Math.max(...limits) : null, session: next, openSessions, sessionIds: openSessions.map((s) => s.id),
-      news: timed.filter((e) => e.at > now)[0] ?? null, nearNews: near,
+      news: timed.filter((e) => e.at > now)[0] ?? null, nearNews: near, newsStatus,
       tradesToday: trades.filter((t) => getLocalDateString(new Date(t.openedAt), timezone) === journalDay).length,
     };
-  }, [enabled, now, ready, timezone, gameState, gameDay, accounts, trades, plans, market.sessions, events, dict]);
+  }, [enabled, now, ready, timezone, gameState, gameDay, accounts, trades, plans, market.sessions, events, newsStatus, dict]);
 }

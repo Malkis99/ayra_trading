@@ -109,7 +109,7 @@ const account = { id: "a1", name: "Main", type: "personal", currency: "USD", sta
 const strategy = { id: "s1", name: "Own", color: "violet", tags: [], version: 1, createdAt: "2026-01-01T00:00:00Z", rules: [{ id: "r1", group: "entry", text: "Sweep", weight: "required" }, { id: "r2", group: "entry", text: "Extra", weight: "optional" }], riskLimit: { type: "percent", value: 1 }, allowedSessions: ["london"] } as Strategy;
 const plan = { date: DAY, bias: [{ instrument: "EURUSD", direction: "bullish" }], levels: [], events: [], checklist: [], limits: { maxTrades: 2 }, createdAt: "", updatedAt: "" } as TradingPlan;
 const input = (p: Partial<GateInput> = {}): GateInput => ({ account, strategy, instrument: "eurusd", direction: "long", entry: 1.1, stop: 1.09, target: 1.13, riskPercent: 1, ticks: { r1: true }, calm: true, ...p });
-const ctx = (p: Partial<GateContext> = {}): GateContext => ({ now: NOW, timezone: "UTC", trades: [], tradesToday: 0, bundle: null, plan, sessions: ["london"], news: null, ...p });
+const ctx = (p: Partial<GateContext> = {}): GateContext => ({ now: NOW, timezone: "UTC", trades: [], tradesToday: 0, bundle: null, plan, sessions: ["london"], news: null, newsStatus: "ready", ...p });
 const gaps = (i: GateInput, c: GateContext) => gateGaps(checkGate(i, c)).map((r) => r.key);
 const bundleWith = (rules: Partial<RiskRule>[]): RiskBundle => ({
   ...emptyRiskBundle(),
@@ -158,9 +158,9 @@ describe("before the trade", () => {
   });
   it("has words for every row in both languages, without unfilled places", () => {
     const rows = [
-      ...checkGate(input({ stop: undefined, target: undefined, riskPercent: undefined, calm: false, ticks: {} }), ctx({ plan: null, sessions: [], tradesToday: 5, news: { title: "CPI", minutes: 5 } })),
+      ...checkGate(input({ stop: undefined, target: undefined, riskPercent: undefined, calm: false, ticks: {} }), ctx({ plan: null, newsStatus: "unknown", sessions: [], tradesToday: 5, news: { title: "CPI", minutes: 5 } })),
       ...checkGate(input({ stop: 1.2, riskPercent: 3 }), ctx({ bundle: bundleWith([{ kind: "minRR", value: 4, unit: "ratio" }, { kind: "lossStop", value: 1, unit: "count" }]), tradesToday: 5, news: { title: "CPI", minutes: -5 } })), ...checkGate(input(), ctx()),
-      ...checkGate(input({ instrument: "XAUUSD" }), ctx()),
+      ...checkGate(input({ instrument: "XAUUSD", entry: undefined }), ctx({ newsStatus: "loading" })),
     ];
     for (const row of rows) {
       const ru = rowText(companionRu, row, "ru"), en = rowText(companionEn, row, "en");

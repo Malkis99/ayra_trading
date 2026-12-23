@@ -8,7 +8,7 @@ import { cn } from "@/components/ui/cn";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { formatString } from "@/lib/i18n";
-import { AppStorage } from "@/lib/storage";
+import { saveTradeDraft } from "@/lib/storage/companion";
 import { useJournal } from "@/lib/journal/context";
 import { defaultAccountId } from "@/lib/journal/preferences";
 import { getLocalDateString } from "@/lib/journal/stats";
@@ -20,7 +20,6 @@ import { checkGate, gateGaps, manualRules, parseNumber, skipReason, type GateRow
 import type { CompanionMessages } from "@/lib/companion/messages";
 import type { CompanionFacts } from "@/lib/companion/use-facts";
 
-const DRAFT_KEY = "ayra_trade_draft"; // the trade form's own draft (components/AddTradeModal.tsx)
 const ICONS: Record<GateState, React.ReactNode> = {
   ok: <Check size={15} className="text-success" aria-hidden="true" />, no: <X size={15} className="text-danger" aria-hidden="true" />,
   warn: <AlertTriangle size={15} className="text-vi" aria-hidden="true" />, info: <Info size={15} className="text-mu" aria-hidden="true" />,
@@ -38,11 +37,12 @@ export function rowText(t: CompanionMessages, row: GateRow, lang: string): strin
     if (row.state === "info") return formatString(t.unknown, params);
   }
   if (row.id === "rule" && !params.text) params.text = kinds[row.params.kind as RiskKind] ?? "";
-  return formatString(t.rows[row.id][row.state === "ok" || row.state === "info" ? 0 : 1], params);
+  const text = formatString(t.rows[row.id][row.state === "ok" || row.state === "info" ? 0 : 1], params);
+  return row.id === "prop" && row.params.open ? `${text} (${t.propOpen})` : text;
 }
 
 /** «Before the trade»: the person's own rules, side by side with what they are about to do. */
-export function GateTab({ t, facts, onClose, onResult }: { t: CompanionMessages; facts: CompanionFacts; onClose: () => void; onResult: (fits: boolean | null) => void }) {
+export function GateTab({ t, owner, facts, onClose, onResult }: { t: CompanionMessages; /** The space this form was filled for. */ owner: string; facts: CompanionFacts; onClose: () => void; onResult: (fits: boolean | null) => void }) {
   const { lang, setAddTradeModalOpen, showToast } = useApp();
   const { gameState, recordNoTrade } = useGame();
   const { accounts, trades, strategies, noTrades, preferences, lastSelectedAccountId, lastSelectedInstrument, getTradingPlan, saveNoTrade } = useJournal();
@@ -66,7 +66,7 @@ export function GateTab({ t, facts, onClose, onResult }: { t: CompanionMessages;
 
   const rows = !account ? [] : checkGate(
     { account, strategy, instrument, direction, entry: parseNumber(form.entry), stop: parseNumber(form.stop), target: parseNumber(form.target), riskPercent: parseNumber(form.risk), ticks, calm },
-    { now: facts.now, timezone: facts.zone, trades, tradesToday: trades.filter((x) => x.accountId === account.id && getLocalDateString(new Date(x.openedAt), gameState.profile?.timezone) === day).length, bundle: risk?.bundle ?? null, plan, sessions: facts.sessionIds, news: facts.nearNews }
+    { now: facts.now, timezone: facts.zone, trades, tradesToday: trades.filter((x) => x.accountId === account.id && getLocalDateString(new Date(x.openedAt), gameState.profile?.timezone) === day).length, bundle: risk?.bundle ?? null, plan, sessions: facts.sessionIds, news: facts.nearNews, newsStatus: facts.newsStatus }
   );
   const gaps = gateGaps(rows);
   const fits = touched && gaps.length === 0;
@@ -81,15 +81,15 @@ export function GateTab({ t, facts, onClose, onResult }: { t: CompanionMessages;
     <Input label={label} inputMode="decimal" autoComplete="off" value={form[key]} onChange={(e) => { setTouched(true); setForm({ ...form, [key]: e.target.value }); }} data-testid={`companion-gate-${key}`} />
   );
   const record = () => {
-    if (AppStorage.getItem(DRAFT_KEY)) showToast(g.draftKept);
-    else {
-      const plain = (raw: string) => { const n = parseNumber(raw); return n === undefined ? "" : String(n); };
-      AppStorage.setItem(DRAFT_KEY, JSON.stringify({
-        activeTradeId: `tr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`, accountId: account.id, instrument: instrument.trim().toUpperCase(), direction, openedAt: toLocalDateTime(new Date()), closedAt: "",
-        pnlInput: "", rInput: "", rMode: "auto", riskPercentInput: plain(form.risk), entryPrice: plain(form.entry), exitPrice: "", stopLoss: plain(form.stop), takeProfit: plain(form.target), size: "", fees: "", riskAmount: "", session: "",
-        emotions: [], entryReason: "", mistakes: [], executionRating: 0, notes: "", strategyId: strategy?.id ?? "", ruleChecks: Object.fromEntries((strategy?.rules ?? []).map((r) => [r.id, ticks[r.id] ? "passed" : "failed"])), attachmentIds: [],
-      }));
-    }
+    const plain = (raw: string) => { const n = parseNumber(raw); return n === undefined ? "" : String(n); };
+    const saved = saveTradeDraft(owner, {
+      activeTradeId: `tr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`, accountId: account.id, instrument: instrument.trim().toUpperCase(), direction, openedAt: toLocalDateTime(new Date()), closedAt: "",
+      pnlInput: "", rInput: "", rMode: "auto", riskPercentInput: plain(form.risk), entryPrice: plain(form.entry), exitPrice: "", stopLoss: plain(form.stop), takeProfit: plain(form.target), size: "", fees: "", riskAmount: "", session: "",
+      emotions: [], entryReason: "", mistakes: [], executionRating: 0, notes: "", strategyId: strategy?.id ?? "", ruleChecks: Object.fromEntries((strategy?.rules ?? []).map((r) => [r.id, ticks[r.id] ? "passed" : "failed"])), attachmentIds: [],
+    });
+    // an empty form instead of what was typed would be a loss: the check stays open
+    if (saved === "failed") return showToast(g.draftFailed);
+    if (saved === "kept") showToast(g.draftKept);
     onClose();
     setAddTradeModalOpen(true);
   };

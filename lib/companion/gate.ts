@@ -6,6 +6,7 @@ import { getPhaseTrades, predictPreTradeUsage } from "@/lib/journal/prop";
 import { plannedRR } from "@/lib/journal/professional-trades";
 import type { Account, NoTradeReason, Strategy, Trade, TradeDirection, TradeSession, TradingPlan } from "@/lib/journal/types";
 import { chosenBias } from "@/lib/journal/types";
+import type { NewsStatus } from "./use-news";
 
 /**
  * «Before the trade»: compares what the person is about to do with the person's OWN rules (risk system, prop limits,
@@ -13,7 +14,7 @@ import { chosenBias } from "@/lib/journal/types";
  * the person. Not financial advice.
  */
 export type GateState = "ok" | "no" | "warn" | "info";
-export type GateId = "stop" | "stopSide" | "target" | "rr" | "risk" | "planRisk" | "planTrades" | "strategyRisk" | "session" | "system" | "prop" | "news" | "bias" | "noPlan" | "rule" | "calm";
+export type GateId = "stop" | "stopSide" | "stopNoEntry" | "target" | "rr" | "risk" | "planRisk" | "planTrades" | "strategyRisk" | "session" | "system" | "prop" | "news" | "newsUnknown" | "newsLoading" | "bias" | "noPlan" | "rule" | "calm";
 export interface GateRow {
   id: GateId;
   key: string;
@@ -45,6 +46,8 @@ export interface GateContext {
   sessions: TradeSession[];
   /** Minutes to (or after, negative) the nearest important event. */
   news: { title: string; minutes: number } | null;
+  /** Anything but «ready»: the absence of news is not known. */
+  newsStatus: NewsStatus;
 }
 
 const num = (v: number | undefined): v is number => typeof v === "number" && Number.isFinite(v);
@@ -82,7 +85,10 @@ export function checkGate(input: GateInput, ctx: GateContext): GateRow[] {
 
   if (!num(stop)) add("stop", "no");
   else if (num(entry) && (input.direction === "long" ? stop >= entry : stop <= entry)) add("stopSide", "no");
-  else add("stop", "ok");
+  else {
+    add("stop", "ok");
+    if (!num(entry)) add("stopNoEntry", "info");
+  }
   const rr = plannedRR({ direction: input.direction, entryPrice: entry, stopLoss: stop, takeProfit: target });
   if (rr !== null) {
     if (!rules.some((r) => r.kind === "minRR" && r.mode === "automatic")) add("rr", "info", { rr: Math.round(rr * 100) / 100 });
@@ -117,9 +123,14 @@ export function checkGate(input: GateInput, ctx: GateContext): GateRow[] {
     }
   }
   const usage = predictPreTradeUsage(account, account.propRules ? getPhaseTrades(ctx.trades, account.propRules, account.id) : [], riskMoney(account, ctx.trades, riskPercent) ?? 0, undefined, new Date(ctx.now));
-  if (usage) add("prop", usage.worstStatus === "reached" ? "no" : usage.worstStatus === "close" ? "warn" : "ok", { pct: Math.round(usage.maxUsedPct) });
+  if (usage) add("prop", usage.worstStatus === "reached" ? "no" : usage.worstStatus === "close" ? "warn" : "ok", {
+    pct: Math.round(usage.maxUsedPct),
+    // the forecast is built from closed trades only (lib/journal/prop.ts)
+    open: ctx.trades.filter((t) => t.accountId === account.id && t.status === "open").length,
+  });
 
   if (ctx.news && Math.abs(ctx.news.minutes) <= NEWS_WINDOW) add("news", "no", { title: ctx.news.title, min: Math.abs(ctx.news.minutes), past: ctx.news.minutes < 0 ? 1 : 0 });
+  if (ctx.newsStatus !== "ready") add(ctx.newsStatus === "unknown" ? "newsUnknown" : "newsLoading", "warn");
 
   if (!ctx.plan) add("noPlan", "warn");
   else if (instrument) {

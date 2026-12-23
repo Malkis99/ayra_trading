@@ -18,12 +18,22 @@ export const parseCompanion = (raw: string | null) => normalizeCompanion(parse(r
 export const parseCompanionState = (raw: string | null) => normalizeState(parse(raw));
 
 const read = (owner: string, key: string) => (typeof window !== "undefined" && AppStorage.getActiveSpaceId() === owner ? AppStorage.getItem(key) : null);
+/** True only when the owner's space is active and the value is really there: a full memory does not throw or report itself. */
+const writeVerified = (owner: string, key: string, raw: string) => AppStorage.guardedSetItem(key, raw, owner) && read(owner, key) === raw;
 function write(owner: string, key: string, value: object): boolean {
   if (typeof window === "undefined" || AppStorage.getActiveSpaceId() !== owner) return false;
-  const raw = JSON.stringify({ version: 1, ...value });
-  if (!AppStorage.guardedSetItem(key, raw, owner) || read(owner, key) !== raw) return false;
+  if (!writeVerified(owner, key, JSON.stringify({ version: 1, ...value }))) return false;
   window.dispatchEvent(new Event(COMPANION_EVENT));
   return true;
+}
+
+/** The trade form's own draft (components/AddTradeModal.tsx), filled once from «Before the trade». */
+export const TRADE_DRAFT_KEY = "ayra_trade_draft";
+/** «kept»: the person already has a draft and it stays as it is. */
+export function saveTradeDraft(owner: string, draft: object): "saved" | "kept" | "failed" {
+  if (typeof window === "undefined" || AppStorage.getActiveSpaceId() !== owner) return "failed";
+  if (read(owner, TRADE_DRAFT_KEY)) return "kept";
+  return writeVerified(owner, TRADE_DRAFT_KEY, JSON.stringify(draft)) ? "saved" : "failed";
 }
 
 export const companionStorage = {

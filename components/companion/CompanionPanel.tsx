@@ -78,7 +78,7 @@ function NowTab({ t, store, facts, onAction, onClose }: { t: CompanionMessages; 
         <Fact label={n.trades} value={String(facts.tradesToday)} href="/journal?tab=trades" onClose={onClose} />
         {facts.limitPct !== null ? <Fact label={n.limit} value={formatString(n.limitUsed, { pct: Math.round(facts.limitPct) })} href="/journal?tab=accounts" onClose={onClose} warn={facts.limitPct >= 80} /> : <Fact label={n.review} value={String(facts.unreviewed)} href="/journal?tab=trades" onClose={onClose} />}
         <Fact label={n.session} value={session} href="/market" onClose={onClose} />
-        <Fact label={n.news} value={facts.news ? formatString(n.newsAt, { title: facts.news.title, time: time(facts.news.at) }) : n.newsNone} href="/market?tab=calendar" onClose={onClose} />
+        <Fact label={n.news} value={facts.news ? formatString(n.newsAt, { title: facts.news.title, time: time(facts.news.at) }) : facts.newsStatus === "ready" ? n.newsNone : facts.newsStatus === "unknown" ? n.newsUnknown : n.newsLoading} href="/market?tab=calendar" onClose={onClose} />
       </div>
     </div>
   );
@@ -89,6 +89,7 @@ function RemindersTab({ t, store, facts }: { t: CompanionMessages; store: Store;
   const r = t.reminders, { settings, state, update, updateState } = store;
   const [text, setText] = useState(""), [at, setAt] = useState("09:00"), [days, setDays] = useState<number[]>([]);
   const next = normalizeReminder({ id: `r_${Date.now().toString(36)}_${settings.reminders.length}`, text, at, days });
+  const check = (saved: boolean) => { if (!saved) showToast(t.look.failed); };
   const full = settings.reminders.length >= REMINDER_LIMIT;
   const add = (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,9 +121,9 @@ function RemindersTab({ t, store, facts }: { t: CompanionMessages; store: Store;
               const done = reminderDone(state, facts.day, x.id);
               return (
                 <li key={x.id} className="flex items-center gap-2 rounded-xl border border-line bg-s1/70 p-2" data-testid="companion-reminder">
-                  <button type="button" aria-pressed={done} aria-label={`${r.done}: ${x.text}`} title={r.done} onClick={() => updateState((s) => markDone(s, facts.day, x.id, !done))} className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", done ? "border-success/60 bg-success/15 text-success" : "border-edge text-mu hover:text-tx")}><Check size={16} aria-hidden="true" /></button>
+                  <button type="button" aria-pressed={done} aria-label={`${r.done}: ${x.text}`} title={r.done} onClick={() => check(updateState((s) => markDone(s, facts.day, x.id, !done)))} className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", done ? "border-success/60 bg-success/15 text-success" : "border-edge text-mu hover:text-tx")}><Check size={16} aria-hidden="true" /></button>
                   <span className="min-w-0 flex-1"><span className={cn("block break-words text-sm", done ? "text-mu" : "text-tx")}>{x.text}</span><span className="block text-[11px] text-mu">{x.at} · {x.days.length ? x.days.map((d) => t.weekdays[d]).join(", ") : r.everyDay}</span></span>
-                  <button type="button" aria-label={`${r.remove}: ${x.text}`} title={r.remove} onClick={() => update({ reminders: settings.reminders.filter((y) => y.id !== x.id) })} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-mu hover:bg-s2 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"><Trash2 size={16} aria-hidden="true" /></button>
+                  <button type="button" aria-label={`${r.remove}: ${x.text}`} title={r.remove} onClick={() => check(update({ reminders: settings.reminders.filter((y) => y.id !== x.id) }))} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-mu hover:bg-s2 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"><Trash2 size={16} aria-hidden="true" /></button>
                 </li>
               );
             })}
@@ -142,7 +143,7 @@ function SettingsTab({ t, store, facts }: { t: CompanionMessages; store: Store; 
       <Segmented<CompanionManner> label={s.manner} value={settings.manner} onChange={(manner) => save({ manner })} options={COMPANION_MANNERS.map((value) => ({ value, label: t.manners[value], tone: "neutral" }))} />
       <Toggle label={s.talks} description={s.talksHint} checked={settings.talks} onChange={(talks) => save({ talks })} />
       {settings.talks && <Segmented<CompanionOften> label={s.often} value={settings.often} onChange={(often) => save({ often })} options={COMPANION_OFTEN.map((value) => ({ value, label: t.often[value], tone: "neutral" }))} />}
-      <Toggle label={s.quiet} description={s.quietHint} checked={state.mute === facts.day} onChange={(on) => updateState((x) => setMute(x, facts.day, on))} />
+      <Toggle label={s.quiet} description={s.quietHint} checked={state.mute === facts.day} onChange={(on) => { if (!updateState((x) => setMute(x, facts.day, on))) showToast(t.look.failed); }} />
       <Toggle label={s.aloud} description={s.aloudHint} checked={settings.aloud} onChange={(aloud) => { save({ aloud }); if (aloud) speak(t.cheer[0], lang); }} />
       <Toggle label={s.on} description={s.onHint} checked={settings.on} onChange={(on) => save({ on })} />
     </div>
@@ -170,7 +171,7 @@ export function CompanionPanel({ store, facts, tab, onTab, opening, onClose, onA
         <Tabs idPrefix="companion" label={t.tabs.label} value={tab} onChange={onTab} items={TABS.map((id) => ({ id, label: t.tabs[id as keyof typeof t.tabs] }))} />
         <div role="tabpanel" id={`companion-panel-${tab}`} aria-labelledby={`companion-tab-${tab}`}>
           {tab === "now" && <NowTab t={t} store={store} facts={facts} onAction={onAction} onClose={onClose} />}
-          {tab === "gate" && <GateTab t={t} facts={facts} onClose={onClose} onResult={setFits} />}
+          {tab === "gate" && <GateTab t={t} owner={store.owner} facts={facts} onClose={onClose} onResult={setFits} />}
           {tab === "reminders" && <RemindersTab t={t} store={store} facts={facts} />}
           {tab === "look" && <CompanionLook />}
           {tab === "settings" && <SettingsTab t={t} store={store} facts={facts} />}

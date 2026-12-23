@@ -106,20 +106,19 @@ export function CompanionDock() {
   }, [bubble]);
 
   const act = (action: NudgeAction, nudge: Nudge) => {
-    setBubble(null);
     hush();
+    // success is said, and the remark closed, only after it was really saved
+    if (action === "done" && facts && !updateState((s) => markDone(s, facts.day, String(nudge.params.id)))) return showToast(t.look.failed);
+    if (action === "later" && !updateState((s) => ({ ...s, later: { ...s.later, [nudge.key]: Date.now() + LATER_MS } }))) return showToast(t.look.failed);
+    setBubble(null);
     if (action === "gate") return setTab("gate");
     if (action === "look") return setTab("look");
     if (action === "panel") { setOpening(nudge); return setTab("now"); }
     if (action === "done" && facts) {
-      updateState((s) => markDone(s, facts.day, String(nudge.params.id)));
       react("done", 2400);
       return showToast(t.cheer[COMPANION_MANNERS.indexOf(settings.manner)]);
     }
-    if (action === "later") {
-      updateState((s) => ({ ...s, later: { ...s.later, [nudge.key]: Date.now() + LATER_MS } }));
-      return showToast(t.laterOk);
-    }
+    if (action === "later") return showToast(t.laterOk);
     setTab(null); // a link to a page
   };
 
