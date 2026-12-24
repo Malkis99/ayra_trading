@@ -11,6 +11,7 @@ import { formatString } from "@/lib/i18n";
 import { addItem, CHECKLIST_TEXT, itemRef, removeItem, renameItem, STANDARD_CHECKLIST_KEYS, tickItem } from "@/lib/journal/checklist";
 import { useJournal } from "@/lib/journal/context";
 import { dayMessages } from "@/lib/journal/day-messages";
+import { closedOnDay, sumR } from "@/lib/journal/overview";
 import { planShapeBroken } from "@/lib/journal/plan-validation";
 import { planDayFacts } from "@/lib/journal/plan-workspace";
 import { calculatePropMetrics } from "@/lib/journal/prop";
@@ -101,7 +102,7 @@ export function DayPage({ w, facts, go, leave, day, asked }: PageProps & { day: 
   const status = dayStatus(plan), current: DayStatus = status ?? "prep", stage = chosen ?? STAGE[current];
   const active = accounts.filter((a) => !a.archivedAt), open = trades.filter((x) => x.status === "open");
   const counted = tradesOf(trades, date, zone), mine = dayTrades(trades, date, zone), fact = plan ? planDayFacts(plan, trades, zone) : null;
-  const netR = counted.reduce((sum, x) => sum + (typeof x.rMultiple === "number" ? x.rMultiple : 0), 0);
+  const closed = closedOnDay(trades, date, zone), result = sumR(closed);
   const steps = readiness(plan, open.length), ready = READY_STEPS.filter((s) => steps[s]).length;
   const none = "–", noText = m.limits.none;
 
@@ -118,7 +119,7 @@ export function DayPage({ w, facts, go, leave, day, asked }: PageProps & { day: 
   const planFact = (
     <dl className="space-y-1.5" data-testid="companion-day-fact">
       {row(m.intra.trades, fact && fact.maxTrades !== null ? formatString(m.intra.used, { used: counted.length, max: fact.maxTrades }) : String(counted.length), !!fact?.isMaxTradesExceeded)}
-      {row(m.post.result, counted.length ? `${signed(netR)} R` : none)}
+      {row(m.post.result, closed.length > result.unknown ? `${signed(result.netR)} R` : none)}
       {row(m.limits.loss, limitText(plan?.limits?.maxDailyLoss, noText))}
       {row(m.post.list, plan ? formatString(m.intra.used, { used: plan.checklist.filter((x) => x.done).length, max: plan.checklist.length }) : none)}
     </dl>
@@ -187,7 +188,7 @@ export function DayPage({ w, facts, go, leave, day, asked }: PageProps & { day: 
           {facts.limitPct !== null && row(m.intra.prop, `${Math.round(facts.limitPct)}%`, facts.limitPct >= 80)}
           {row(m.intra.streak, String(streak))}
         </dl>
-        {!!loss?.carried && <p className="text-xs text-mu" data-testid="companion-day-carried">{formatString(m.intra.carried, { r: num(loss.carried) })}</p>}
+        {!!loss?.unknown && <p className="text-xs text-mu" data-testid="companion-day-unknown">{formatString(m.intra.unknownR, { n: loss.unknown })}</p>}
       </section>
       <section aria-label={m.intra.check} className={cn(block, "space-y-2")}><p className="text-xs text-mu">{m.intra.checkHint}</p><ChipButton strong onClick={() => go("gate")} className="w-full" data-testid="companion-day-gate">{m.intra.check}</ChipButton></section>
       <Head>{m.steps.open}</Head>
@@ -224,7 +225,7 @@ export function DayPage({ w, facts, go, leave, day, asked }: PageProps & { day: 
           <IconButton label={m.prev} disabled={i <= 0} className="disabled:opacity-30" onClick={() => setPicked(dates[i - 1])}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
           <div className="min-w-0 flex-1 text-center">
             <p className="text-xs text-mu">{now ? m.today : new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { day: "numeric", month: "long", weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`))}</p>
-            <p className="text-base font-semibold" role="status" data-testid="companion-day-status">{status || now ? m.status[current] : m.unset}{now && plan?.day && <span className="text-xs font-normal text-mu"> {formatString(m.at, { time: clockOf(Date.parse(plan.day.changedAt), facts.zone) })}</span>}</p>
+            <p className="text-base font-semibold" role="status" data-testid="companion-day-status">{status || now ? m.status[current] : m.unset}{now && plan?.day && Date.parse(plan.day.changedAt) <= Date.now() && <span className="text-xs font-normal text-mu"> {formatString(m.at, { time: clockOf(Date.parse(plan.day.changedAt), facts.zone) })}</span>}</p>
           </div>
           <IconButton label={m.next} disabled={i >= dates.length - 1} className="disabled:opacity-30" onClick={() => setPicked(dates[i + 1] === day.date ? null : dates[i + 1])}><ChevronRight size={16} aria-hidden="true" /></IconButton>
         </div>

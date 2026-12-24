@@ -42,7 +42,7 @@ export function DiaryPage({ t, w, facts, go, leave }: PageProps) {
 
   if (!active.length) return <div className={cn(block, "space-y-3")} data-testid="companion-diary"><p>{d.none}</p><Link href="/journal?tab=accounts" onClick={leave} className={chip(true)}>{d.create}</Link></div>;
 
-  const cur = account?.currency, daily = v.prop?.dailyLoss, used = daily ? Math.min(1, daily.usedPct / 100) : null, n = v.today.trades.length;
+  const cur = account?.currency, daily = v.prop?.dailyLoss, used = daily ? Math.min(1, daily.usedPct / 100) : null, n = v.today.closed.length > v.today.unknownR;
   const peak = Math.max(1e-9, ...v.rows.map((r) => Math.abs(r.totalR)));
   const none = "–";
   const cells: [string, string, string?][] = [
@@ -57,7 +57,7 @@ export function DiaryPage({ t, w, facts, go, leave }: PageProps) {
       <div className={cn(block, "flex items-center gap-4")}>
         {used !== null && <Gauge value={1 - used} text={`${Math.round((1 - used) * 100)}%`} tone={used >= 0.8 ? "danger" : used >= 0.5 ? "vi" : "success"} size={66} />}
         <div className="min-w-0 flex-1">
-          <p className={cn("text-lg font-semibold tabular-nums", tone(n ? v.today.netR : null))}>{n ? `${signed(v.today.netR)} R` : d.noTrades}</p>
+          <p className={cn("text-lg font-semibold tabular-nums", tone(n ? v.today.netR : null))}>{n ? `${signed(v.today.netR)} R` : v.today.trades.length || v.today.closed.length ? none : d.noTrades}</p>
           <p className="text-xs text-mu">{[v.prop && formatString(d.balance, { money: cash(v.prop.currentBalance, cur, lang) }), daily ? formatString(d.left, { money: cash(Math.max(0, daily.remainingMoney), cur, lang) }) : d.noLimit].filter(Boolean).join(", ")}</p>
         </div>
       </div>
