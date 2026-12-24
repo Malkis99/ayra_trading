@@ -12,6 +12,7 @@ import { mondayOfKey, tryAddDaysToKey } from "@/lib/day-key";
 import { AppStorage } from "@/lib/storage";
 import { spaceTabChannel } from "@/lib/auth/space-channel";
 import { newDayPlan } from "@/lib/journal/checklist";
+import { saveWithRules } from "@/lib/journal/day-plan-write";
 import { shiftPlanDay } from "@/lib/journal/plan-workspace";
 import { validWeekStart } from "@/lib/journal/week-plan";
 import { ReliablePlanQueue, planDrafts, registerPlanEditor, type PlanDraft, type PlanWriteState as PlanSaveState } from "@/lib/journal/plan-persistence";
@@ -137,7 +138,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
 
   // Current Day Plan state
   const [dayPlan, setDayPlan] = useState<TradingPlan>(() => {
-    return getTradingPlan(dayStr) ?? newDayPlan(dayStr);
+    return getTradingPlan(dayStr) ?? newDayPlan(dayStr, undefined, plans);
   });
 
   // Current Week Plan state
@@ -161,11 +162,11 @@ function TradingPlanEditor({ scope }: { scope: string }) {
   plansRef.current = plans;
   // Existing quest/achievement conditions and call arguments are unchanged.
   const savePlanAndCheck = useCallback((plan: TradingPlan) => {
-    const saved = saveTradingPlan(plan);
+    const saved = saveWithRules(plan, { today: getLocalDateString(new Date(), gameState.profile?.timezone), dates: plansRef.current.map(p => p.date), read: getTradingPlan, save: saveTradingPlan });
     checkAndClosePlanQuests(saved, trades);
     recordPlanAchievements([saved, ...plansRef.current.filter(p => p.date !== saved.date)]);
     return saved;
-  }, [saveTradingPlan, checkAndClosePlanQuests, recordPlanAchievements, trades]);
+  }, [saveTradingPlan, getTradingPlan, checkAndClosePlanQuests, recordPlanAchievements, trades, gameState.profile?.timezone]);
   const dayRef = useRef(dayPlan);
   const weekRef = useRef(weekPlanState);
   const writeDay = useRef(savePlanAndCheck); writeDay.current = plan => { if (!cloudFlagKnown) throw new Error("Cloud policy unknown; draft retained"); return savePlanAndCheck(plan); };
@@ -195,7 +196,7 @@ function TradingPlanEditor({ scope }: { scope: string }) {
     // Cloud/another tab can load a plan after mount. Never replace an unconfirmed local draft.
     if (dayRef.current.date === dayStr && dayQueue.hasPending()) return;
     const existing = getTradingPlan(dayStr);
-    const plan = existing || newDayPlan(dayStr);
+    const plan = existing || newDayPlan(dayStr, undefined, plans);
     dayQueue.observe(existing); dayRef.current = plan; setDayPlan(plan); setDaySaveState(existing ? "saved" : "idle");
   }, [dayStr, getTradingPlan, plans, dayQueue]);
   useEffect(() => {

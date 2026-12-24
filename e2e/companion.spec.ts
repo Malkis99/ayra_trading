@@ -497,3 +497,44 @@ for (const lang of ["ru", "en"] as const) for (const width of [360, 1440]) {
     expect(errors).toEqual([]);
   });
 }
+
+// COMPANION-06: an own item of the checklist as a rule for every day
+for (const [lang, width] of [["ru", 360], ["en", 1440]] as const) {
+  const m = lang === "ru" ? dayRu : dayEn;
+  test(`Daily rule ${lang} ${width}: made today, waiting unticked tomorrow, stopped from the plan`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const panel = page.getByTestId("companion-panel"), day = page.getByTestId("companion-day"), plan = page.getByTestId("trading-plan");
+    const openDay = async () => { await page.getByTestId("companion-open").click(); await panel.locator("#companion-tab-now").click(); await panel.getByTestId("companion-day-open").click(); await expect(day).toBeVisible(); };
+    await open(page, lang, width);
+    await openDay();
+    const list = day.getByTestId("companion-checklist");
+    await day.getByTestId("companion-checklist-add").fill("DXY 1");
+    await list.getByRole("button", { name: m.list.daily, exact: true }).click();
+    await list.getByRole("button", { name: m.list.addBtn, exact: true }).click();
+    await expect(list.getByRole("img", { name: m.list.dailyOn })).toBeVisible();
+    await list.getByRole("checkbox", { name: "DXY 1" }).click();
+    await expect(list.getByRole("checkbox", { name: "DXY 1" })).toBeChecked();
+    await list.scrollIntoViewIfNeeded();
+    await fits(page);
+    await shot(page, `daily-${lang}-${width}`);
+    // the next day
+    await page.clock.fastForward(24 * 3_600_000);
+    await page.reload();
+    await openDay();
+    await expect(day).toHaveAttribute("data-date", "2026-12-03");
+    await expect(list.getByRole("checkbox", { name: "DXY 1" })).not.toBeChecked();
+    await page.getByTestId("companion-day-plan").click();
+    if (await panel.isVisible()) await panel.getByRole("button", { name: lang === "ru" ? companionRu.close : companionEn.close, exact: true }).click();
+    const repeat = plan.getByRole("button", { name: `${m.list.daily}: DXY 1`, exact: true });
+    await expect(repeat).toHaveAttribute("aria-pressed", "true");
+    await repeat.click();
+    await expect(repeat).toHaveAttribute("aria-pressed", "false");
+    await page.clock.runFor(1000);
+    await fits(page);
+    await plan.locator("#plan-checklist").scrollIntoViewIfNeeded();
+    await shot(page, `daily-plan-${lang}-${width}`);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).plans.find((p: { date: string }) => p.date === "2026-12-03")?.checklist.at(-1).daily ?? null)).toBeNull();
+    expect(errors).toEqual([]);
+  });
+}

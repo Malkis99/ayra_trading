@@ -176,6 +176,10 @@ describe("the page", () => {
     fireEvent.click(within(row).getByRole("button", { name: insightRu.add }));
     await waitFor(() => expect(repo.getTradingPlan(DAY)?.checklist.at(-1)).toMatchObject({ text, done: false }));
     await waitFor(() => expect(within(row).getByText(insightRu.has)).toBeTruthy());
+    // and from there it can become a rule for every day
+    fireEvent.click(within(row).getByRole("button", { name: insightRu.daily }));
+    await waitFor(() => expect(within(row).getByText(insightRu.hasDaily)).toBeTruthy());
+    expect(repo.getTradingPlan(DAY)!.checklist.at(-1)).toMatchObject({ text, daily: true });
     expect(within(row).queryByRole("button")).toBeNull();
     expect(h.toast).toHaveBeenCalledWith(insightRu.added);
     // what goes better is only told

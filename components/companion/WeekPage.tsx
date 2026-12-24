@@ -9,7 +9,7 @@ import { insightMessages } from "@/lib/companion/insight-messages";
 import { findPatterns, MIN_GROUP, PATTERN_DAYS, weekSum, type Pattern } from "@/lib/companion/insights";
 import { addDaysToKey, mondayOfKey } from "@/lib/day-key";
 import { formatString } from "@/lib/i18n";
-import { addItem, CHECKLIST_TEXT } from "@/lib/journal/checklist";
+import { addItem, CHECKLIST_TEXT, DAILY_RULES, itemRef, repeatItem, rulesFull } from "@/lib/journal/checklist";
 import { useJournal } from "@/lib/journal/context";
 import { dayMessages } from "@/lib/journal/day-messages";
 import { resultDay } from "@/lib/journal/overview";
@@ -40,18 +40,23 @@ export function WeekPage({ t, facts, leave, day }: PageProps & { day: DayPlanSto
     const out = await day.write((plan) => (plan.checklist.some((i) => i.text === text) ? plan : addItem(plan, text)));
     showToast(out === "saved" ? m.added : dayMessages(lang)[out]);
   };
+  const makeDaily = async (text: string) => {
+    if (day.plan && rulesFull(day.plan)) return showToast(formatString(dayMessages(lang).list.dailyFull, { n: DAILY_RULES }));
+    const out = await day.write((plan) => { const i = plan.checklist.findIndex((x) => x.text === text); return i < 0 ? null : repeatItem(plan, itemRef(plan.checklist[i], i), true); });
+    showToast(out === "saved" ? m.dailyDone : dayMessages(lang)[out]);
+  };
   const row = (label: string, value: React.ReactNode, color?: string) => <div key={label} className="flex items-baseline justify-between gap-3"><dt className="text-xs text-mu">{label}</dt><dd className={cn("text-right text-sm font-semibold tabular-nums", color)}>{value}</dd></div>;
   const list = (rows: Pattern[], title: string, up: boolean) => rows.length > 0 && (
     <React.Fragment key={title}>
       <Head>{title}</Head>
       <ul className="space-y-1.5">
         {rows.map((p) => {
-          const rule = ruleOf(p), has = !!rule && !!day.plan?.checklist.some((i) => i.text === rule);
+          const rule = ruleOf(p), mine = rule ? day.plan?.checklist.find((i) => i.text === rule) : undefined;
           return (
             <li key={`${p.kind}|${p.key}`} data-pattern={p.kind} data-key={p.key} className={cn(block, "space-y-1.5")}>
               <p className="flex items-start gap-2 font-semibold">{up ? <TrendingUp size={16} className="mt-0.5 shrink-0 text-success" aria-hidden="true" /> : <TrendingDown size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />}<span className="min-w-0 break-words">{formatString(m.names[p.kind], { x: nameOf(p) })}</span></p>
               <p className="text-xs text-mu">{formatString(m.row, { avg: signed(p.avg), n: p.n, rest: signed(p.restAvg), restN: p.restN })} {p.steady ? m.steady : m.early}.</p>
-              {rule && (has ? <p className="text-xs text-mu" role="status">{m.has}</p> : <ChipButton disabled={!day.can} onClick={() => void add(rule)}>{m.add}</ChipButton>)}
+              {rule && (mine ? <div className="flex flex-wrap items-center gap-2"><p className="text-xs text-mu" role="status">{mine.daily ? m.hasDaily : m.has}</p>{!mine.daily && <ChipButton disabled={!day.can} onClick={() => void makeDaily(rule)}>{m.daily}</ChipButton>}</div> : <ChipButton disabled={!day.can} onClick={() => void add(rule)}>{m.add}</ChipButton>)}
             </li>
           );
         })}
