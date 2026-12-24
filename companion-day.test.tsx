@@ -22,7 +22,8 @@ import { planShapeBroken, planValidation } from "@/lib/journal/plan-validation";
 import { planDayFacts } from "@/lib/journal/plan-workspace";
 import { calculatePropMetrics } from "@/lib/journal/prop";
 import { LocalStorageJournalRepository } from "@/lib/journal/repository";
-import { summarizeToday } from "@/lib/journal/overview";
+import { filterTradesByPeriod, summarizeToday } from "@/lib/journal/overview";
+import { calculateCalendarMonth } from "@/lib/journal/stats";
 import { dayLoss, dayStatus, lastLesson, lossStreak, readiness, setDayStatus, setFocus, setFollowed, setLesson, SETUPS, toggleSetup, tradeGaps } from "@/lib/journal/trading-day";
 import type { Account, Trade, TradingPlan } from "@/lib/journal/types";
 import { useDayPlan, type DayPlanStore } from "@/lib/journal/use-day-plan";
@@ -398,9 +399,6 @@ describe("remarks of the audit of PR #316", () => {
     const d = dayLoss(p, [overnight()], [account()], "UTC", at)!;
     expect(d.used).toBeCloseTo(3); expect(d.pct).toBeCloseTo(150);
     expect(dayLoss(p, [overnight({ closedAt: "2026-12-22T22:00:00.000Z" })], [account()], "UTC", at)!.used).toBe(0);
-    const r = plan({ limits: { maxDailyLoss: { type: "r", value: 3 } } });
-    expect(dayLoss(r, [overnight(), loss("a", 9)], [account()], "UTC", at)).toMatchObject({ used: 1, carried: 3 }); // as in the Journal, the rest apart
-    expect(dayLoss(r, [loss("a", 9)], [account()], "UTC", at)!.carried).toBe(0);
   });
 
   it("CD-004: the risk of a new trade and the day's loss are counted from one balance", () => {
@@ -414,6 +412,59 @@ describe("remarks of the audit of PR #316", () => {
   it("CD-005: comes back to the day also when the clock was set back", () => {
     const done = { ...setDayStatus(plan(), "active", at), review: { ...setLesson(plan(), "x").review!, completedAt: new Date(NOW + 5000).toISOString() } };
     for (const status of ["active", "paused"] as const) expect(dayStatus(setDayStatus(done, status, at))).toBe(status);
+  });
+});
+
+describe("COMPANION-04: the result belongs to the day of closing", () => {
+  const night = loss("night", 9, { openedAt: "2026-12-22T20:00:00.000Z", rMultiple: -2, pnlMoney: -200, stopLoss: 1 }), at = new Date(NOW);
+  const later = trade("later", 8, { closedAt: "2026-12-24T09:00:00.000Z", rMultiple: 5 }), limits = { maxDailyLoss: { type: "r" as const, value: 3 }, maxTrades: 5 };
+  const input: GateInput = { account: account(), strategy: null, instrument: "XAUUSD", direction: "long", entry: 10, stop: 9, riskPercent: 1, ticks: {}, calm: true };
+
+  it("an overnight loss is in today's limit in R, in the remark and in the check of the next trade", async () => {
+    const repo = new LocalStorageJournalRepository();
+    repo.saveAccount(account());
+    for (const x of [night, loss("a", 10, { rMultiple: -0.5 })]) repo.saveTrade(x);
+    repo.saveTradingPlan(plan({ limits }));
+    render(app(<Page stage="intra" />, repo));
+    await waitFor(() => expect(seen.facts?.planLoss?.used).toBe(2.5));
+    expect(page().getByText("2.5 R из 3 R")).toBeTruthy();
+    expect(seen.facts!.tradesToday).toBe(1); // the entries are still counted by the day of opening
+    expect(candidates(DEFAULT_COMPANION, { ...EMPTY_STATE, met: true }, seen.facts!).map((n) => n.id)).toContain("limit");
+    fireEvent.click(page().getByRole("button", { name: dayRu.stages.post }));
+    expect(page().getByTestId("companion-day-fact").textContent).toContain("−2.5 R");
+    const row = checkGate(input, { now: NOW, timezone: "UTC", trades: repo.getTrades(), tradesToday: 1, bundle: null, plan: plan({ limits }), sessions: [], news: null, newsStatus: "ready" }).find((x) => x.id === "planLoss");
+    expect(row).toMatchObject({ state: "no", params: { pct: 117 } });
+  });
+
+  it("is the same number as in the Journal calendar, for every zone and also without a closing time", () => {
+    const rows = [night, later, loss("a", 23), loss("b", 1, { rMultiple: 0.25, result: "win" }), loss("c", 5, { closedAt: undefined }), trade("o", 7, { status: "open", closedAt: undefined, rMultiple: 9 })];
+    for (const zone of ["UTC", "Asia/Tbilisi", "America/New_York"]) {
+      const today = summarizeToday(rows, null, zone, at), cell = calculateCalendarMonth(2026, 11, rows, [account()], { timeZone: zone }).days.find((d) => d.dateStr === DAY)!;
+      expect(today.netR, zone).toBeCloseTo(cell.totalR);
+      expect(today.closed, zone).toHaveLength(cell.tradesCount);
+      expect(filterTradesByPeriod(rows, "day", zone, at).filter((t) => t.status === "closed").map((t) => t.id), zone).toEqual(today.closed.map((t) => t.id)); // the diary's «Today»
+    }
+  });
+
+  it("CE-002: names the closed trades without a result in R", async () => {
+    const repo = new LocalStorageJournalRepository();
+    repo.saveAccount(account());
+    repo.saveTrade({ ...night, rMultiple: undefined });
+    repo.saveTradingPlan(plan({ limits }));
+    render(app(<Page stage="intra" />, repo));
+    await waitFor(() => expect(page().getByTestId("companion-day-unknown").textContent).toBe(dayRu.intra.unknownR.replace("{n}", "1")));
+    expect(dayLoss(plan({ limits }), [night], [account()], "UTC", at)).toMatchObject({ used: 2, unknown: 0 });
+  });
+
+  it("CE-001: does not show a time of the status that has not come yet", async () => {
+    const repo = new LocalStorageJournalRepository();
+    repo.saveTradingPlan(setDayStatus(plan(), "active", new Date(NOW + 5000)));
+    render(app(<Page />, repo));
+    await waitFor(() => expect(page().getByTestId("companion-day-status").textContent).toBe(dayRu.status.active));
+    cleanup();
+    repo.saveTradingPlan(setDayStatus(plan(), "active", new Date(NOW - 5000)));
+    render(app(<Page />, repo));
+    await waitFor(() => expect(page().getByTestId("companion-day-status").textContent).toContain(dayRu.at.replace("{time}", "11:59")));
   });
 });
 
