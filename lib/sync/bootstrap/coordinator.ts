@@ -81,8 +81,8 @@ export class SyncBootstrapCoordinator {
   private unsubscribe: (() => void) | null = null;
   private failures = 0;
   private wait: { readonly until: number; readonly reason: WaitReason } | null = null;
-  /** the epoch of a provisioning this instance saw confirmed: a later read may not know less */
-  private confirmedEpoch: ServerCounter | null = null;
+  /** a provisioning this instance saw confirmed: a later read may know neither an older epoch nor an older revision */
+  private confirmed: { readonly dataEpoch: ServerCounter; readonly controlRevision: ServerCounter } | null = null;
 
   constructor(private readonly options: BootstrapOptions) {
     if (!options.transport) throw new TypeError("SyncBootstrapCoordinator needs an explicit transport");
@@ -115,6 +115,7 @@ export class SyncBootstrapCoordinator {
   kick(): void {
     if (!this.started || this.terminal) return;
     if (!this.request()) { this.finish("STOPPED", "owner_changed"); return; }
+    if (this.view.state === "WAITING" && this.timer !== null && this.network.isOnline()) return; // its timer is already the right one
     this.schedule(0);
   }
 
@@ -211,7 +212,7 @@ export class SyncBootstrapCoordinator {
     if (status === "existing") { await this.adopt(request, answer, signal); return; }
     if (status === "blocked") { this.finish("BLOCKED", "account_deleted", verdict); return; }
     // A known control record outranks every sign of legacy or doubt (§8.1, priority 3): "none" now contradicts the server itself.
-    if (request.observedRevision !== null || this.confirmedEpoch !== null) { this.finish("BLOCKED", "invalid_answer"); return; }
+    if (request.observedRevision !== null || this.confirmed !== null) { this.finish("BLOCKED", "invalid_answer"); return; }
     if (status === "legacy") { this.finish("LEGACY", null, verdict); return; }
     this.setView("READING", null, verdict);
     if (status === "undetermined") { this.later("undetermined", this.config.retryAfterMaxMs); return; }
@@ -231,7 +232,7 @@ export class SyncBootstrapCoordinator {
       case "answer": {
         const answer = decodeProvisionAnswer(result.answer);
         if (!answer) { this.finish("BLOCKED", "invalid_answer"); return; }
-        this.confirmedEpoch = answer.dataEpoch;
+        this.confirmed = { dataEpoch: answer.dataEpoch, controlRevision: answer.controlRevision };
         this.failures = 0;
         this.schedule(0); // the answer names no account: only the next read is adopted
       }
@@ -240,7 +241,8 @@ export class SyncBootstrapCoordinator {
 
   private async adopt(request: ControlReadScope, answer: Readonly<BootstrapAnswer>, signal: AbortSignal): Promise<void> {
     const control = answer.control!, verdict = { eligibility: answer.eligibility.status, detail: answer.eligibility.reason };
-    if (this.confirmedEpoch !== null && BigInt(control.dataEpoch) < BigInt(this.confirmedEpoch)) { this.finish("BLOCKED", "invalid_answer"); return; }
+    const older = (now: ServerCounter, then: ServerCounter) => BigInt(now) < BigInt(then); // both come from server sequences that never go back
+    if (this.confirmed && (older(control.dataEpoch, this.confirmed.dataEpoch) || older(control.controlRevision, this.confirmed.controlRevision))) { this.finish("BLOCKED", "invalid_answer"); return; }
     const now = this.readOwner()!; // goesOn() has just accepted this owner
     if (!controlReplyBelongs(request, control, now)) {
       // another tab or request installed something newer meanwhile → read again; the same or a newer revision that does not fit is damage

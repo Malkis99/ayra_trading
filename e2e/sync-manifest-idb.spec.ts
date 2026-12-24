@@ -40,13 +40,16 @@ for (const [engine, type] of ENGINES) {
       const m = await call<Manifest>(laptop, "capture");
       expect(m.sources.map((s) => s.slice(0, 3))).toEqual([
         ["ayra_attachments_v1/attachments", "att-1", "ok"], ["ayra_space_fence/records", "academy-progress", "ok"],
+        ["ayra_sync_v1/accounts", "e2e", "ok"], ["ayra_sync_v1/entities", '["e2e","5","journal","t1"]', "ok"], ["ayra_sync_v1/outbox", "20000000-0000-4000-8000-000000000001", "ok"],
         ["local", "ayra_demo_v1", "ok"], ["local", "ayra_journal_v1", "corrupt"]]);
       expect(m).toMatchObject({ stable: true, complete: true, issues: [] });
       expect(await call(laptop, "names")).toEqual(before);
-      expect((await call<Manifest>(phone, "capture")).id).toBe(m.id);
+      const stamped = ["ayra_sync_v1/accounts", "ayra_sync_v1/entities", "ayra_sync_v1/outbox"]; // these records hold the device's own write time
+      const content = (x: Manifest) => x.sources.filter((s) => !stamped.includes(s[0]));
+      expect(content(await call<Manifest>(phone, "capture"))).toEqual(content(m));
       await call(phone, "set", '{"xp":2}');
       const other = await call<Manifest>(phone, "capture");
-      expect(other.sources.filter((s, i) => s[3] !== m.sources[i][3]).map((s) => s[1])).toEqual(["ayra_demo_v1"]);
+      expect(content(other).filter((s, i) => s[3] !== content(m)[i][3]).map((s) => s[1])).toEqual(["ayra_demo_v1"]);
       await laptop.context().close(); await phone.context().close();
     });
 
@@ -56,7 +59,7 @@ for (const [engine, type] of ENGINES) {
       const m = await call<Manifest>(page, "capture", false);
       expect(m.issues.map((i) => i.code)).toEqual(["database_listing_unavailable"]);
       expect(m.complete).toBe(false);
-      expect(m.sources).toHaveLength(4);
+      expect(m.sources).toHaveLength(7);
       expect(await call(page, "names")).toEqual(before);
       await page.context().close();
     });

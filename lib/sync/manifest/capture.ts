@@ -11,8 +11,8 @@
  */
 import type { ServerCounter } from "../scope";
 import { encodeRecord, encodeText, sha256Hex, wellFormed, type Digest } from "./encode";
-import { classifyDatabase, classifyLocalKey, DATABASES, JSON_KEYS, parseSpace, physicalName, recordContract, recordDamaged, recordName, recordOwner,
-  SCHEMA_VERSIONS, type DatabaseSource, type Space } from "./sources";
+import { classifyDatabase, classifyLocalKey, DATABASES, JSON_KEYS, parseSpace, physicalName, ownerByKey, ownerByValue, recordContract, recordDamaged, recordName,
+  SCHEMA_VERSIONS, type DatabaseSource, type Ownership, type RecordOwner, type Space } from "./sources";
 import { STORAGE_CONTRACTS, type StorageContract } from "../storage-registry";
 
 export const MANIFEST_VERSION = 1;
@@ -39,7 +39,10 @@ export interface ManifestIssue { readonly code: IssueCode; readonly where: strin
 
 export interface DeviceManifest {
   readonly v: typeof MANIFEST_VERSION;
-  /** hash of the binding and all sources: the same content of the same space always has the same id */
+  /**
+   * hash of the binding and all sources: a repeated capture of unchanged data has the same id. Two devices are compared
+   * source by source, not by id: transport records carry the time this device wrote them.
+   */
   readonly id: string;
   readonly space: string;
   readonly project: string | null;
@@ -149,33 +152,45 @@ function read<T>(db: IDBDatabase, store: string, ask: (store: IDBObjectStore) =>
   });
 }
 
+/** Every record of a store with its owner; "open": only the record itself can tell. Opens no record. */
+async function listRecords(db: IDBDatabase, store: string, own: Ownership, space: Space): Promise<Array<{ key: IDBValidKey; owner: RecordOwner | "open" }>> {
+  const keys = await read(db, store, (s) => s.getAllKeys());
+  if (own.by === "all") return keys.map((key) => ({ key, owner: "mine" }));
+  if (own.by === "value") return keys.map((key) => ({ key, owner: "open" }));
+  if (own.by === "key") return keys.map((key) => ({ key, owner: ownerByKey(own, key, space) }));
+  // a record without the indexed fields is absent from the index: comparing with all keys keeps it visible as "unknown"
+  const indexed = new Map<string, IDBValidKey>(), id = (key: IDBValidKey) => recordName([key], { id: "", account: null });
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(store, "readonly"), cursor = tx.objectStore(store).index(own.index).openKeyCursor(); // throws when there is no such index
+    cursor.onsuccess = () => { const row = cursor.result; if (row) { indexed.set(id(row.primaryKey), row.key); row.continue(); } };
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error("read failed"));
+  });
+  return keys.map((key) => ({ key, owner: ownerByKey(own, indexed.get(id(key)), space) }));
+}
+
 async function readDatabase(ctx: Context, pass: Pass, db: IDBDatabase, source: DatabaseSource): Promise<void> {
   for (const store of Object.keys(source.stores)) if (!db.objectStoreNames.contains(store)) pass.absent.push(`${source.name}/${store}`);
   for (const store of Array.from(db.objectStoreNames)) {
     const where = `${source.name}/${store}`, own = source.stores[store];
     if (!own) { pass.issues.push({ code: "unclassified_store", where, count: 1 }); continue; }
-    let keys: IDBValidKey[];
-    try { keys = await read(db, store, (s) => s.getAllKeys()); } catch { ctx.check(); pass.issues.push({ code: "store_unreadable", where, count: 1 }); continue; }
+    let records: Awaited<ReturnType<typeof listRecords>>;
+    try { records = await listRecords(db, store, own, ctx.space); } catch { ctx.check(); pass.issues.push({ code: "store_unreadable", where, count: 1 }); continue; }
     ctx.check();
     let unattributed = 0, mine = 0;
-    for (const key of keys) {
-      // a key that names its owner is enough to leave other spaces' records unread
-      if (own.by === "key") {
-        const owner = recordOwner(own, key, undefined, ctx.space);
-        if (owner === "unknown") unattributed++;
-        if (owner !== "mine") continue;
-      }
+    for (const { key, owner } of records) {
+      if (owner === "unknown") unattributed++;
+      if (owner === "unknown" || owner === "other") continue; // left unread
       const name = recordName(key, ctx.space), contract = recordContract(source.name, store, name);
       const base = { store: where, name, domain: contract?.domain ?? null, handling: contract?.handling ?? null };
       let value: unknown, failed = false;
       try { value = await read(db, store, (s) => s.get(key)); } catch { failed = true; }
       ctx.check();
-      if (own.by === "value" && !failed) {
-        const owner = recordOwner(own, key, value, ctx.space);
-        if (owner === "unknown") unattributed++;
-        if (owner !== "mine") continue;
+      if (own.by === "value") {
+        const inside = failed ? "unknown" : ownerByValue(own, value, ctx.space); // its owner is inside a record that may not open
+        if (inside === "unknown") unattributed++;
+        if (inside !== "mine") continue;
       }
-      if (own.by === "value" && failed) { unattributed++; continue; } // its owner is inside the record that does not open
       mine++;
       if (!contract) { pass.sources.push({ ...base, state: "unclassified", bytes: null, hash: null }); continue; }
       if (failed || value === undefined) { pass.sources.push({ ...base, state: "unreadable", bytes: null, hash: null }); continue; }

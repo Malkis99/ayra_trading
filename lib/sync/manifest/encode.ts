@@ -19,10 +19,16 @@ export async function sha256Hex(bytes: Uint8Array, digest: Digest): Promise<stri
   return Array.from(new Uint8Array(await digest(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** The text as it is stored; an ill-formed one is hashed in its JSON form (escaped surrogates), never "repaired". */
+/**
+ * The text as it is stored. An ill-formed one is never "repaired": its JSON form (escaped surrogates) is hashed after a
+ * 0xFF byte, which no UTF-8 text contains — so it cannot share a hash with any well-formed text.
+ */
 export async function encodeText(text: string, digest: Digest): Promise<Encoded> {
-  const bytes = utf8(wellFormed(text) ? text : JSON.stringify(text));
-  return { hash: await sha256Hex(bytes, digest), bytes: bytes.length };
+  if (wellFormed(text)) { const bytes = utf8(text); return { hash: await sha256Hex(bytes, digest), bytes: bytes.length }; }
+  const json = utf8(JSON.stringify(text)), marked = new Uint8Array(json.length + 1);
+  marked[0] = 0xff;
+  marked.set(json, 1);
+  return { hash: await sha256Hex(marked, digest), bytes: json.length };
 }
 
 function readBlob(blob: Blob): Promise<ArrayBuffer> {
@@ -83,6 +89,7 @@ export async function encodeRecord(value: unknown, digest: Digest): Promise<Enco
           return out;
         }
         case "ArrayBuffer": return await raw(tag, new Uint8Array(v as ArrayBuffer).slice());
+        // lastModified is left out on purpose: a copy of the same file made on another device is the same content
         case "Blob": case "File": return await raw(tag, new Uint8Array(await readBlob(v as Blob)), (v as Blob).type, tag === "File" ? (v as File).name : null);
         default: throw new UnsupportedValue(tag);
       }

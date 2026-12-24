@@ -1,5 +1,7 @@
 /** SYNC-06 browser harness: the production manifest code over the browser's own localStorage and IndexedDB (blank page). */
+import { createSyncLocalStore } from "../../lib/sync/local";
 import { captureDeviceManifest } from "../../lib/sync/manifest";
+import { captureSyncScope, type SyncOwnerContext } from "../../lib/sync/scope";
 
 const A = "11111111-1111-4111-8111-111111111111", SPACE = `account:${A}`;
 const write = (name: string, version: number, stores: Record<string, IDBObjectStoreParameters>, store: string, value: unknown, key?: IDBValidKey) =>
@@ -14,6 +16,16 @@ const write = (name: string, version: number, stores: Record<string, IDBObjectSt
       tx.onabort = () => { db.close(); reject(tx.error); };
     };
   });
+/** One queued command of an account, written by the production store. */
+async function queue(account: string, n: number) {
+  const space = `account:${account}`;
+  const ctx: SyncOwnerContext = { confirmedUserId: account, project: "e2e", dataEpoch: "5", controlRevision: "5", lifecycle: "active", activeSpace: space, loadedSpace: space, authGeneration: 1, spaceGeneration: 1 };
+  const store = createSyncLocalStore({ idb: indexedDB }), scope = captureSyncScope(ctx)!, now = () => ctx;
+  await store.bindAccount(scope, now);
+  await store.commitLocalChange(scope, await store.prepareCommand(scope, `20000000-0000-4000-8000-00000000000${n}`,
+    { domain: "journal", kind: "journal.mutate", entityId: `t${n}`, action: "create", expectedRevision: null }, { n }, now), now);
+  await store.close();
+}
 const names = async () => (await indexedDB.databases()).map((d) => d.name).sort();
 let space = SPACE;
 
@@ -27,6 +39,8 @@ const harness = {
     await write(`ayra:${A}:ayra_attachments_v1`, 1, { attachments: { keyPath: "id" } }, "attachments", { id: "att-1", originalBlob: { bytes, type: "image/png" } });
     await write("ayra_space_fence", 1, { spaces: {}, records: {} }, "records", '{"v":1}', [SPACE, "academy-progress"]);
     await write("ayra_space_fence", 1, {}, "records", '{"v":1}', ["guest", "academy-progress"]);
+    await queue(A, 1);
+    await queue("22222222-2222-4222-8222-222222222222", 2);
     return names();
   },
   /** An old record that kept its image as a Blob (not every browser can store one: then this says so). */
