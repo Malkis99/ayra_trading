@@ -8,6 +8,7 @@ import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { formatString } from "@/lib/i18n";
 import { useJournal } from "@/lib/journal/context";
+import { insightMessages } from "@/lib/companion/insight-messages";
 import { calculateKpis, filterTradesByPeriod, summarizeToday, type KpiPeriod } from "@/lib/journal/overview";
 import { defaultAccountId } from "@/lib/journal/preferences";
 import { calculatePropMetrics } from "@/lib/journal/prop";
@@ -64,6 +65,7 @@ export function DiaryPage({ t, w, facts, go, leave }: PageProps) {
       <div className="flex flex-wrap gap-1.5">
         <ChipButton strong onClick={() => go("gate")}>{d.gate}</ChipButton>
         <ChipButton strong onClick={() => { leave(); setAddTradeModalOpen(true); }}>{d.add}</ChipButton>
+        <ChipButton onClick={() => go("week")} data-testid="companion-week-open">{insightMessages(lang).title}</ChipButton>
         <Link href="/journal?tab=reports" onClick={leave} className={chip()}>{d.stats}</Link>
       </div>
       <div className="flex flex-wrap gap-1.5">{PERIODS.map((p) => <Pick key={p} on={period === p} onClick={() => setPeriod(p)}>{d.periods[p]}</Pick>)}</div>

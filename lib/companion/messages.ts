@@ -57,7 +57,7 @@ export const companionRu = {
   reasons: { setup_incomplete: "Сетап не завершён", outside_session: "Вне сессии", risk_limit: "Лимит риска", news: "Новости", emotional_state: "Состояние", plan_not_matching: "Не по плану", other: "Другое" } satisfies Record<NoTradeReason, string>,
   reminders: { title: "Свои напоминания", empty: "Пока пусто. Напиши, о чём напомнить, и время.", text: "О чём напомнить", placeholder: "Например, разобрать сделки", time: "Время", days: "Дни", everyDay: "Каждый день", add: "Добавить", remove: "Удалить", done: "Готово на сегодня", limit: "Можно хранить до {n} напоминаний", siteOnly: "Напоминаю, пока открыт сайт." },
   weekdays: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
-  actions: { done: "Готово", later: "Позже", gate: "Перед сделкой", plan: "Открыть план", trades: "К сделкам", quests: "К заданиям", market: "Календарь", panel: "Познакомиться", account: "К счетам", look: "Сменить облик", tick: "Готово", calendar: "Календарь", pause: "Пауза", wrap: "Закрыть день" } satisfies Record<NudgeAction, string>,
+  actions: { done: "Готово", later: "Позже", gate: "Перед сделкой", plan: "Открыть план", trades: "К сделкам", quests: "К заданиям", market: "Календарь", panel: "Познакомиться", account: "К счетам", look: "Сменить облик", tick: "Готово", calendar: "Календарь", pause: "Пауза", wrap: "Закрыть день", week: "Итог недели" } satisfies Record<NudgeAction, string>,
   /** Friend, mentor, coach, analyst. */
   say: {
     ...entrySayRu,
@@ -70,6 +70,7 @@ export const companionRu = {
     streak: ["Убытков подряд: {n}. Сделаем паузу? Рынок подождёт.", "Убытков подряд: {n}. Пауза помогает вернуться к плану.", "Подряд убытков: {n}. Передышка сейчас полезна.", "Серия убытков: {n}. Можно поставить день на паузу."],
     cap: ["Сделок по плану на сегодня достаточно: {n}. Закрываем день?", "Ты сделал столько сделок, сколько планировал: {n}. Время подвести итог.", "План по сделкам выполнен: {n}. Закрываем?", "Сделок сегодня {n}, в плане {max}."],
     wrap: ["День подходит к концу. Подведём итог вместе?", "Короткий разбор сейчас поможет завтра. Закроем день?", "Финиш дня: пара строк, и отдых.", "Торговый день ещё не закрыт."],
+    week: ["Неделя позади. Посмотрим вместе, как она прошла?", "Закрытых сделок за неделю: {n}. Хорошее время оглянуться спокойно.", "Финиш недели! Посмотрим, что получилось и что забрать дальше?", "Итог недели готов, закрытых сделок: {n}."],
     review: ["Есть сделки без разбора: {n}. Запишешь пару слов, пока свежо?", "Сделок без разбора: {n}. В них может быть твой следующий урок.", "Разберём сделки? Осталось: {n}.", "Сделок без разбора: {n}."],
     quests: ["На сегодня ещё есть задания: {n}. Успеваешь, если хочется.", "Открытых заданий: {n}. Выбери одно, самое полезное.", "Ещё заданий: {n}. Возьмём одно?", "Открытых заданий на сегодня: {n}."],
   } satisfies Record<NudgeId, [string, string, string, string]>,
@@ -124,7 +125,7 @@ export const companionEn: typeof companionRu = {
   reasons: { setup_incomplete: "Setup incomplete", outside_session: "Outside the session", risk_limit: "Risk limit", news: "News", emotional_state: "State", plan_not_matching: "Not in the plan", other: "Other" },
   reminders: { title: "Your reminders", empty: "Nothing yet. Write what to remind you of and when.", text: "Remind me to", placeholder: "For example, review the trades", time: "Time", days: "Days", everyDay: "Every day", add: "Add", remove: "Remove", done: "Done for today", limit: "You can keep up to {n} reminders", siteOnly: "I remind you while the site is open." },
   weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-  actions: { done: "Done", later: "Later", gate: "Before a trade", plan: "Open the plan", trades: "To trades", quests: "To quests", market: "Calendar", panel: "Get to know", account: "To accounts", look: "Change the look", tick: "Done", calendar: "Calendar", pause: "Pause", wrap: "Close the day" },
+  actions: { done: "Done", later: "Later", gate: "Before a trade", plan: "Open the plan", trades: "To trades", quests: "To quests", market: "Calendar", panel: "Get to know", account: "To accounts", look: "Change the look", tick: "Done", calendar: "Calendar", pause: "Pause", wrap: "Close the day", week: "Week result" },
   say: {
     ...entrySayEn,
     hello: ["Hi {name}! I am {me}. I will remind you of the plan and compare trades with your rules.", "Hello {name}. I am {me}. I will help you keep to the plan you made.", "{name}, hi! I am {me}. Let us keep your rhythm together.", "Hi {name}. I am {me}. I watch the plan, limits and news from your own data."],
@@ -136,6 +137,7 @@ export const companionEn: typeof companionRu = {
     streak: ["Losses in a row: {n}. Shall we take a pause? The market will wait.", "Losses in a row: {n}. A pause helps to come back to the plan.", "Losses in a row: {n}. A breather is useful now.", "A series of losses: {n}. You can put the day on pause."],
     cap: ["That is enough trades by your plan: {n}. Close the day?", "You made as many trades as you planned: {n}. Time to sum up.", "The plan for trades is complete: {n}. Shall we close?", "Trades today: {n}, planned: {max}."],
     wrap: ["The day is coming to an end. Shall we sum it up together?", "A short review now will help tomorrow. Close the day?", "The finish of the day: a couple of lines and a rest.", "The trading day is not closed yet."],
+    week: ["The week is behind. Shall we see together how it went?", "Trades closed this week: {n}. A good time to look back calmly.", "The finish of the week! Shall we see what worked and what to take along?", "The week result is ready, trades closed: {n}."],
     review: ["Trades without a review: {n}. A few words while it is fresh?", "Trades without a review: {n}. Your next lesson may be there.", "Shall we review the trades? Left: {n}.", "Trades without a review: {n}."],
     quests: ["Quests left for today: {n}. There is time if you feel like it.", "Open quests: {n}. Pick the most useful one.", "Quests left: {n}. Shall we take one?", "Open quests for today: {n}."],
   },

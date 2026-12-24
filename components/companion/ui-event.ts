@@ -6,8 +6,8 @@ export const TOOL_TABS = ["gate", "risk", "calc", "alarm", "focus", "reminders"]
 export type ToolTab = (typeof TOOL_TABS)[number];
 export const SETTING_TABS = ["look", "settings", "window", "data"] as const;
 export type SettingTab = (typeof SETTING_TABS)[number];
-/** «day»: the trading day, a page behind «Today». */
-export type CompanionTab = Page | "day" | ToolTab | SettingTab;
+/** «day»: the trading day, a page behind «Today». «week»: the week and patterns, a page behind the diary. */
+export type CompanionTab = Page | "day" | "week" | ToolTab | SettingTab;
 export const isTool = (tab: CompanionTab): tab is ToolTab => (TOOL_TABS as readonly string[]).includes(tab);
 export const isSetting = (tab: CompanionTab): tab is SettingTab => (SETTING_TABS as readonly string[]).includes(tab);
 

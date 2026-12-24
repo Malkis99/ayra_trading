@@ -14,12 +14,14 @@ import type { Nudge, NudgeAction } from "@/lib/companion/nudges";
 import type { PlaceId } from "@/lib/companion/places";
 import type { CompanionStore } from "@/lib/companion/use-companion";
 import type { CompanionFacts } from "@/lib/companion/use-facts";
+import { insightMessages } from "@/lib/companion/insight-messages";
 import { dayMessages } from "@/lib/journal/day-messages";
 import type { DayPlanStore } from "@/lib/journal/use-day-plan";
 import { CalendarPage } from "./CalendarPage";
 import { DayPage, type DayStage } from "./DayPage";
 import { Companion } from "./Companion";
 import { DiaryPage } from "./DiaryPage";
+import { WeekPage } from "./WeekPage";
 import { GateTab } from "./GateTab";
 import { GuidePage } from "./GuidePage";
 import { MarketPage } from "./MarketPage";
@@ -145,7 +147,7 @@ export function CompanionPanel({ store, day, stage, facts, tab, opening, onTab, 
   const leave = useCallback(() => { if (!pinned) close.current(); }, [pinned]);
   const hour = Math.floor(facts.minute / 60), hello = t.now.hello[hour < 5 ? 3 : hour < 12 ? 0 : hour < 18 ? 1 : 2];
   const mood: CompanionMood = tab === "gate" ? (fits ? "done" : "think") : talking ? "talk" : "idle";
-  const pages = PAGES.filter((id) => !win.hide.includes(id)), page: Page | null = isTool(tab) ? "tools" : tab === "day" ? "now" : isSetting(tab) ? null : tab;
+  const pages = PAGES.filter((id) => !win.hide.includes(id)), page: Page | null = isTool(tab) ? "tools" : tab === "day" ? "now" : tab === "week" ? "diary" : isSetting(tab) ? null : tab;
   const props: PageProps = { t, w, store, facts, go: onTab, leave, show: (id) => onPlaces([id]) };
   const set = (ok: boolean) => { if (!ok) showToast(t.look.failed); };
   const arrows = (e: React.KeyboardEvent) => {
@@ -191,11 +193,12 @@ export function CompanionPanel({ store, day, stage, facts, tab, opening, onTab, 
         </div>
         <div ref={body} className={cn(styles.scroll, "min-h-0 flex-1 px-3 pb-3.5")}>
           <div role={page ? "tabpanel" : undefined} id={page ? `companion-panel-${page}` : undefined} aria-labelledby={page ? `companion-tab-${page}` : undefined} style={{ zoom: TEXT_ZOOM[win.text] }} data-tab={tab}>
-            {(isTool(tab) || tab === "day") && <button type="button" onClick={() => onTab(tab === "day" ? "now" : "tools")} className={cn("mb-2 flex min-h-[44px] items-center gap-2 rounded-sm pr-2 font-semibold md:min-h-[30px]", ring)}><ArrowLeft size={16} className="text-mu" aria-label={w.head.back} />{tab === "day" ? dayMessages(lang).title : w.tools.names[tab]}</button>}
+            {(isTool(tab) || tab === "day" || tab === "week") && <button type="button" onClick={() => onTab(tab === "day" ? "now" : tab === "week" ? "diary" : "tools")} className={cn("mb-2 flex min-h-[44px] items-center gap-2 rounded-sm pr-2 font-semibold md:min-h-[30px]", ring)}><ArrowLeft size={16} className="text-mu" aria-label={w.head.back} />{tab === "day" ? dayMessages(lang).title : tab === "week" ? insightMessages(lang).title : w.tools.names[tab]}</button>}
             {tab === "now" && <NowTab t={t} store={store} facts={facts} onAction={onAction} onClose={leave} day={day} onDay={() => onTab("day")} />}
             {tab === "day" && <DayPage key={`${store.owner}|${day.date}`} {...props} day={day} asked={stage} />}
             {tab === "market" && <MarketPage {...props} />}
             {tab === "diary" && <DiaryPage {...props} />}
+            {tab === "week" && <WeekPage key={store.owner} {...props} day={day} />}
             {tab === "calendar" && <CalendarPage {...props} />}
             {tab === "tools" && <ToolsPage {...props} />}
             {tab === "guide" && <GuidePage {...props} tour={() => onPlaces("here")} />}

@@ -14,7 +14,8 @@ import { useClock } from "@/lib/market/live-clock";
 import { clockOf, isForexOpen, MAIN_SESSIONS, sessionDefs, windowStatus, type MainSessionId } from "@/lib/market/sessions";
 import { useMarketSettings } from "@/lib/market/settings-store";
 import { todaysQuests } from "@/lib/quests-view";
-import { addDaysToKey, dayKeyInZone, weekdayOfKey } from "@/lib/day-key";
+import { addDaysToKey, dayKeyInZone, mondayOfKey, weekdayOfKey } from "@/lib/day-key";
+import { resultDay } from "@/lib/journal/overview";
 import { displayTimeZone } from "@/lib/time-zone";
 import type { CompanionDesk } from "./desk";
 import type { NudgeFacts } from "./nudges";
@@ -59,6 +60,7 @@ export function useCompanionFacts(enabled: boolean, desk?: CompanionDesk, owner?
     const [h, m] = clockOf(now, zone).split(":").map(Number);
     const journalDay = getLocalDateString(new Date(now), timezone);
     const stored = plans.find((p) => p.date === journalDay) ?? null, plan = stored && !planShapeBroken(stored) ? stored : null;
+    const monday = mondayOfKey(journalDay);
     const planLoss = dayLoss(plan, trades, accounts.filter((a) => !a.archivedAt), timezone, new Date(now));
     const quests = todaysQuests(gameState, gameDay).core;
     const open = quests.filter((q) => !gameState.completedQuestsToday[q.id] && !gameState.passedQuestsToday[q.id]);
@@ -79,6 +81,7 @@ export function useCompanionFacts(enabled: boolean, desk?: CompanionDesk, owner?
       limitPct: limits.length ? Math.max(...limits) : null, session: next, openSessions, sessionIds: openSessions.map((s) => s.id),
       entries: (desk?.days[day] ?? []).filter((e) => e.at && !e.done), tomorrow: later.length ? { n: later.length, text: later[0].text } : null, newsList: timed.filter((e) => e.at > now - 3_600_000),
       news: timed.filter((e) => e.at > now)[0] ?? null, nearNews: near, newsStatus,
+      week: { monday, closed: trades.filter((t) => t.status === "closed" && resultDay(t, timezone) >= monday && resultDay(t, timezone) <= journalDay).length },
       tradesToday: tradesOf(trades, journalDay, timezone).length,
     };
   }, [enabled, now, ready, foreign, timezone, gameState, gameDay, accounts, trades, plans, market.sessions, events, newsStatus, dict, desk]);
