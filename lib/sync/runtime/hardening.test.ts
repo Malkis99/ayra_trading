@@ -427,9 +427,14 @@ describe("FIX-05 parallel outcome precedence", () => {
   it("a terminal result aborts the still-running sibling requests (a hung sibling cannot delay BLOCKED)", async () => {
     const t = await scenario();
     for (let i = 0; i < 3; i++) await t.enqueue();
-    t.server.script.push(() => Promise.resolve(blockedResult), () => new Promise<never>(() => undefined), () => new Promise<never>(() => undefined));
+    // the terminal answer comes only once all three requests run: answered at once, it could beat the third worker's claim
+    const terminal = deferred<SendResult>();
+    t.server.script.push(() => terminal.promise, () => new Promise<never>(() => undefined), () => new Promise<never>(() => undefined));
     const c = t.coordinator({ config: { maxInFlight: 3, requestTimeoutMs: 600_000 } });
     c.start();
+    await t.clock.advance(0);
+    expect(t.server.sends).toHaveLength(3);
+    terminal.resolve(blockedResult);
     await t.clock.advance(0);
     expect(c.status()).toMatchObject({ state: "BLOCKED", reason: "control_not_provisioned" });
     expect((await t.states()).map((s) => s[1])).toEqual(["unknown", "unknown", "unknown"]);

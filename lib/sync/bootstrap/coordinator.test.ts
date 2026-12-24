@@ -274,6 +274,29 @@ describe("network", () => {
   });
 });
 
+describe("BS-002: a hint during a wait", () => {
+  it("changes neither the shown time nor the timer; it still notices another owner", async () => {
+    const t = scenario();
+    t.server.readScript.push(() => ({ kind: "retry", retryAfterMs: 30_000 }));
+    const c = t.tab();
+    c.start();
+    await t.clock.advance(10_000);
+    c.kick(); c.kick();
+    expect(c.status()).toMatchObject({ state: "WAITING", nextRunInMs: 20_000 });
+    expect(t.clock.pending()).toBe(1);
+    await t.clock.advance(20_000);
+    expect(c.status().state).toBe("READY");
+    const other = scenario();
+    other.server.readScript.push(() => ({ kind: "retry", retryAfterMs: 30_000 }));
+    const w = other.tab();
+    w.start();
+    await other.clock.advance(1000);
+    other.o.set(guest());
+    w.kick();
+    expect(w.status()).toMatchObject({ state: "STOPPED", reason: "owner_changed" });
+  });
+});
+
 describe("refusals and contradictions", () => {
   it.each(["unauthenticated", "incompatible_client", "account_deleted", "control_inconsistent"] as const)("%s from either call ends it", async (reason) => {
     for (const script of ["readScript", "provisionScript"] as const) {
@@ -331,6 +354,19 @@ describe("refusals and contradictions", () => {
     await known.clock.advance(0);
     expect(c.status()).toMatchObject({ state: "BLOCKED", reason: "invalid_answer" });
     expect(known.server.log).toEqual(["read"]);
+  });
+
+  it("BS-001: after a confirmed provisioning a read with an older controlRevision of the same epoch is refused", async () => {
+    for (const [revision, state] of [["6", "BLOCKED"], ["7", "READY"], ["8", "READY"]] as const) {
+      const t = scenario();
+      t.server.provisionScript.push(() => ({ kind: "answer", answer: { outcome: "provisioned", dataEpoch: "5", controlRevision: "7", lifecycle: "active", audit: "present", provenance: "rpc" } }));
+      t.server.readScript.push((perform) => perform(), () => ({ kind: "answer", answer: envelope(A, { dataEpoch: "5", controlRevision: revision, lifecycle: "active" }) }));
+      const c = t.tab();
+      c.start();
+      await t.clock.advance(0);
+      expect([revision, c.status().state]).toEqual([revision, state]);
+      expect(t.installed).toHaveLength(state === "READY" ? 1 : 0);
+    }
   });
 
   it("the owner context refuses the installation: BLOCKED install_failed, the store is not bound", async () => {

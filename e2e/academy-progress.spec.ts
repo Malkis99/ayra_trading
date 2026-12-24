@@ -468,9 +468,11 @@ test("RU 1440: the Progress tab with real progress", async ({ page }) => {
   await visitor(page, "ru");
   await page.goto(MATERIAL);
   await page.getByTestId("academy-mark").click();
+  await expect(page.getByTestId("academy-study-mark")).toHaveAttribute("data-studied", "true"); // committed before the page is left
   await page.goto(PRACTICE);
   for (const [i, task] of RISK.tasks.entries()) { if (i) await page.getByTestId("academy-next").click(); await answerAndCheck(page, task); }
   await page.getByTestId("academy-next").click();
+  await expect(page.getByTestId("academy-result-saved")).toBeVisible();
   const bias = PRACTICE_SETS.find((s) => s.topic === "topic_biases")!;
   await page.goto("/academy/psychology/confirmation-anchoring-survivorship/practice");
   await answerAndCheck(page, bias.tasks[0]);

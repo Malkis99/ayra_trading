@@ -16,6 +16,12 @@ describe("texts", () => {
     expect([wellFormed("😀"), wellFormed("a\uD800"), wellFormed("\uDC00a"), wellFormed("\uD800\uD800\uDC00")]).toEqual([true, false, false, false]);
     expect((await encodeText("\uD800", digest)).hash).not.toBe((await encodeText("\uD801", digest)).hash);
   });
+  it("SM-002: an ill-formed text never shares its hash with a well-formed one, not even with its own JSON form", async () => {
+    const lone = "\uD800";
+    expect((await encodeText(lone, digest)).hash).not.toBe((await encodeText(JSON.stringify(lone), digest)).hash);
+    // the mark must be a byte no UTF-8 text can contain, or some other well-formed text would still meet it
+    expect((await encodeText(lone, digest)).hash).toBe(createHash("sha256").update(Buffer.from([0xff])).update(JSON.stringify(lone)).digest("hex"));
+  });
 });
 
 describe("records", () => {
@@ -23,6 +29,11 @@ describe("records", () => {
     expect(await hash({ a: 1, b: { c: 2, d: 3 } })).toBe(await hash({ b: { d: 3, c: 2 }, a: 1 }));
     expect(await hash(new Blob(["xy"], { type: "image/png" }))).toBe(await hash(new Blob(["x", "y"], { type: "image/png" })));
     expect(await hash(new Uint8Array([0, 7, 8]).subarray(1))).toBe(await hash(new Uint8Array([7, 8])));
+  });
+  it("SM-003: a file's modification time is not content (a downloaded copy is the same file); its name and type are", async () => {
+    const file = (name: string, type: string, lastModified: number) => new File(["x"], name, { type, lastModified });
+    expect(await hash(file("a.png", "image/png", 1))).toBe(await hash(file("a.png", "image/png", 2)));
+    expect(new Set([await hash(file("a.png", "image/png", 1)), await hash(file("b.png", "image/png", 1)), await hash(file("a.png", "image/gif", 1))]).size).toBe(3);
   });
   it("every pair of different values differs", async () => {
     const values: unknown[] = [null, undefined, false, 0, -0, NaN, "", "0", BigInt(0), "null", [], {}, [undefined], [null], new Array(1), { a: undefined }, { a: null }, new Date(0), new Date(NaN), "1970",
