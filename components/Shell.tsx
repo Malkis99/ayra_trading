@@ -125,6 +125,8 @@ function ShellContent({ children }: { children: React.ReactNode }) {
   const isOnboardingPath = pathname === "/awakening" || pathname === "/profile-select";
   // Sign-in screens live in the "universe": no sidebar, top bar or bottom navigation, never the app skeleton.
   const isAuthScreen = pathname === "/login" || pathname === "/verify-email" || Boolean(pathname?.startsWith("/auth/"));
+  // The 3D Universe takes the whole screen. Visitors may look at it; it shows no personal data before sign-in.
+  const isUniverse = pathname === "/universe";
   // AUTH-PR2: someone who registered and has no session yet (Confirm email ON) does the onboarding into the draft
   const registering = useMemo(() => isGuest && pathname === "/awakening" && Boolean(readDraft()), [isGuest, pathname]);
   const mustUsePostLoginRouter =
@@ -148,8 +150,8 @@ function ShellContent({ children }: { children: React.ReactNode }) {
     }
 
     // 2. If Supabase IS configured, no session, and !guestDismissed, send to /login.
-    // Home stays open for such visitors and shows only public content.
-    if (isConfigured && isGuest && !guestDismissed && !isPublicPath && !registering && pathname !== "/") {
+    // Home and the Universe stay open for such visitors and show only public content.
+    if (isConfigured && isGuest && !guestDismissed && !isPublicPath && !registering && pathname !== "/" && !isUniverse) {
       const nextParam = pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
       router.replace(`/login${nextParam}`);
       return;
@@ -172,6 +174,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
     isGuest,
     guestDismissed,
     isPublicPath,
+    isUniverse,
     registering,
     pathname,
     user,
@@ -232,7 +235,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
         </div>
       );
     }
-    return isAuthScreen ? <UniverseLoader /> : <ShellSkeleton />;
+    return isAuthScreen || isUniverse ? <UniverseLoader /> : <ShellSkeleton />;
   }
 
   if (isAuthScreen) {
@@ -244,6 +247,16 @@ function ShellContent({ children }: { children: React.ReactNode }) {
           <DeletedAccountNotice onAuthScreen />
         </div>
         {children}
+        <Toast />
+      </>
+    );
+  }
+
+  if (isUniverse) {
+    return (
+      <>
+        {children}
+        <SpaceChangeBanner />
         <Toast />
       </>
     );

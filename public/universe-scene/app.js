@@ -1,0 +1,282 @@
+// AYRA Universe: сцена, камера, интерфейс. Сборка не нужна, three.js 0.170 грузится с CDN.
+import * as T from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { U, H, buildCrystal, buildOrbit, anchorOf } from './crystal.js';
+import { bakeSky, buildSpace, buildNerves, buildWorlds, buildAvatar, buildSpark } from './worlds.js';
+import { AGENTS, WORLDS, STATS, titleFor, xpNext, EN, L } from './data.js';
+
+// Сцена живёт сама по себе или внутри сайта AYRA Trading (?host=1): тогда вход и персонаж приходят от сайта.
+// Пароль сцена не видит никогда: форму показывает сайт, сюда приходят только имя, уровень и характеристики.
+const HOST = new URLSearchParams(location.search).get('host') === '1' && window.parent !== window;
+const tell = type => { if (HOST) window.parent.postMessage({ ayra: type }, location.origin); };
+
+const $ = i => document.getElementById(i), V = (x, y, z) => new T.Vector3(x, y, z);
+const small = () => innerWidth <= 820, esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const lite = matchMedia('(pointer:coarse)').matches || small();
+const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), ease = x => x < .5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2;
+
+// подписи страницы на языке зрителя
+document.documentElement.lang = EN ? 'en' : 'ru';
+if (EN) { for (const [i, t] of [['grow', 'Growth'], ['open', 'Open'], ['snd', 'Sound'], ['exit', 'To the site']]) $(i).textContent = t; $('go').placeholder = 'Where to?'; $('go').ariaLabel = 'Where to?'; $('x').ariaLabel = 'Close'; $('logo').ariaLabel = 'AYRA'; $('team').ariaLabel = 'AYRA team'; $('tabs').ariaLabel = 'Places of the Universe'; $('gl').ariaLabel = 'The three-dimensional AYRA Universe. Drag to turn, scroll or pinch to zoom.'; $('fail').firstChild.textContent = '3D could not start on this device. Try the latest Chrome or Safari.'; }
+if (HOST) { document.body.classList.add('host'); $('exit').hidden = false; $('exit').onclick = () => tell('exit'); }
+
+// ---------- память одного зрителя
+const save = { name: 'MALKIS', body: 'liora', lvl: 7 };
+try { Object.assign(save, JSON.parse(localStorage.getItem('ayra_universe') || '{}')); } catch {}
+const keep = () => { try { localStorage.setItem('ayra_universe', JSON.stringify(save)); } catch {} };
+
+// ---------- сцена
+let renderer;
+try { renderer = new T.WebGLRenderer({ canvas: $('gl'), antialias: false, powerPreference: 'high-performance' }); } catch (e) { $('fail').style.display = 'grid'; throw e; }
+renderer.autoClear = true; renderer.setClearColor(0x000000);
+const FOV = 40, scene = new T.Scene(), cam = new T.PerspectiveCamera(FOV, 1, .1, 900);
+const tall = innerWidth / innerHeight < .8;
+for (const w of WORLDS) w.v = V(w.pos[0] * (tall ? .56 : 1), -3.1, w.pos[1] * (tall ? 1.25 : 1));
+
+scene.add(bakeSky(renderer, lite));
+const space = buildSpace(lite), cry = buildCrystal(lite), cu = cry.userData.u, orbit = buildOrbit(lite);
+const wake2 = { value: 0 }, nerves = buildNerves(lite, wake2), worlds = buildWorlds(), hero = buildAvatar(), spark = buildSpark();
+hero.position.set(0, -2.85, 6.4);
+scene.add(space, cry, orbit, nerves, ...worlds, hero, spark);
+
+const comp = new EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }));
+const bloom = new UnrealBloomPass(new T.Vector2(4, 4), tall ? .22 : .26, .72, .34);
+bloom.bloomTintColors = [[.95, .88, 1], [.8, .68, 1], [.62, .46, 1], [.5, .32, 1], [.42, .25, 1]].map(c => new T.Vector3(...c));
+const last = new ShaderPass({ uniforms: { tDiffuse: { value: null }, t: U.t, as: { value: 1 } },
+  vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform float t,as;void main(){vec2 q=v-.5;float r=dot(q,q);
+    vec3 c=texture2D(tDiffuse,v).rgb;
+    c*=1.-r*1.05;c*=1.5;float L=max(c.r,max(c.g,c.b))+1e-5,M=1.-exp(-L);c=mix(c/L*M,1.-exp(-c),smoothstep(.55,1.6,L));{float l=dot(c,vec3(.3,.55,.15));c=max(mix(vec3(l),c,1.+.75*exp(-l*3.5)),0.);}c=pow(c,vec3(1./2.2));c=max(c-.02,0.)*1.02;
+    c+=(fract(sin(dot(gl_FragCoord.xy+fract(t)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.016;gl_FragColor=vec4(c,1.);}` });
+// защита: один битый пиксель на чужой видеокарте не должен гасить весь кадр
+const clean = new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: 'varying vec2 v;uniform sampler2D tDiffuse;void main(){vec3 c=texture2D(tDiffuse,v).rgb;c.r=c.r>=0.?min(c.r,12.):0.;c.g=c.g>=0.?min(c.g,12.):0.;c.b=c.b>=0.?min(c.b,12.):0.;gl_FragColor=vec4(c,1.);}' });
+comp.addPass(new RenderPass(scene, cam)); comp.addPass(clean); comp.addPass(bloom); comp.addPass(last);
+let dpr = Math.min(devicePixelRatio || 1, 2), W = 1, Hh = 1;
+function size() {
+  W = innerWidth; Hh = innerHeight; renderer.setPixelRatio(dpr); renderer.setSize(W, Hh, false); comp.setPixelRatio(dpr); comp.setSize(W, Hh);
+  bloom.setSize(W * dpr * .5, Hh * dpr * .5); cam.aspect = W / Hh; cam.updateProjectionMatrix();
+  U.px.value = Hh * dpr / (2 * Math.tan(FOV * Math.PI / 360)); if (S.view) S.fit = pose(S.view);
+}
+
+// ---------- виды: {p: камера, l: куда смотрит}
+const S = { acc: null, view: '', fit: null, from: null, k: 1, dur: 1, yaw: 0, pit: 0, zoom: 1, vy: 0, vp: 0, off: [0, 0], open: 0, hi: -1, entered: false, drag: 0, wake: 0, grow: -1 };
+const tanH = Math.tan(FOV * Math.PI / 360);
+function pose(v) {
+  const a = W / Hh, fitD = (w, h) => Math.max(h / tanH, w / (tanH * a));
+  if (v === 'core') return { l: V(0, -.42, 0), p: V(0, .3, fitD(tall ? 3.15 : 2.45, 4.0)) };
+  if (v === 'all') { const d = fitD(tall ? 10.8 : 20.5, tall ? 15 : 12); return { l: V(0, -2.6, tall ? -2.6 : -.8), p: V(0, d * (tall ? .60 : .44), d * (tall ? .8 : .90)) }; }
+  if (v === 'me') { const d = small() ? 8 : 5.2; return { l: V(0, small() ? -1.75 : -1.5, 6.4), p: V(0, -1.62, 6.4 + d) }; }
+  const w = WORLDS.find(w => w.key === v), o = V(w.v.x, 0, w.v.z).normalize().applyAxisAngle(V(0, 1, 0), .42), d = fitD(3.3, 4.6);
+  return { l: w.v.clone().add(V(0, .62, 0)), p: w.v.clone().addScaledVector(o, d * 1.02).add(V(0, d * .13, 0)) };
+}
+function shift() { // сдвиг кадра, чтобы панель не закрывала объект
+  const on = $('panel').classList.contains('on'); if (!on) return [0, 0];
+  return small() ? [0, Hh * (S.view === 'core' ? .13 : .21)] : [Math.min(200, W * .15), 0];
+}
+function go(v) {
+  if (v === S.view) return;
+  if (v === 'me' && HOST && !S.acc) return tell('login');
+  S.from = { p: cam.position.clone(), l: S.look ? S.look.clone() : V(0, 0, 0) }; const first = !S.view;
+  S.view = v; S.fit = pose(v); S.k = first || calm ? 1 : 0; S.dur = S.from.p.distanceTo(S.fit.p) > 14 ? 3 : 2.3;
+  S.yaw0 = S.yaw; S.pit0 = S.pit; S.zoom0 = S.zoom; S.vy = S.vp = 0; S.hi = -1;
+  if (v !== 'core' && S.open) toggleOpen();
+  document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.v === v; b.setAttribute('aria-current', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm ? 'auto' : 'smooth' }); });
+  if (v === 'me') passport(); else if (WORLDS.some(w => w.key === v)) worldPanel(v); else hide();
+  document.body.dataset.v = v; $('enter').classList.toggle('off', v !== 'core'); $('enter').textContent = enterText();
+  $('open').style.display = $('grow').style.display = v === 'core' ? '' : 'none'; team(); chime(v);
+}
+
+// ---------- интерфейс
+const tabs = [['core', 'AYRA'], ['all', L('Вселенная', 'Universe')], ...WORLDS.map(w => [w.key, w.name]), ['me', L('Персонаж', 'Character')]];
+$('tabs').innerHTML = tabs.map(([v, n]) => `<button data-v="${v}">${n}</button>`).join('');
+$('places').innerHTML = tabs.map(([, n]) => `<option value="${n}">`).join('');
+$('team').innerHTML = AGENTS.map((a, i) => `<li><button data-a="${i}" aria-pressed="false"><i style="background:${a.tone};box-shadow:0 0 8px ${a.tone}"></i>${a.name}<span>${a.id.slice(5)}</span></button></li>`).join('');
+const fmt = n => n.toLocaleString(EN ? 'en-US' : 'ru-RU').replace(/,/g, ' '), total = cry.userData.count;
+const note = n => { $('note').innerHTML = n == null ? L('Внутри живёт душа AYRA. Огоньки вокруг неё — жители. <b>Золотой — твой.</b>', 'The soul of AYRA lives inside. The lights around it are residents. <b>The gold one is you.</b>') : L(`Жителей: ${fmt(n)}<br>Так душа AYRA разгорается с каждым новым человеком.`, `Residents: ${fmt(n)}<br>The soul of AYRA grows brighter with every new person.`); };
+note();
+const show = h => { $('body').innerHTML = h; $('panel').scrollTop = 0; $('panel').classList.add('on'); }, hide = () => $('panel').classList.remove('on');
+function team() { document.querySelectorAll('#team button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.hi)); }
+function agent(i) {
+  if (S.view !== 'core') go('core'); if (S.hi === i) { S.hi = -1; hide(); return team(); }
+  S.hi = i; team(); const a = AGENTS[i]; S.aim = -a.at[0] * .8;
+  show(`<h1>${a.name}</h1><div class="sub"><span>${a.id}</span><span class="st live">${a.role}</span></div><p>${a.text}</p><h2>${L('Место в AYRA', 'Place in AYRA')}</h2><p style="margin:0">${L('Подсвечены его грани. Позже они будут разгораться, когда агент работает.', 'Its facets are lit. Later they will glow while the agent works.')}</p>`);
+  $('enter').classList.add('off');
+}
+function worldPanel(k) {
+  const i = WORLDS.findIndex(w => w.key === k), w = WORLDS[i], n = WORLDS[(i + 1) % WORLDS.length];
+  show(`<h1>${w.key === 'home' ? w.name : 'AYRA ' + w.name}</h1><div class="sub"><span>${w.title}</span><span class="st ${w.live ? 'live' : ''}">${w.status}</span></div><p>${w.text}</p><h2>${L('Что здесь делает житель', 'What a resident does here')}</h2><ul>${w.does.map(d => `<li>${d}</li>`).join('')}</ul><h2>${L('Что растёт у персонажа', 'What grows in the character')}</h2><p style="margin:0">${w.grows}</p><div class="row"><button class="btn" data-v="${n.key}">${L('Дальше', 'Next')}: ${n.name}</button><button class="btn" data-v="all">${L('Ко всем мирам', 'All worlds')}</button></div>`);
+}
+const stat = (i, l) => Math.min(99, Math.round(8 + l * 2.6 + [9, 14, 5, 7, 2, 11, 4, 8][i] * Math.min(1, l / 6)));
+function enterText() { return HOST && !S.acc ? L('Войти с аккаунтом AYRA', 'Sign in with AYRA') : S.entered ? L('К персонажу', 'To the character') : L('Войти персонажем', 'Enter as a character'); }
+const picker = () => `<div class="pick"><button class="btn" data-b="liora" aria-pressed="${save.body === 'liora'}">LIORA</button><button class="btn" data-b="base" aria-pressed="${save.body === 'base'}">${L('Базовое тело', 'Base body')}</button></div>`;
+const enterRow = `<div class="row go"><button class="main" data-v="all" data-enter="1">${L('Войти во Вселенную', 'Enter the Universe')}</button></div>`;
+function passport() {
+  const top = S.acc ? `<h1>${esc(S.acc.name)}</h1>` : `<input id="nm" maxlength="24" aria-label="${L('Имя персонажа', 'Character name')}" value="${esc(save.name)}">`;
+  const slider = S.acc ? '<div class="xp"><u></u></div>' : `<input type="range" id="lvl" min="1" max="30" value="${save.lvl}" aria-label="${L('Уровень персонажа', 'Character level')}">`;
+  const foot = S.acc ? L('Данные твоего аккаунта AYRA Trading. Облик пока выбирается здесь: 3D-персонаж из профиля ещё в работе.', 'Data of your AYRA Trading account. The look is chosen here for now: the 3D character of the profile is still in progress.')
+    : L('Это пример. Со своим аккаунтом AYRA Trading здесь будут твои имя, уровень и характеристики.', 'This is an example. With your AYRA Trading account your own name, level and stats appear here.');
+  show(`${top}${picker()}<div class="lv"><b><strong id="lvn"></strong> <span id="ttl"></span></b><span id="xp"></span></div>${slider}<div class="bars" id="bars"></div><div class="fig" id="fig"></div><p class="demo">${foot}</p>${enterRow}`);
+  level();
+}
+function level() {
+  const a = S.acc, l = a ? a.level : save.lvl, need = a ? a.xpNext : xpNext(l), xp = a ? a.xp : Math.round(need * .62);
+  if ($('lvn')) {
+    $('lvn').textContent = L('Уровень ', 'Level ') + l; $('ttl').textContent = a?.title || titleFor(l); $('xp').textContent = `${xp} ${L('из', 'of')} ${need} XP`;
+    const bar = document.querySelector('.xp u'); if (bar) bar.style.width = Math.min(100, xp / need * 100) + '%';
+    $('bars').innerHTML = STATS.map((s, i) => { const q = a ? a.stats[i] : null, v = q ? L('ур. ', 'lv. ') + q.level : stat(i, l), w = q ? Math.round(q.part * 100) : stat(i, l); return `<div>${s}<span>${v}</span><u style="--v:${w}%"></u></div>`; }).join('');
+    const f = a ? a.figures : [l * 11 + 4, l * 17 + 3, Math.min(l * 2 + 1, 60)];
+    $('fig').innerHTML = [L('сделок', 'trades'), L('заданий', 'quests'), L('дней серия', 'day streak')].map((n, i) => `<div><b>${fmt(f[i])}</b><span>${n}</span></div>`).join('');
+  }
+  hero.userData.level(l); worlds.find(w => w.userData.w.key === 'home').userData.level(Math.min(30, l));
+}
+// Сообщения от сайта: проверяем и отправителя, и каждое поле
+const num = (v, d = 0) => (Number.isFinite(+v) ? Math.max(0, Math.floor(+v)) : d);
+function setAccount(q) {
+  const was = !!S.acc;
+  S.acc = q && typeof q.name === 'string' ? { name: q.name.slice(0, 40), title: typeof q.title === 'string' ? q.title.slice(0, 40) : '', level: Math.max(1, num(q.level, 1)), xp: num(q.xp), xpNext: Math.max(1, num(q.xpNext, 1)),
+    stats: STATS.map((_, i) => ({ level: Math.max(1, num(q.stats?.[i]?.level, 1)), part: Math.max(0, Math.min(1, +q.stats?.[i]?.part || 0)) })), figures: [0, 1, 2].map(i => num(q.figures?.[i])) } : null;
+  if (!S.acc && was) { S.entered = false; if (S.view !== 'core') go('core'); }
+  $('enter').textContent = enterText(); level();
+  if (S.view === 'me') S.acc || !HOST ? passport() : go('core');
+}
+if (HOST) addEventListener('message', e => {
+  if (e.origin !== location.origin || e.source !== window.parent || !e.data) return;
+  if (e.data.ayra === 'account') { setAccount(e.data.account); if (S.acc && e.data.appear) go('me'); }
+});
+hero.userData.show(save.body in hero.userData.sets ? save.body : 'liora'); level();
+function toggleOpen() { S.open = S.open ? 0 : 1; $('open').textContent = S.open ? L('Собрать', 'Close') : L('Раскрыть', 'Open'); $('open').setAttribute('aria-pressed', !!S.open); }
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-v],[data-a],[data-b]'); if (!b) return;
+  if (b.dataset.enter && !S.entered) { S.entered = true; spark.userData.head.copy(hero.position).add(V(0, 1, 0)); }
+  if (b.dataset.v) go(b.dataset.v); else if (b.dataset.a) agent(+b.dataset.a);
+  else { save.body = b.dataset.b; keep(); hero.userData.show(save.body); hero.userData.u.k.value = .02; document.querySelectorAll('[data-b]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
+});
+document.addEventListener('input', e => { if (e.target.id === 'nm') { save.name = e.target.value; keep(); } if (e.target.id === 'lvl') { save.lvl = +e.target.value; keep(); level(); } });
+$('logo').onclick = () => go('core'); $('enter').onclick = () => (HOST && !S.acc ? tell('login') : go('me')); $('open').onclick = toggleOpen;
+$('grow').onclick = () => { S.grow = 0; };
+$('x').onclick = () => { hide(); if (S.view === 'core') { S.hi = -1; team(); $('enter').classList.remove('off'); } else if (S.view === 'me') go('core'); };
+$('f').onsubmit = e => {
+  e.preventDefault(); const q = $('go').value.trim().toLowerCase(); if (!q) return;
+  const key = { 'рын': 'trading', 'трейд': 'trading', 'журнал': 'trading', 'акад': 'academy', 'знан': 'academy', 'уч': 'academy', 'люд': 'community', 'сообщ': 'community', 'гильд': 'community', 'истор': 'media', 'меди': 'media', 'дом': 'home', 'мой': 'home', 'перс': 'me', 'вселен': 'all', 'крист': 'core', 'айра': 'core', 'market': 'trading', 'learn': 'academy', 'people': 'community', 'guild': 'community', 'stor': 'media' };
+  const t = tabs.find(([v, n]) => n.toLowerCase().startsWith(q) || v === q), a = AGENTS.findIndex(a => a.name.toLowerCase().startsWith(q)), k = Object.keys(key).find(k => q.includes(k));
+  if (t) go(t[0]); else if (a >= 0) agent(a); else if (k) go(key[k]);
+  $('msg').textContent = t || a >= 0 || k ? '' : L('Такого места пока нет. Попробуй название мира или сотрудника.', 'No such place yet. Try the name of a world or an agent.'); if (t || a >= 0 || k) $('go').value = '';
+};
+addEventListener('keydown', e => { if (e.key === 'Escape') $('x').click(); if (document.activeElement !== $('gl')) return; const i = tabs.findIndex(t => t[0] === S.view); if (e.key === 'ArrowRight') go(tabs[(i + 1) % tabs.length][0]); if (e.key === 'ArrowLeft') go(tabs[(i + tabs.length - 1) % tabs.length][0]); });
+
+// ---------- вращение и масштаб
+const pts = new Map(); let pinch = 0, moved = 0;
+const cv = $('gl');
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; pinch = 0; });
+cv.addEventListener('pointermove', e => {
+  const o = pts.get(e.pointerId); if (!o) return; const dx = e.clientX - o[0], dy = e.clientY - o[1]; pts.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy);
+  if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom(pinch / d); pinch = d; return; }
+  S.vy = -dx * .0052; S.vp = dy * .0038; S.yaw += S.vy; S.pit += S.vp; S.aim = null;
+});
+const up = e => { if (!pts.delete(e.pointerId)) return; if (moved < 7 && !pts.size && e.type === 'pointerup') pick(e.clientX, e.clientY); };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * .0011)); }, { passive: false });
+function zoom(f) {
+  if (S.k < 1) return; S.zoom *= f;
+  if (S.view === 'core' && S.zoom > 1.7) { S.zoom = 1.7; go('all'); } else if (S.view === 'all' && S.zoom < .55) go(S.near || 'core');
+  S.zoom = Math.max(.5, Math.min(1.75, S.zoom));
+}
+const scr = (p, o = V(0, 0, 0)) => { o.copy(p).project(cam); return [(o.x * .5 + .5) * W, (-o.y * .5 + .5) * Hh, o.z]; };
+function pick(x, y) {
+  let best = null, m = 1e9; const test = (v, p, r) => { const [a, b, z] = scr(p), d = Math.hypot(a - x, b - y); if (z < 1 && d < r && d < m) { m = d; best = v; } };
+  if (S.view === 'core' || S.view === 'me') return;
+  test('core', V(0, 0, 0), 60); for (const w of WORLDS) if (w.key !== S.view) test(w.key, w.v, 70); if (best) go(best);
+}
+
+// ---------- подписи
+const mk = (h, c, at) => { const b = document.createElement('button'); b.className = 'tag ' + c; b.innerHTML = h; for (const k in at) b.dataset[k] = at[k]; $('tags').append(b); return { el: b, a: 0, x: 0, y: 0, init: 0 }; };
+const aT = AGENTS.map((a, i) => { const t = mk(`<b>${a.name}</b><em>${a.id}</em>`, '', { a: i }); t.path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); t.dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); t.dot.setAttribute('r', 5); $('lines').append(t.path, t.dot); return t; });
+const wT = WORLDS.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone().add(V(0, w.key === 'trading' ? 4.3 : 3.7, 0)); return t; });
+const cT = mk('<b>AYRA</b>', 'w', { v: 'core' }), mT = mk('<b></b>', 'w me', { v: 'me' });
+const anchor = AGENTS.map(a => anchorOf(a).multiplyScalar(1.02));
+const place = (t, x, y, a, dt) => { if (t.el.classList.contains('w')) x = Math.max(6, Math.min(W - t.el.offsetWidth - 6, x)); t.a = damp(t.a, a, 6, dt); if (!t.init) { t.x = x; t.y = y; t.init = 1; } t.el.style.opacity = t.a.toFixed(3); t.el.classList.toggle('on', t.a > .04); t.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
+const tmp = V(0, 0, 0), q1 = V(0, 0, 0);
+function labels(dt) {
+  const core = S.view === 'core' && S.k > .8 && S.wake > .8 && !S.open, sm = small(), tw = sm ? 92 : 104, sides = { l: [], r: [] };
+  const [cx, cy] = scr(q1.set(0, 0, 0)), hw = Math.abs(scr(q1.set(0, H, 0))[1] - cy);
+  aT.forEach((t, i) => {
+    tmp.copy(anchor[i]).applyMatrix4(cry.matrixWorld); const f = q1.copy(anchor[i]).setY(0).normalize().applyAxisAngle(V(0, 1, 0), cry.rotation.y).dot(tmp.clone().sub(cam.position).normalize()) * -1;
+    const [x, y] = scr(tmp); t.ax = x; t.ay = y; t.vis = core && f > .05 && (S.hi < 0 || S.hi === i) ? 1 : 0;
+    t.s = AGENTS[i].at[0] < 0 ? 'l' : 'r'; if (Math.abs(x - cx) > 14) t.s = x < cx ? 'l' : 'r'; sides[t.s].push(t);
+  });
+  for (const s of ['l', 'r']) { const L = sides[s].sort((a, b) => a.ay - b.ay), gap = sm ? 74 : 78; let py = -1e9; L.forEach(t => { t.ty = Math.max(cy + (t.ay - cy) * 1.45 - 24, py + gap); py = t.ty; }); }
+  aT.forEach(t => {
+    const sg = t.s === 'l' ? -1 : 1, tx = sm ? (sg < 0 ? 12 : W - 12 - tw) : cx + sg * (hw * .72 + 26) - (sg < 0 ? tw : 0) + (S.hi >= 0 ? 0 : 0);
+    if (!t.init) { t.x = tx; t.y = t.ty; } t.x = damp(t.x, tx, 7, dt); t.y = damp(t.y, t.ty, 7, dt); t.el.classList.toggle('l', sg < 0); place(t, t.x, t.y, t.vis, dt);
+    const ly = t.y + 24, near = sg < 0 ? t.x + tw : t.x, far = sg < 0 ? t.x : t.x + tw; const dx = t.ax - near, dy = t.ay - ly, L = Math.hypot(dx, dy) || 1;
+    t.path.setAttribute('d', `M${far} ${ly}H${near}L${t.ax - dx / L * 5} ${t.ay - dy / L * 5}`); t.path.style.opacity = t.a * .65; t.dot.setAttribute('cx', t.ax); t.dot.setAttribute('cy', t.ay); t.dot.style.opacity = t.a * .8;
+  });
+  const all = S.view === 'all' && S.k > .7;
+  wT.forEach(t => { const [x, y] = scr(t.p); place(t, x - t.el.offsetWidth / 2, y - 46, all ? 1 : 0, dt); });
+  { const [x, y] = scr(q1.set(0, H + .3, 0)); place(cT, x - cT.el.offsetWidth / 2, y - 34, all ? 1 : 0, dt); }
+  const mine = all && S.entered; if (mine) mT.el.firstChild.textContent = (S.acc ? S.acc.name : save.name) || L('Ты', 'You');
+  { const [x, y] = scr(spark.userData.head); place(mT, x - mT.el.offsetWidth / 2, y + 8, mine ? 1 : 0, dt); }
+}
+
+// ---------- звук: тихий гул Вселенной
+let AC, master;
+$('snd').onclick = () => {
+  const on = $('snd').getAttribute('aria-pressed') !== 'true'; $('snd').setAttribute('aria-pressed', on);
+  if (!AC) try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0; const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.connect(master); master.connect(AC.destination);
+    [55, 82.4, 110.3, 164.6].forEach((f, i) => { const o = AC.createOscillator(), g = AC.createGain(), l = AC.createOscillator(), lg = AC.createGain(); o.type = i ? 'sine' : 'triangle'; o.frequency.value = f; g.gain.value = .11 / (i + 1); l.frequency.value = .05 + i * .03; lg.gain.value = .05 / (i + 1); l.connect(lg).connect(g.gain); o.connect(g).connect(lp); o.start(); l.start(); });
+  } catch { return; }
+  AC.resume(); master.gain.setTargetAtTime(on ? .5 : 0, AC.currentTime, .8);
+};
+function chime(v) { if (!AC || $('snd').getAttribute('aria-pressed') !== 'true') return; const n = 330 * 2 ** ([0, 7, 3, 5, 10, 12, 8, 15][Math.max(0, tabs.findIndex(t => t[0] === v))] / 12); [1, 2.01, 3].forEach((m, i) => { const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime; o.frequency.value = n * m; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.05 / (i + 1), t + .05); g.gain.exponentialRampToValueAtTime(.0001, t + 2.6); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + 2.7); }); }
+
+// ---------- кадр
+S.look = V(0, 0, 0); let time = 0;
+function frame(dt) {
+  time += calm ? dt * .15 : dt; U.t.value = time;
+  S.wake = calm ? 1 : Math.min(1, S.wake + dt / 3.4); const wk = ease(S.wake); cu.wake.value = wk; orbit.userData.u.wake.value = Math.max(0, wk * 1.6 - .6); wake2.value = Math.max(0, wk * 1.8 - .8) * (S.view === 'me' ? .5 : 1);
+  if (S.k < 1) { S.k = Math.min(1, S.k + dt / S.dur); const e = ease(S.k); S.yaw = S.yaw0 * (1 - e); S.pit = S.pit0 * (1 - e); S.zoom = S.zoom0 + (1 - S.zoom0) * e; }
+  else if (!pts.size) { S.yaw += S.vy; S.pit += S.vp; S.vy *= Math.exp(-3.5 * dt); S.vp *= Math.exp(-3.5 * dt); }
+  S.pit = Math.max(-.42, Math.min(S.view === 'all' ? .55 : .8, S.pit)); if (S.view === 'me') { S.pit = Math.max(-.06, Math.min(.25, S.pit)); }
+  const e = ease(S.k), F = S.fit, l = S.k < 1 ? S.from.l.clone().lerp(F.l, e) : F.l.clone(), p = S.k < 1 ? S.from.p.clone().lerp(F.p, e) : F.p.clone();
+  if (S.k < 1) p.y += Math.sin(e * Math.PI) * Math.min(5, S.from.p.distanceTo(F.p) * .16);
+  const d = p.sub(l), len = d.length() * S.zoom, sph = new T.Spherical().setFromVector3(d), drift = calm ? 0 : Math.sin(time * .16) * (S.view === 'me' ? .05 : .1);
+  const hr = S.view === 'me' ? 1 : 0; hero.rotation.y = damp(hero.rotation.y, hr ? -S.yaw : 0, 9, dt); // персонажа вращаем, а не камеру
+  sph.theta += (hr ? 0 : S.yaw) + drift; sph.phi = Math.max(.25, Math.min(2.2, sph.phi - S.pit)); sph.radius = len * (1 + .22 * cu.open.value); cam.position.setFromSpherical(sph).add(l); S.look.copy(l); cam.lookAt(l);
+  const [ox, oy] = shift(); S.off[0] = damp(S.off[0], ox, 4, dt); S.off[1] = damp(S.off[1], oy, 4, dt); cam.setViewOffset(W, Hh, S.off[0], S.off[1], W, Hh); cam.updateMatrixWorld();
+
+  const aim = S.hi >= 0 && S.aim != null ? S.aim : Math.sin(time * .19) * .3; cry.rotation.y = damp(cry.rotation.y, S.view === 'core' ? aim : time * .05 % 6.283, S.view === 'core' ? 2 : .8, dt); cry.updateMatrixWorld();
+  cu.cam.value.copy(cam.position).applyMatrix4(tmpM.copy(cry.matrixWorld).invert());
+  cu.open.value = damp(cu.open.value, S.open, 2.6, dt); cu.hi.value = S.hi >= 0 ? S.hi : cu.hi.value; cu.hia.value = damp(cu.hia.value, S.hi >= 0 ? 1 : 0, 5, dt);
+  cu.dim.value = damp(cu.dim.value, S.view === 'me' ? .5 : 1, 2, dt); { const h = (time * .92) % 1; U.beat.value = calm ? .2 : Math.exp(-((h - .12) ** 2) * 160) + .55 * Math.exp(-((h - .34) ** 2) * 140); } cry.userData.gem.visible = cu.open.value < .23; cry.userData.shards.visible = cry.userData.free.visible = cu.open.value > .004;
+  if (S.grow >= 0) { S.grow = Math.min(1, S.grow + dt / 8); const g = S.grow ** 2.2; cu.grow.value = g; note(Math.max(1, Math.round(g * total))); if (S.grow >= 1) { S.grow = -1; setTimeout(() => S.grow < 0 && note(), 1800); } }
+  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = space.userData.gal.userData.u.k; g.value = damp(g.value, S.view === 'all' ? 2.1 : S.view === 'me' ? .45 : 1, 2, dt); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
+  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' || S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); } w.userData.tick(time); });
+  hero.userData.u.k.value = damp(hero.userData.u.k.value, S.view === 'me' ? 1 : 0, S.view === 'me' ? 1.5 : 5, dt); hero.userData.tick(time, cam.position);
+  // искра: кружит вокруг души, после входа летит за жителем
+  const su = spark.userData, w = WORLDS.find(w => w.key === S.view);
+  spark.material.depthTest = S.entered; if (!S.entered) { const a = time * .5; tmp.set(Math.cos(a) * .72, .30 + .22 * Math.sin(a * .7), Math.sin(a) * .72); } else if (w) { const a = time * .55; tmp.set(Math.cos(a) * 3.7, 1 + .5 * Math.sin(a * 1.3), Math.sin(a) * 3.7).add(w.v); } else { const a = time * .22; tmp.set(Math.cos(a) * 5.4, -.9 + .4 * Math.sin(a * 2), Math.sin(a) * 5.4); }
+  const h = su.head; S.entered ? h.lerp(tmp, 1 - Math.exp(-1.7 * dt)) : h.copy(tmp); su.step(h); su.u.k.value = damp(su.u.k.value, S.view === 'me' ? 0 : S.entered ? 1 : .55 * wk, 3, dt);
+  labels(dt);
+}
+const tmpM = new T.Matrix4();
+size(); addEventListener('resize', size); go(tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
+if (S.view === 'all') S.wake = 1;
+
+let lastT = 0, slow = 0, cnt = 0;
+function loop(now) {
+  if (!window.__stop) requestAnimationFrame(loop); if (document.hidden) { lastT = now; return; }
+  const raw = (now - lastT) / 1000; lastT = now; frame(Math.min(.05, Math.max(.001, raw))); comp.render();
+  // если устройству тяжело — плавно снижаем чёткость
+  if (raw < .5 && now > 2500) { slow += raw; if (++cnt === 50) { const m = slow / 50; if (m > .036 && dpr > 1.25) { dpr = Math.max(1.25, dpr * .86); size(); } slow = cnt = 0; } }
+}
+window.__ayra = { S, go, frame, comp, agent, toggleOpen, renderer };
+// шейдеры готовятся в фоне, чтобы интерфейс не замирал
+renderer.setRenderTarget(comp.renderTarget1);
+renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { renderer.setRenderTarget(null); lastT = performance.now(); requestAnimationFrame(loop); });
+tell('ready');

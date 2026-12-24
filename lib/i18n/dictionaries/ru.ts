@@ -94,6 +94,9 @@ export const ru = {
     reputation: "Репутация: Растёт",
     notificationsToast: "Уведомления (заглушка)",
   },
+  universe: {
+    frameTitle: "Вселенная AYRA: трёхмерная сцена",
+  },
   titles: {
     none: "—",
     byId: {
