@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckSquare, Pencil, Plus, Trash2 } from "lucide-react";
+import { CheckSquare, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { Checkbox } from "@/components/ui";
-import { addItem, CHECKLIST_TEXT, itemRef, removeItem, renameItem, tickItem } from "@/lib/journal/checklist";
+import { addItem, CHECKLIST_TEXT, DAILY_RULES, itemRef, removeItem, renameItem, repeatItem, rulesFull, tickItem } from "@/lib/journal/checklist";
+import { formatString } from "@/lib/i18n";
 import { dayMessages } from "@/lib/journal/day-messages";
 import type { TradingPlan } from "@/lib/journal/types";
 import type { DayPlanUpdate } from "./types";
@@ -19,7 +20,7 @@ type Props = {
 
 /** Standard and custom checklist items: toggle, add, edit and delete custom ones. The companion changes the same items. */
 export function PlanChecklistSection({ plan, update, customInput, onCustomInput }: Props) {
-  const { dict, lang } = useApp();
+  const { dict, lang, showToast } = useApp();
   const m = dayMessages(lang).list;
   const [editing, setEditing] = useState<{ ref: string; text: string } | null>(null);
   const handleToggleChecklist = (ref: string, done: boolean) => update((prev) => tickItem(prev, ref, done) ?? prev);
@@ -34,6 +35,10 @@ export function PlanChecklistSection({ plan, update, customInput, onCustomInput 
     onCustomInput("");
   };
 
+  const handleRepeat = (ref: string, daily: boolean) => {
+    if (daily && rulesFull(plan)) return showToast(formatString(m.dailyFull, { n: DAILY_RULES }));
+    update((prev) => repeatItem(prev, ref, daily) ?? prev);
+  };
   const handleDeleteChecklistItem = (ref: string) => update((prev) => removeItem(prev, ref) ?? prev);
 
   return (
@@ -72,6 +77,9 @@ export function PlanChecklistSection({ plan, update, customInput, onCustomInput 
 
                       {!item.key && (
                         <span className="flex shrink-0">
+                          <button type="button" aria-pressed={!!item.daily} aria-label={`${m.daily}: ${label}`} title={item.daily ? m.dailyOn : m.daily} onClick={() => handleRepeat(ref, !item.daily)} className={`grid h-11 w-9 place-items-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi md:h-8 ${item.daily ? "text-vi" : "text-mu hover:text-tx"}`}>
+                            <Repeat size={13} aria-hidden="true" />
+                          </button>
                           <button type="button" aria-label={`${m.edit}: ${label}`} title={m.edit} onClick={() => setEditing({ ref, text: item.text ?? "" })} className="grid h-11 w-9 place-items-center rounded text-mu hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi md:h-8">
                             <Pencil size={13} aria-hidden="true" />
                           </button>

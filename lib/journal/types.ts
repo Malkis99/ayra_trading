@@ -371,6 +371,7 @@ export interface PlanChecklistItem {
   key?: string; // Dictionary key for standard items (e.g., "bias_defined")
   text?: string; // Custom item text
   done: boolean;
+  daily?: true; // The person's own rule: a new day starts with it (COMPANION-06)
 }
 
 export interface DayReview {

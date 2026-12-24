@@ -13,10 +13,10 @@ import { DEFAULT_COMPANION, EMPTY_STATE } from "@/lib/companion/model";
 import { candidates, type NudgeFacts } from "@/lib/companion/nudges";
 import { useCompanionFacts, type CompanionFacts } from "@/lib/companion/use-facts";
 import { windowRu } from "@/lib/companion/window-messages";
-import { addItem, itemRef, newDayPlan, removeItem, renameItem, STANDARD_CHECKLIST_KEYS, tickItem } from "@/lib/journal/checklist";
+import { addItem, DAILY_RULES, itemRef, newDayPlan, plansAhead, removeItem, renameItem, repeatItem, STANDARD_CHECKLIST_KEYS, tickItem } from "@/lib/journal/checklist";
 import { JournalProvider } from "@/lib/journal/context";
 import { dayEn, dayRu } from "@/lib/journal/day-messages";
-import { editDayPlan } from "@/lib/journal/day-plan-write";
+import { editDayPlan, saveWithRules } from "@/lib/journal/day-plan-write";
 import { withPlanLock } from "@/lib/journal/plan-persistence";
 import { planShapeBroken, planValidation } from "@/lib/journal/plan-validation";
 import { planDayFacts } from "@/lib/journal/plan-workspace";
@@ -465,6 +465,88 @@ describe("COMPANION-04: the result belongs to the day of closing", () => {
     repo.saveTradingPlan(setDayStatus(plan(), "active", new Date(NOW - 5000)));
     render(app(<Page />, repo));
     await waitFor(() => expect(page().getByTestId("companion-day-status").textContent).toContain(dayRu.at.replace("{time}", "11:59")));
+  });
+});
+
+describe("COMPANION-06: rules for every day", () => {
+  const NEXT = "2026-12-24", LATER = "2026-12-25", at = new Date(NOW);
+  const rule = (p: TradingPlan, id = "r1", text = "Без новостей") => addItem(p, text, id, true)!;
+  const own = (p: TradingPlan | null) => p?.checklist.filter((i) => !i.key).map((i) => `${i.text}${i.daily ? "*" : ""}${i.done ? "+" : ""}`);
+  const on = (date: string, p: Partial<TradingPlan> = {}): TradingPlan => ({ ...newDayPlan(date, at), ...p });
+
+  it("a new day starts with the rules of the last plan before it, not ticked; ordinary items stay in their day", () => {
+    const old = rule(on("2026-12-10"), "old", "старое"), last = tickItem(addItem(rule(plan()), "только сегодня", "x")!, "id:r1", true)!;
+    expect(own(newDayPlan(NEXT, at, [old, last]))).toEqual(["Без новостей*"]);
+    expect(newDayPlan(NEXT, at, [last]).checklist.at(-1)).toEqual({ id: "r1", text: "Без новостей", done: false, daily: true });
+    expect(own(newDayPlan("2026-12-28", at, [last, old]))).toEqual(["Без новостей*"]); // days without a plan are skipped
+    expect(own(newDayPlan("2026-12-15", at, [last, old]))).toEqual(["старое*"]); // never from the future
+    expect(own(newDayPlan(NEXT, at, [last, { ...rule(on(DAY), "z", "нет"), date: "2026-12-23", deletedAt: DAY }]))).toEqual(["Без новостей*"]);
+    expect(own(newDayPlan(NEXT, at, [last, { ...on(DAY), date: "2026-12-23", checklist: "bad" } as unknown as TradingPlan]))).toEqual(["Без новостей*"]);
+    expect(newDayPlan(NEXT, at).checklist).toHaveLength(STANDARD_CHECKLIST_KEYS.length);
+  });
+
+  it("only an own item repeats, up to the limit, and an old one gets an identity", () => {
+    expect(repeatItem(plan(), "key:bias_defined", true)).toBeNull();
+    const legacy = { ...plan(), checklist: [{ text: "старый", done: true }] }, daily = repeatItem(legacy, "at:0:старый", true)!;
+    expect(daily.checklist[0]).toEqual({ id: expect.any(String), text: "старый", done: true, daily: true });
+    expect(repeatItem(daily, `id:${daily.checklist[0].id}`, false)!.checklist[0]).not.toHaveProperty("daily");
+    let full = plan();
+    for (let i = 0; i < DAILY_RULES; i++) full = rule(full, `r${i}`, `правило ${i}`);
+    expect(addItem(full, "ещё", "y", true)).toBeNull();
+    expect(repeatItem(addItem(full, "ещё", "y")!, "id:y", true)).toBeNull();
+    expect(planValidation(full)).toEqual([]);
+    expect(planShapeBroken({ ...plan(), checklist: [{ id: "a", text: "b", done: false, daily: "yes" }] } as unknown as TradingPlan)).toBe(true);
+  });
+
+  it("a change reaches the days planned ahead, and only what was changed", () => {
+    const before = rule(plan()), ahead = [on(NEXT), rule(on(LATER))];
+    const added = plansAhead(plan(), before, ahead, at);
+    expect(added.map((p) => [p.date, own(p)])).toEqual([[NEXT, ["Без новостей*"]]]);
+    expect(plansAhead(before, renameItem(before, "id:r1", "Тихий день")!, ahead, at).map((p) => own(p))).toEqual([["Тихий день*"]]); // a day where it was deleted stays without it
+    expect(plansAhead(before, repeatItem(before, "id:r1", false)!, ahead, at).map((p) => own(p))).toEqual([[]]);
+    expect(plansAhead(before, removeItem(before, "id:r1")!, [tickItem(rule(on(NEXT)), "id:r1", true)!], at)).toEqual([]); // already ticked there: it stays
+    expect(plansAhead(before, tickItem(before, "id:r1", true)!, ahead, at)).toEqual([]);
+    expect(plansAhead(null, before, [on("2026-12-22"), { ...on(NEXT), deletedAt: DAY }], at)).toEqual([]);
+  });
+
+  it("does not change later days from a past day, and says no success when a later day cannot be written", () => {
+    const save = vi.fn((p: TradingPlan) => p), read = (d: string) => (d === NEXT ? on(NEXT) : null);
+    saveWithRules(rule(on("2026-12-20")), { today: DAY, dates: [NEXT], read, save });
+    expect(save).toHaveBeenCalledTimes(1);
+    const failing = vi.fn((p: TradingPlan) => { if (p.date === NEXT) throw new Error("full"); return p; });
+    expect(() => saveWithRules(rule(plan()), { today: DAY, dates: [NEXT], read, save: failing })).toThrow("full");
+    expect(failing.mock.calls.map(([p]) => p.date)).toEqual([NEXT]);
+  });
+
+  it("goes both ways: a rule made at the companion is in the plan and tomorrow; stopped in the plan, it leaves tomorrow", async () => {
+    const repo = new LocalStorageJournalRepository();
+    repo.saveTradingPlan(on(NEXT));
+    render(app(<><div data-testid="plan"><TradingPlanTab /></div><Page stage="pre" /></>, repo));
+    const editor = within(screen.getByTestId("plan")), list = () => within(page().getByTestId("companion-checklist"));
+    fireEvent.change(await page().findByTestId("companion-checklist-add"), { target: { value: "Без новостей" } });
+    fireEvent.click(list().getByRole("button", { name: dayRu.list.daily }));
+    fireEvent.click(list().getByRole("button", { name: dayRu.list.addBtn }));
+    const toggle = await editor.findByRole("button", { name: `${dayRu.list.daily}: Без новостей` });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(own(stored())).toEqual(["Без новостей*"]);
+    expect(own(repo.getTradingPlan(NEXT))).toEqual(["Без новостей*"]);
+    expect(list().getByRole("img", { name: dayRu.list.dailyOn })).toBeTruthy();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(own(stored())).toEqual(["Без новостей"]), { timeout: 4000 });
+    expect(own(repo.getTradingPlan(NEXT))).toEqual([]);
+    await waitFor(() => expect(list().queryByRole("img", { name: dayRu.list.dailyOn })).toBeNull());
+  }, 20_000);
+
+  it("a day without a plan shows the rules at once and keeps them with the first tick", async () => {
+    const repo = new LocalStorageJournalRepository();
+    repo.saveTradingPlan(tickItem(rule(on("2026-12-20")), "id:r1", true)!);
+    render(app(<Page stage="pre" />, repo));
+    const box = () => within(page().getByTestId("companion-checklist")).getByLabelText("Без новостей") as HTMLInputElement;
+    await waitFor(() => expect(box().checked).toBe(false));
+    expect(stored()).toBeNull(); // looking writes nothing
+    fireEvent.click(box());
+    await waitFor(() => expect(own(stored())).toEqual(["Без новостей*+"]));
+    expect(own(repo.getTradingPlan("2026-12-20"))).toEqual(["Без новостей*+"]);
   });
 });
 
