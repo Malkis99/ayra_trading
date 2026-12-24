@@ -177,7 +177,7 @@ export function CompanionDock() {
       void day.write((p) => setDayStatus(p, "paused")).then((out) => {
         if (AppStorage.getActiveSpaceId() !== owner) return; // the answer belongs to the account that asked
         const m = dayMessages(lang);
-        if (out !== "saved") return showToast(out === "stale" ? m.stale : m.failed);
+        if (out !== "saved") return showToast(m[out]);
         setBubble(null);
         showToast(formatString(m.move.saved, { status: m.status.paused }));
       });

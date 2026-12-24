@@ -102,7 +102,7 @@ export function checkGate(input: GateInput, ctx: GateContext): GateRow[] {
   if (num(maxTrades) && maxTrades > 0) add("planTrades", ctx.tradesToday >= maxTrades ? "no" : "ok", { n: ctx.tradesToday, max: maxTrades });
 
   // the day's loss if this stop is hit, in the unit of the plan's own limit
-  const loss = dayLoss(ctx.plan, ctx.trades, [account], ctx.timezone, new Date(ctx.now)), more = loss?.limit.type === "r" ? 1 : riskPercent;
+  const loss = dayLoss(ctx.plan, ctx.trades, [account], ctx.timezone, new Date(ctx.now)), more = loss?.limit.type === "r" ? 1 : num(riskPercent) ? riskPercent * (loss?.scale ?? 1) : undefined;
   if (loss && loss.used !== null && num(more) && more > 0) {
     const after = loss.used + more;
     add("planLoss", after > loss.limit.value + 1e-9 ? "no" : "ok", { pct: Math.round((after / loss.limit.value) * 100) });
