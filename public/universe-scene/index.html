@@ -26,6 +26,26 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
 </head>
 <body>
+<style>
+/* снимок сайта за порталом: боковое меню, шапка и содержимое разъезжаются на свои места */
+#site{position:fixed;inset:0;overflow:hidden;background:#121117;animation:unfold 1.7s cubic-bezier(.16,.84,.3,1) both}
+#site i{position:absolute;inset:0;background:no-repeat top left/cover;animation:rise 1.5s .1s cubic-bezier(.16,.84,.3,1) both;clip-path:inset(var(--h) 0 var(--b) var(--s))}
+#site i:nth-child(2){animation-name:drop;clip-path:inset(0 0 calc(100% - var(--h)) var(--s))}
+#site i:nth-child(3){animation-name:lift;background-position:bottom left;clip-path:inset(calc(100% - var(--b)) 0 0 0)}
+#site.wide i:nth-child(3){animation-name:side;background-position:top left;clip-path:inset(0 calc(100% - var(--s)) 0 0)}
+@keyframes unfold{from{transform:scale(.42)}}
+@keyframes rise{from{opacity:.25;transform:perspective(900px) translateY(22%) rotateX(-38deg) scale(.9)}}
+@keyframes drop{from{transform:translateY(-14%)}}@keyframes lift{from{transform:translateY(14%)}}@keyframes side{from{transform:translateX(-18%)}}
+#gl{z-index:1}
+#there{position:fixed;left:50%;bottom:20px;z-index:3;transform:translateX(-50%);display:none;width:min(560px,calc(100% - 24px));padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:rgba(9,6,20,.95);font-size:14px;gap:12px;flex-wrap:wrap;align-items:center}
+#there p{margin:0;flex:1 1 220px}#there a{display:inline-flex;align-items:center;text-decoration:none;height:40px;font-size:14px;padding:0 16px}
+header,#top,#lines,#tags,#panel,#enter,footer,#msg{z-index:2;transition:opacity .45s}
+.warp :is(header,#top,#lines,#tags,#enter,footer,#msg){opacity:0!important;pointer-events:none;visibility:hidden;transition:opacity .45s,visibility .45s}
+.warp #gl{pointer-events:none}
+.through{background:transparent!important}html:has(.through){background:transparent}
+.there #gl{display:none}.there:not(.host) #there{display:flex}
+</style>
+<div id="site" hidden aria-hidden="true"><i></i><i></i><i></i></div>
 <canvas id="gl" tabindex="0" aria-label="Трёхмерная Вселенная AYRA. Тяни, чтобы повернуть, колесо или щипок меняют масштаб."></canvas>
 
 <style>
@@ -111,6 +131,7 @@ body:not([data-v=core]) :is(#note,#team){display:none}
 @media(min-width:821px) and (max-height:800px){#panel{padding:18px 22px}.pick{margin:10px 0}.bars{gap:6px 18px;margin:4px 0 10px}#panel .row{margin-top:12px}#panel .demo{margin-top:8px}}
 .fig b{display:block;font-size:20px;font-weight:600;line-height:1.2}.fig span,.demo{font-size:13px;color:var(--mute)}
 #panel .demo{margin:12px 0 0}
+#panel .row.in{margin:0 0 18px}.row.in .main{width:100%;text-align:center}
 @media(max-width:820px){#panel{left:10px;right:10px;top:auto;bottom:72px;width:auto;max-height:47%;padding:18px;transform:translateY(20px)}#panel.on{transform:none}#panel h1{font-size:23px;padding-right:30px}body[data-v=me] #panel{max-height:43%}#panel .row.go{position:sticky;bottom:-18px;margin:12px -18px -18px;padding:10px 18px 14px;background:linear-gradient(transparent,#0a0716 28%)}.row.go .main{width:100%;text-align:center}#nm{font-size:22px}#panel p{margin-bottom:12px}}
 </style>
 <section id="panel" aria-live="polite"><button id="x" aria-label="Закрыть">×</button><div id="body"></div></section>
@@ -138,6 +159,7 @@ nav [aria-current=true]{color:#fff;font-weight:600;border-color:#fff}
   <form id="f" autocomplete="off"><input id="go" list="places" placeholder="Куда летим?" aria-label="Куда летим?"><datalist id="places"></datalist></form>
 </footer>
 <p id="msg" role="status"></p>
+<div id="there"><p>Так раскрывается сайт. Здесь это снимок страницы, живая откроется на самом сайте.</p><a class="btn" id="live" target="_blank" rel="noopener" href="/">Открыть сайт</a><button class="btn" id="home">Назад во Вселенную</button></div>
 <div id="fail"><p>Не получилось запустить 3D на этом устройстве. Попробуй открыть страницу в Chrome или Safari последней версии.</p></div>
 <script type="module" src="./app.js"></script>
 </body>

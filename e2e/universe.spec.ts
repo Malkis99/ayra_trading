@@ -2,9 +2,9 @@ import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { submitPasswordSignIn, TEST_PASSWORD } from "./helpers/auth";
 
 /** The 3D scene is replaced with a small page: this suite checks the site's side (access, sign-in, what the scene is told). */
-const STUB = `<!doctype html><button id="login">login</button><button id="exit">exit</button><pre id="got">none</pre><script>
-addEventListener("message",e=>{if(e.data&&e.data.ayra==="account")got.textContent=JSON.stringify(e.data)});
-login.onclick=()=>parent.postMessage({ayra:"login"},location.origin);exit.onclick=()=>parent.postMessage({ayra:"exit"},location.origin);
+const STUB = `<!doctype html><button id="login">login</button><button id="exit">exit</button><button id="enter">enter</button><button id="done">done</button><pre id="got">none</pre><script>
+addEventListener("message",e=>{if(e.data&&e.data.ayra==="account")got.textContent=JSON.stringify(e.data);if(e.data&&e.data.ayra==="reveal")got.textContent="reveal"});
+login.onclick=()=>parent.postMessage({ayra:"login"},location.origin);for(const b of [enter,done])b.onclick=()=>parent.postMessage({ayra:b.id},location.origin);exit.onclick=()=>parent.postMessage({ayra:"exit"},location.origin);
 parent.postMessage({ayra:"ready"},location.origin)</script>`;
 
 const EMAIL = "resident@example.com";
@@ -59,5 +59,17 @@ test.describe("Universe", () => {
     const scene = await open(page);
     await scene.locator("#exit").click();
     await page.waitForURL((u) => u.pathname === "/");
+  });
+
+  test("entering Trading opens Home under the flight, then the scene goes away", async ({ page }) => {
+    const scene = await open(page);
+    await expect(scene.locator("#got")).toContainText('"account":null');
+    await scene.locator("#enter").click();
+    await page.waitForURL((u) => u.pathname === "/");
+    // the same frame is still there (a new one would not remember it) and learns that the site is painted
+    await expect(scene.locator("#got")).toHaveText("reveal");
+    await scene.locator("#done").click();
+    await expect(page.locator("iframe[src^='/universe-scene/']")).toHaveCount(0);
+    await expect(page.locator("[data-app-root]")).toBeVisible();
   });
 });

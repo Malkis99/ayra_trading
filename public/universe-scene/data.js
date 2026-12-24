@@ -18,8 +18,8 @@ export const AGENTS = [
 ];
 
 export const WORLDS = [
-  { key: 'trading', name: 'Trading', title: L('Мир рынка', 'World of the market'), status: L('Уже работает', 'Already works'), live: 1, pos: [-12.5, 6],
-    text: L('Планета, вокруг которой вращаются кольца живого графика. Каждая свеча — одно движение цены.', 'A planet circled by rings of a living chart. Each candle is one move of the price.'),
+  { key: 'trading', name: 'Trading', title: L('Мир рынка', 'World of the market'), status: L('Уже работает', 'Already works'), live: 1, enter: 1, pos: [-12.5, 6],
+    text: L('Мир рынка: города-биржи горят огнями, между ними идут сделки, а по орбите движется живой график.', 'The world of the market: exchange cities glow, deals run between them and a living chart moves along the orbit.'),
     does: L(['Ведёт журнал и разбирает сделки', 'Смотрит рынок и экономический календарь', 'Держит план, риск и дисциплину'], ['Keeps a journal and reviews trades', 'Follows the market and the economic calendar', 'Holds the plan, risk and discipline']),
     grows: L('Торговля, Дисциплина, Фокус', 'Trading, Discipline, Focus') },
   { key: 'academy', name: 'Academy', title: L('Мир знаний', 'World of knowledge'), status: L('Открыта частично', 'Partly open'), live: 1, pos: [13, 2],

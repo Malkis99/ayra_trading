@@ -29,8 +29,9 @@ describe("buildUniverseAccount", () => {
 });
 
 describe("readSceneMessage", () => {
-  it("accepts the three known messages only", () => {
-    expect(["ready", "login", "exit"].map((ayra) => readSceneMessage({ ayra }))).toEqual(["ready", "login", "exit"]);
-    for (const bad of [null, undefined, "login", 1, {}, { ayra: "account" }, { ayra: 1 }]) expect(readSceneMessage(bad)).toBeNull();
+  it("accepts the known messages only", () => {
+    const known = ["ready", "login", "exit", "warp", "enter", "opening", "done"];
+    expect(known.map((ayra) => readSceneMessage({ ayra }))).toEqual(known);
+    for (const bad of [null, undefined, "login", 1, {}, { ayra: "account" }, { ayra: "reveal" }, { ayra: 1 }]) expect(readSceneMessage(bad)).toBeNull();
   });
 });

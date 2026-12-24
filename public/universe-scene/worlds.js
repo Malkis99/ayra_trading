@@ -3,6 +3,8 @@ import * as T from 'three';
 import { U, H, rnd, flowLines, pointFrag, additive, sizeGL } from './crystal.js';
 import { WORLDS } from './data.js';
 import { AVATARS } from './avatars.js';
+import { buildCandles, trend } from './candles.js';
+import { buildPlanet } from './planet.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c);
 const vio = C('#6E47D6'), lav = C('#A38AE6'), star = C('#EDE6FF'), deep = C('#4A2BA6');
@@ -19,7 +21,7 @@ export function cloud(list, extra = {}) {
   const u = { t: U.t, px: U.px, k: { value: 1 }, ...extra.u };
   const m = new T.Points(g, new T.ShaderMaterial({ uniforms: u, ...additive, fragmentShader: pointFrag,
     vertexShader: `attribute vec3 c,s;uniform float t,k;varying vec3 vC;varying float vA;${sizeGL}${extra.gl || ''}
-      void main(){vec3 p=position;float A=1.;${extra.move || ''}vec4 m=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*m;float f;gl_PointSize=psize(s.x,-m.z,f);
+      void main(){vec3 p=position;float A=1.;${extra.move || ''}vec4 m=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*m;float f;gl_PointSize=psize(s.x,-m.z,f);${extra.near ? `{float mx=${extra.near}.*px/1200.;f*=min(1.,mx/gl_PointSize)*smoothstep(.6,3.,-m.z);gl_PointSize=min(gl_PointSize,mx);}` : ''}
       vC=c;vA=f*k*A*(.7+.3*sin(t*(.4+s.y*1.6)+s.y*50.));}` }));
   m.userData.u = u; return m;
 }
@@ -63,8 +65,17 @@ export function buildSpace(lite) {
     const b = rnd();
     G.push({ p: [r, th, a], s: b > .993 ? .24 : b > .93 ? .11 : .058, c: col.toArray() });
   }
-  const gal = cloud(G, { move: `{float r=position.x,a=position.z+t*.05/sqrt(r);p=vec3(cos(a)*r,position.y,sin(a)*r);A=1.05*smoothstep(4.5,9.,r)*(1.-.6*smoothstep(35.,67.,r));}` });
+  const gal = cloud(G, { near: 5, move: `{float r=position.x,a=position.z+t*.05/sqrt(r);p=vec3(cos(a)*r,position.y,sin(a)*r);A=1.05*smoothstep(4.5,9.,r)*(1.-.6*smoothstep(35.,67.,r));}` });
   gal.frustumCulled = false; gal.position.y = -4.4; g.add(gal); g.userData.gal = gal;
+  // космическая пыльца: очень мелкая, собрана в пряди вдоль рукавов
+  const F = [];
+  for (let i = 0; i < (lite ? 15000 : 46000); i++) {
+    const r = 5 + Math.pow(rnd(), 1.25) * 46, arm = Math.floor(rnd() * 5) / 5 * 6.283, a0 = arm + Math.log(r / 5) * 2.1, w = Math.sin(r * .9 + arm * 3) * .16 + Math.sin(r * 2.3 + arm) * .05, e = rnd();
+    const g3 = () => rnd() + rnd() + rnd() - 1.5; col.copy(e < .4 ? vio : e < .82 ? lav : star);
+    F.push({ p: [r, g3() * (.28 + r * .016) + .25 * Math.sin(r * 1.1 + arm * 2), a0 + w + g3() * .13], s: e > .985 ? .036 : .0145, c: col.toArray() });
+  }
+  const pol = cloud(F, { near: 4, move: `{float r=position.x,a=position.z+t*.05/sqrt(r);p=vec3(cos(a)*r,position.y+.06*sin(t*.3+s.y*40.),sin(a)*r);A=1.5*smoothstep(4.5,8.,r)*(1.-.7*smoothstep(28.,51.,r));}` });
+  pol.frustumCulled = false; pol.position.y = -4.3; g.add(pol);
   // пыль вокруг Кристалла
   const D = [];
   for (let i = 0; i < (lite ? 1300 : 2800); i++) D.push({ p: [1.9 + Math.pow(rnd(), 1.7) * 9, (rnd() - .5) * 7, rnd() * 6.283], s: rnd() > .96 ? .05 : .018, c: (rnd() < .4 ? star : lav).toArray() });
@@ -84,6 +95,10 @@ export function buildNerves(lite, wake) {
   const m = flowLines(p, a, wake, .62, '#9B7CFF', .8); m.frustumCulled = false; return m;
 }
 
+// Сияние вокруг планеты
+const halo = r => new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ ...additive, uniforms: { r: { value: r } },
+    vertexShader: `uniform float r;varying vec2 v;void main(){v=position.xy*3.6;vec4 m=modelViewMatrix*vec4(0.,0.,0.,1.);m.xy+=v*r;gl_Position=projectionMatrix*m;}`,
+    fragmentShader: `varying vec2 v;void main(){float d=length(v);float g=exp(-max(d-1.,0.)*5.5)*smoothstep(.9,1.02,d)*smoothstep(1.8,1.,d);gl_FragColor=vec4(vec3(.34,.20,.90)*g*.24,1.);}` }));
 // Тело планеты: тёмное стекло с атмосферой
 function body(r, o = {}) {
   const m = new T.Mesh(new T.SphereGeometry(r, 64, 48), new T.ShaderMaterial({ uniforms: { t: U.t, k: { value: o.k ?? 1 }, q: { value: o.q ?? 3 } },
@@ -92,10 +107,7 @@ function body(r, o = {}) {
       vec3 d=normalize(o)*q;float s=fb(d+4.),r=clamp(1.-abs(2.*fb(d*1.7+s*2.4+9.)-1.),0.,1.);
       vec3 c=vec3(.007,.003,.026)+vec3(.085,.030,.36)*smoothstep(.36,.72,s)*(.28+1.2*l)+vec3(.42,.26,1.)*l*l*l*.55;
       c+=vec3(.50,.30,1.)*pow(r,9.)*(.55+.45*sin(t*.5+s*14.))*1.15;c+=vec3(.50,.34,1.)*f*(.45+1.4*l)*k;gl_FragColor=vec4(c*.6,1.);}` }));
-  const at = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ ...additive, uniforms: { r: { value: r } },
-    vertexShader: `uniform float r;varying vec2 v;void main(){v=position.xy*3.6;vec4 m=modelViewMatrix*vec4(0.,0.,0.,1.);m.xy+=v*r;gl_Position=projectionMatrix*m;}`,
-    fragmentShader: `varying vec2 v;void main(){float d=length(v);float g=exp(-max(d-1.,0.)*5.5)*smoothstep(.9,1.02,d)*smoothstep(1.8,1.,d);gl_FragColor=vec4(vec3(.34,.20,.90)*g*.24,1.);}` }));
-  const G = new T.Group(); G.add(m, at); return G;
+  const G = new T.Group(); G.add(m, halo(r)); return G;
 }
 const skin = (r, n, s = .03, f) => { const L = []; for (let i = 0; i < n; i++) { const y = 1 - 2 * (i + .5) / n, a = i * 2.399963, q = Math.sqrt(1 - y * y), d = [Math.cos(a) * q, y, Math.sin(a) * q]; const k = f ? f(d, i) : 1; if (k > 0) L.push({ p: d.map(x => x * r), s: s * (.6 + rnd() * .8) * k, c: (rnd() < .25 ? star : rnd() < .5 ? lav : vio).toArray() }); } return L; };
 const ring = (r, n = 200) => { const p = [], a = []; const sd = rnd(); for (let i = 0; i < n; i++) for (const k of [i, i + 1]) { const x = k / n * 6.28318; p.push(Math.cos(x) * r, 0, Math.sin(x) * r); a.push(k / n, sd); } return [p, a]; };
@@ -103,27 +115,21 @@ const one = { value: 1 };
 const loopLine = (p, a, c, b) => { const m = flowLines(p, a, one, b, c, 1); m.material.fragmentShader = m.material.fragmentShader.replace('*(1.-.75*v.x)*smoothstep(0.,.04,v.x+.02)*mix(1.,pow(clamp(1.-v.x,0.,1.),2.5)*1.5,fade)', '').replace('v.x*.8', 'v.x'); return m; };
 
 const make = {
-  trading() {
-    const g = new T.Group(), sp = new T.Group(), core = new T.Group(); g.add(sp); sp.add(core); sp.rotation.set(.16, 0, -.13);
-    core.add(body(1.3, { q: 2.6 }), cloud(skin(1.33, 2200, .024)));
-    // три кольца живого графика: свечи стоят вертикально, читаются с любой стороны
-    const geo = new T.BoxGeometry(1, 1, 1), rows = [[1.95, 84, .62], [2.6, 112, .95], [3.25, 140, .7]], n = rows.reduce((a, r) => a + r[1], 0);
-    const mat = () => new T.ShaderMaterial({ vertexShader: `attribute vec3 kc;varying vec3 vC,vN,w;varying float y;void main(){vC=kc;y=position.y+.5;vec4 q=modelMatrix*instanceMatrix*vec4(position,1.);w=q.xyz;vN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*q;}`,
-      fragmentShader: `varying vec3 vC,vN,w;varying float y;void main(){vec3 v=normalize(cameraPosition-w);float f=1.-clamp(dot(normalize(vN),v),0.,1.);gl_FragColor=vec4(vC*(.10+.42*y*y+.75*f*f),1.);}` });
-    const rs = rows.map(([r, c, amp], ri) => {
-      const q = new T.Group(), b = new T.InstancedMesh(geo.clone(), mat(), c), wk = new T.InstancedMesh(geo.clone(), mat(), c), cb = [], o = new T.Object3D(); let pr = .5, vel = 0;
-      for (let k = 0; k < c; k++) {
-        vel = vel * .72 + (rnd() - .5) * .3 + (.5 - pr) * .06; const op = pr; pr = Math.max(0, Math.min(1, pr + vel)); if (k > c - 9) pr += (.5 - pr) * .4;
-        const up = pr > op, lo = Math.min(op, pr), hi = Math.max(op, pr) + .035, a = k / c * 6.28318, y = v => (v - .5) * amp * 1.5; o.rotation.set(0, -a, 0);
-        o.position.set(Math.cos(a) * r, y((lo + hi) / 2), Math.sin(a) * r); o.scale.set(.075, (hi - lo) * amp * 1.5, .088); o.updateMatrix(); b.setMatrixAt(k, o.matrix);
-        const L = lo - rnd() * .16, T2 = hi + rnd() * .2; o.position.y = y((L + T2) / 2); o.scale.set(.014, (T2 - L) * amp * 1.5, .014); o.updateMatrix(); wk.setMatrixAt(k, o.matrix);
-        cb.push(...(up ? C('#C6AEFF') : C('#5F33EA')).toArray());
-      }
-      for (const m of [b, wk]) { m.geometry.setAttribute('kc', new T.InstancedBufferAttribute(new Float32Array(cb), 3)); q.add(m); }
-      sp.add(q); return q;
-    });
-    for (const r of [2.27, 2.92, 3.62]) sp.add(loopLine(...ring(r), '#A78BFF', .7));
-    g.userData.tick = t => { core.rotation.y = t * .08; rs.forEach((q, i) => { q.rotation.y = t * (.075 - .018 * i) * (i % 2 ? -1 : 1); }); }; return g;
+  trading(lite, renderer) {
+    const g = new T.Group(), sp = new T.Group(), axis = new T.Group(), core = buildPlanet(renderer, 1.38, lite); g.add(sp, axis); axis.add(core, halo(1.38)); axis.rotation.z = -.20; sp.rotation.set(.16, 0, -.13);
+    // график идёт по орбите: тренд вверх, вниз, снова вверх. Свечи стоят прямо и всегда смотрят на зрителя
+    const N = 44, r = 2.85, pr = trend(N, 2), bars = [], y = v => v * .92 + .08, turn = { value: 0 };
+    for (let k = 0; k < N; k++) {
+      const o = y(pr[k]), e = y(pr[k + 1]), lo = Math.min(o, e) - .012, hi = Math.max(o, e) + .012;
+      bars.push({ c: [-(k + .5) / N * 6.28318, 0, r], a: 0, w: .150, d: .150, lo, hi, L: lo - .06 - rnd() * .19, T: hi + .06 + rnd() * .19 });
+    }
+    g.add(buildCandles(bars, { lite, bevel: .009, step: .07, face: true, uniforms: { turn }, place: 'uniform float turn;vec3 where(vec3 c,inout vec3 s,out float f){f=1.;float a=c.x+turn;vec3 p=vec3(cos(a)*c.z,c.y,sin(a)*c.z);p.y-=p.z*.16+p.x*.13;return p;}' }));
+    // тонкая линия орбиты
+    const [op, oa] = ring(r, 260); for (let i = 0; i < op.length; i += 3) op[i + 1] = -(op[i + 2] * .16 + op[i] * .13); g.add(loopLine(op, oa, '#E9B565', .42));
+    // пыльца вокруг орбиты
+    const D = []; for (let i = 0; i < (lite ? 2600 : 7500); i++) { const r = 1.65 + Math.pow(rnd(), .8) * 3.1, e = rnd(); D.push({ p: [r, (rnd() + rnd() + rnd() - 1.5) * .20 * (r - .9), rnd() * 6.283], s: e > .985 ? .030 : .0115, c: (e < .5 ? vio : e < .85 ? lav : star).toArray() }); }
+    sp.add(cloud(D, { move: '{float r=position.x,a=position.z+t*.16/r;p=vec3(cos(a)*r,position.y+.05*sin(a*5.+t*.3+r*3.),sin(a)*r);A=.35+.65*pow(.5+.5*sin(a*3.+r*4.-t*.12),2.);}' }));
+    g.userData.tick = t => { core.rotation.y = t * .09; turn.value = t * .075; }; return g; // планета вправо, свечи влево
   },
   academy() {
     const g = new T.Group(); g.add(body(.95, { k: 1.4 }), cloud(skin(.98, 900, .028)));
@@ -167,7 +173,7 @@ const make = {
     sp.add(im); g.userData.level = n => { im.count = n; }; g.userData.tick = t => { sp.rotation.y = t * .06; sp.rotation.z = .12; }; return g;
   },
 };
-export function buildWorlds() { return WORLDS.map(w => { const g = make[w.key](); g.position.copy(w.v); g.userData.w = w; return g; }); }
+export function buildWorlds(lite, renderer) { return WORLDS.map(w => { const g = make[w.key](lite, renderer); g.position.copy(w.v); g.userData.w = w; return g; }); }
 
 // Персонаж из точек света: тёмная подложка закрывает фон, свет идёт по контуру
 export function buildAvatar() {
