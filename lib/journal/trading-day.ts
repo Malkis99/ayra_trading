@@ -1,6 +1,6 @@
 import { isTradeReviewed } from "./backtest";
 import { emptyDayReview } from "./checklist";
-import { summarizeToday } from "./overview";
+import { closedOnDay, summarizeToday } from "./overview";
 import { getLocalDateString } from "./stats";
 import type { Account, DayReview, DayStatus, RiskLimit, Trade, TradingDay, TradingPlan } from "./types";
 
@@ -48,7 +48,7 @@ const review = (plan: TradingPlan, patch: Partial<DayReview>): TradingPlan => ({
 export const setFollowed = (plan: TradingPlan, followedPlan: DayReview["followedPlan"], now: Date = new Date()) => review(plan, { followedPlan, followedPlanConfirmedAt: now.toISOString() });
 export const setLesson = (plan: TradingPlan, lesson: string) => review(plan, { lesson: lesson.trim().slice(0, LESSON_TEXT) });
 
-/** The Journal counts a trade on the day it was opened. */
+/** The day's entries: a trade is counted on the day it was opened, its result on the day it was closed. */
 export const tradesOf = (trades: Trade[], date: string, timezone: string | undefined) => trades.filter((t) => getLocalDateString(new Date(t.openedAt), timezone) === date);
 /** Everything the day is about: opened or closed on it. */
 export const dayTrades = (trades: Trade[], date: string, timezone: string | undefined) =>
@@ -70,23 +70,22 @@ export interface DayLoss {
   pct: number | null;
   /** The balance now against the start of the day (limit in percent, one account): brings a risk to the same base. */
   scale: number;
-  /** Limit in R only: lost today on trades opened earlier. The Journal counts R by the day of opening, so it is said apart. */
-  carried: number;
+  /** Limit in R only: trades closed today without a result in R, which the used share does not contain. */
+  unknown: number;
 }
-const closedOn = (t: Trade, date: string, timezone: string | undefined) => t.status === "closed" && getLocalDateString(new Date(t.closedAt ?? t.openedAt), timezone) === date;
 /**
- * The day's loss against the plan. In percent: the money of the trades closed today, whenever they were opened, as in the
- * daily limit of a prop account; the account that lost the most. In R it is the Journal's own «Today».
+ * The day's loss against the plan: the result of the trades closed today, whenever they were opened, as in the Journal
+ * calendar and the daily limit of a prop account. In percent it is the account that lost the most.
  */
 export function dayLoss(plan: TradingPlan | null, trades: Trade[], accounts: Account[], timezone: string | undefined, now: Date): DayLoss | null {
   const limit = plan?.limits?.maxDailyLoss;
   if (!limit || !(limit.value > 0)) return null;
-  const date = getLocalDateString(now, timezone), today = trades.filter((t) => closedOn(t, date, timezone));
-  let used: number | null = null, scale = 1, carried = 0;
+  const date = getLocalDateString(now, timezone), today = closedOnDay(trades, date, timezone);
+  let used: number | null = null, scale = 1, unknown = 0;
   if (limit.type === "r") {
-    used = summarizeToday(trades, plan, timezone as string, now).usedR;
-    const opened = new Set(tradesOf(trades, date, timezone));
-    carried = Math.max(0, -today.reduce((sum, t) => sum + (opened.has(t) ? 0 : t.rMultiple ?? 0), 0));
+    const summary = summarizeToday(trades, plan, timezone as string, now);
+    used = summary.usedR;
+    unknown = summary.unknownR;
   } else {
     for (const a of accounts) {
       const balance = accountBalance(a, trades), net = today.reduce((sum, t) => sum + (t.accountId === a.id ? t.pnlMoney ?? 0 : 0), 0);
@@ -95,12 +94,12 @@ export function dayLoss(plan: TradingPlan | null, trades: Trade[], accounts: Acc
       if (used === null || lost > used) { used = lost; scale = balance / (balance - net); }
     }
   }
-  return { limit, used, pct: used === null ? null : (used / limit.value) * 100, scale, carried };
+  return { limit, used, pct: used === null ? null : (used / limit.value) * 100, scale, unknown };
 }
 
 /** Losses in a row at the end of the day's closed trades. */
 export function lossStreak(trades: Trade[], date: string, timezone: string | undefined): number {
-  const closed = trades.filter((t) => t.status === "closed" && !!t.closedAt && getLocalDateString(new Date(t.closedAt), timezone) === date).sort((a, b) => Date.parse(b.closedAt!) - Date.parse(a.closedAt!));
+  const closed = closedOnDay(trades, date, timezone).sort((a, b) => Date.parse(b.closedAt || b.openedAt) - Date.parse(a.closedAt || a.openedAt));
   const end = closed.findIndex((t) => t.result !== "loss");
   return end < 0 ? closed.length : end;
 }

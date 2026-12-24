@@ -20,15 +20,18 @@ function weekStart(dateKey: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-/** Trades opened in the current day / week (Mon–Sun) / month in the user's timezone. */
+/** The day a trade belongs to by its result: closed trades by the closing, as in the Journal calendar; open ones by the entry. */
+export const resultDay = (t: Trade, tz: string | undefined): string => getLocalDateString((t.status === "closed" && t.closedAt) || t.openedAt || t.createdAt, tz);
+
+/** Trades of the current day / week (Mon–Sun) / month in the user's timezone: closed ones by the closing, open ones by the entry. */
 export function filterTradesByPeriod(trades: Trade[], period: KpiPeriod, tz: string, now: Date = new Date()): Trade[] {
   if (period === "all") return trades;
   const today = getLocalDateString(now, tz);
-  if (period === "day") return trades.filter((t) => dayKey(t.openedAt, tz) === today);
-  if (period === "month") return trades.filter((t) => dayKey(t.openedAt, tz).slice(0, 7) === today.slice(0, 7));
+  if (period === "day") return trades.filter((t) => resultDay(t, tz) === today);
+  if (period === "month") return trades.filter((t) => resultDay(t, tz).slice(0, 7) === today.slice(0, 7));
   const start = weekStart(today);
   return trades.filter((t) => {
-    const k = dayKey(t.openedAt, tz);
+    const k = resultDay(t, tz);
     return k >= start && k <= today;
   });
 }
@@ -85,10 +88,24 @@ export function calculateKpis(periodTrades: Trade[], allTrades: Trade[], account
   };
 }
 
+/** Trades whose result belongs to this day: closed on it, whenever they were opened (the rule of the Journal calendar). */
+export const closedOnDay = (trades: Trade[], date: string, tz: string | undefined): Trade[] =>
+  trades.filter((t) => t.status === "closed" && resultDay(t, tz) === date);
+/** Sum of the recorded R; `unknown`: trades without a result in R, which the sum does not contain. */
+export function sumR(trades: Trade[]): { netR: number; unknown: number } {
+  const known = trades.filter((t) => typeof t.rMultiple === "number" && Number.isFinite(t.rMultiple));
+  return { netR: known.reduce((s, t) => s + t.rMultiple!, 0), unknown: trades.length - known.length };
+}
+
 export interface TodaySummary {
   dateKey: string;
+  /** Opened today: the day's entries (count and discipline). */
   trades: Trade[];
+  /** Closed today: the day's result. */
+  closed: Trade[];
   netR: number;
+  /** Closed today without a result in R. */
+  unknownR: number;
   cleanCount: number;
   /** Daily loss limit in R from today's plan (only when the plan sets it in R). */
   dailyLimitR: number | null;
@@ -100,13 +117,15 @@ export interface TodaySummary {
 export function summarizeToday(trades: Trade[], plan: TradingPlan | null, tz: string, now: Date = new Date()): TodaySummary {
   const today = getLocalDateString(now, tz);
   const todayTrades = trades.filter((t) => dayKey(t.openedAt, tz) === today);
-  const netR = todayTrades.reduce((s, t) => s + (typeof t.rMultiple === "number" ? t.rMultiple : 0), 0);
+  const closed = closedOnDay(trades, today, tz), { netR, unknown } = sumR(closed);
   const limit = plan?.limits?.maxDailyLoss;
   const lastTrade = trades.length ? [...trades].sort((x, y) => y.openedAt.localeCompare(x.openedAt))[0] : null;
   return {
     dateKey: today,
     trades: todayTrades,
+    closed,
     netR,
+    unknownR: unknown,
     cleanCount: todayTrades.filter((t) => !hasViolation(t)).length,
     dailyLimitR: limit && limit.type === "r" ? Math.abs(limit.value) : null,
     usedR: netR < 0 ? -netR : 0,
