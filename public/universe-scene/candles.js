@@ -1,4 +1,4 @@
-// Японские свечи: объёмное стекло цвета светлого золота, чёткие грани, нить света внутри и тонкая гравировка.
+// Японские свечи: объёмное стекло цвета лунного жемчуга, чёткие грани, нить света внутри и тонкая гравировка.
 // Все свечи одного цвета, тело и тень из одного материала: направление читается по форме графика.
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -39,19 +39,19 @@ export function buildCandles(list, { lite, bevel, step, place = '', face = false
         {float q=clamp((textureLod(nt,vP*1.3+vK.y*3.,0.).r*.55+textureLod(nt,vP*4.+vK.y,0.).g*.45-.22)/.56,0.,1.),m=smoothstep(2.9,.95,vZ)*1.08;if(q<m)discard;burn=smoothstep(.16,.0,q-m)*step(.001,m);} // тело сгорает, остаётся пыльца
         #endif
         vec3 n=normalize(vN),v=normalize(vP-vE);float kd=vK.z,co=clamp(-dot(n,v),0.,1.),F=.05+.95*pow(1.-co,5.);
-        vec3 tint=vec3(1.,.60,.24),hot=vec3(1.,.86,.60),rl=sky(normalize(vM*reflect(v,n)))*vec3(1.,.94,.86);vec3 an=abs(n);float bv=smoothstep(.015,.22,1.-max(an.x,max(an.y,an.z)));vec3 C;
+        float gy=clamp(vP.y/max(vD.y,1e-4)*.5+.5,0.,1.);vec3 tint=mix(vec3(.30,.13,1.),vec3(.56,.42,1.),gy),hot=vec3(.90,.83,1.),rl=sky(normalize(vM*reflect(v,n)));vec3 an=abs(n);float bv=smoothstep(.015,.22,1.-max(an.x,max(an.y,an.z)));vec3 C;
         if(kd<.5){
           vec3 rd=refract(v,n,.70),ir=1./(sign(rd)*max(abs(rd),vec3(1e-4)));vec3 q=(sign(rd)*vD-vP)*ir;float te=min(q.x,min(q.y,q.z));vec3 E=vP+rd*te,g=vD-abs(E);
           float hi=max(g.x,max(g.y,g.z)),lo=min(g.x,min(g.y,g.z)),md=g.x+g.y+g.z-hi-lo,back=exp(-md/bev*.9),depth=te/(vD.x*2.); // дальние рёбра видны сквозь стекло
           float l2=dot(rd.xz,rd.xz)+1e-5,tc=clamp(-dot(vP.xz,rd.xz)/l2,0.,te);vec3 M=vP+rd*tc;float ax=length(M.xz)/vD.x,ends=smoothstep(vD.y,vD.y-vD.x*.5,abs(M.y));
           float pulse=.72+.28*sin(M.y/st*1.1-t*2.2+vK.y*40.),core=exp(-ax*ax*9.)*.42+exp(-ax*ax*260.)*1.5; // нить света
-          C=sky(normalize(vM*rd))*tint*.42+tint*(.035+.08*exp(-depth*1.5))+hot*core*ends*pulse+tint*back*.55;
-          C+=tint*.20*smoothstep(-vD.y,vD.y,vP.y)*exp(-ax*.6); // к цене закрытия светлее
+          C=sky(normalize(vM*rd))*tint*.42+tint*(.085+.10*exp(-depth*1.5))+hot*core*ends*pulse+tint*back*.55;
+          C+=mix(vec3(.20,.07,.95),vec3(.72,.58,1.),gy*gy)*(.16+.50*gy)*(.55+.45*exp(-ax*.8)); // к цене закрытия светлее
           // гравировка на боковых гранях: рамка и ценовые деления
           if(an.y<.5&&bv<.6){float side=an.x>an.z?0.:1.,W=mix(vD.z,vD.x,side),x=mix(vP.z,vP.x,side),in1=W*.24,dx=W-abs(x),dy=vD.y-abs(vP.y),fr=0.;
             if(vD.y>W*.55){float dd=min(dx,dy)-in1;fr=ln(dd,W*.016)*.55;float k=vP.y/st,id=floor(k+.5),big=step(abs(mod(id,5.)),.5),len=mix(.16,.34,big)*W,xx=x+W-in1;float tk=ln(k-id,W*.013/st)*smoothstep(len+W*.02,len,xx)*step(0.,xx)*step(in1*1.25,dy);fr=max(fr,tk*(.55+.45*big));}
             C=mix(C,C*.55+hot*.75,fr);C+=hot*.05*ln(dx-W*.10,W*.01);}
-          C+=rl*F*1.15+rl*.045+hot*bv*(.10+.42*dot(rl,vec3(.33)));
+          C+=rl*F*.8+rl*.03+hot*bv*(.55+.6*dot(rl,vec3(.33)));
         }else{ // тень свечи: то же стекло, внутри та же нить света
           float y=vP.y/vD.y*(kd>2.5?-1.:1.);C=sky(normalize(vM*refract(v,n,.70)))*tint*.42+tint*.10+hot*pow(co,3.)*(.34+.30*smoothstep(-1.,-.4,-y))+rl*F*1.15+rl*.06+hot*smoothstep(.86,1.,y)*.35;
         }

@@ -3,7 +3,7 @@ import * as T from 'three';
 import { U, rnd, pointFrag, additive, noise3D } from './crystal.js';
 import { buildCandles, candleDust, trend } from './candles.js';
 
-const L = 30, C = c => new T.Color(c), star = C('#EDE6FF'), lav = C('#A38AE6'), vio = C('#6E47D6'), deep = C('#3A1F96'), amber = C('#E09A3C'), pearl = C('#FFE3B0');
+const L = 30, C = c => new T.Color(c), star = C('#EDE6FF'), lav = C('#A38AE6'), vio = C('#6E47D6'), deep = C('#3A1F96'), ice = C('#A48DFF'), pearl = C('#F4EFFF');
 const gauss = () => (rnd() + rnd() + rnd() + rnd() - 2) * .87;
 // общее для точек и линий: место в тоннеле, плавный изгиб, туман
 const place = `uniform float d,sp,turn;
@@ -33,7 +33,7 @@ export function buildTunnel(lite, tall) {
     for (let i = 0; i < N; i++) {
       const o = y(i), e = y(i + 1), lo = Math.min(o, e) - .012, hi = Math.max(o, e) + .012;
       bars.push({ c: [side * X, 0, (i + .5) * step], a: side * Math.PI / 2, w: .20, d: .20, lo, hi, L: lo - .06 - rnd() * .24, T: hi + .06 + rnd() * .24 });
-      const b = bars.at(-1); candleDust(lite ? 340 : 1050, b, (u, v, h, edge) => { c.copy(amber).lerp(pearl, edge); put(side * X + v, h, b.c[2], edge > .6 ? .0040 : .0036, c, .42 + .62 * edge, 1.25 + u); });
+      const b = bars.at(-1); candleDust(lite ? 340 : 1050, b, (u, v, h, edge) => { c.copy(ice).lerp(pearl, edge); put(side * X + v, h, b.c[2], edge > .6 ? .0040 : .0036, c, .42 + .62 * edge, 1.25 + u); });
     }
   }
   // кольца времени: 60 делений, каждое двенадцатое длиннее

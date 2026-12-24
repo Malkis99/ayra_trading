@@ -125,7 +125,7 @@ const make = {
     }
     g.add(buildCandles(bars, { lite, bevel: .009, step: .07, face: true, uniforms: { turn }, place: 'uniform float turn;vec3 where(vec3 c,inout vec3 s,out float f){f=1.;float a=c.x+turn;vec3 p=vec3(cos(a)*c.z,c.y,sin(a)*c.z);p.y-=p.z*.16+p.x*.13;return p;}' }));
     // тонкая линия орбиты
-    const [op, oa] = ring(r, 260); for (let i = 0; i < op.length; i += 3) op[i + 1] = -(op[i + 2] * .16 + op[i] * .13); g.add(loopLine(op, oa, '#E9B565', .42));
+    const [op, oa] = ring(r, 260); for (let i = 0; i < op.length; i += 3) op[i + 1] = -(op[i + 2] * .16 + op[i] * .13); g.add(loopLine(op, oa, '#CFC0FF', .42));
     // пыльца вокруг орбиты
     const D = []; for (let i = 0; i < (lite ? 2600 : 7500); i++) { const r = 1.65 + Math.pow(rnd(), .8) * 3.1, e = rnd(); D.push({ p: [r, (rnd() + rnd() + rnd() - 1.5) * .20 * (r - .9), rnd() * 6.283], s: e > .985 ? .030 : .0115, c: (e < .5 ? vio : e < .85 ? lav : star).toArray() }); }
     sp.add(cloud(D, { move: '{float r=position.x,a=position.z+t*.16/r;p=vec3(cos(a)*r,position.y+.05*sin(a*5.+t*.3+r*3.),sin(a)*r);A=.35+.65*pow(.5+.5*sin(a*3.+r*4.-t*.12),2.);}' }));

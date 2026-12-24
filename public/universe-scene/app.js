@@ -113,7 +113,8 @@ function team() { document.querySelectorAll('#team button').forEach((b, i) => b.
 function agent(i) {
   if (S.view !== 'core') go('core'); if (S.hi === i) { S.hi = -1; hide(); return team(); }
   S.hi = i; team(); const a = AGENTS[i]; S.aim = -a.at[0] * .8;
-  show(`<h1>${a.name}</h1><div class="sub"><span>${a.id}</span><span class="st live">${a.role}</span></div><p>${a.text}</p><h2>${L('Место в AYRA', 'Place in AYRA')}</h2><p style="margin:0">${L('Подсвечены его грани. Позже они будут разгораться, когда агент работает.', 'Its facets are lit. Later they will glow while the agent works.')}</p>`);
+  const n = (i + 1) % AGENTS.length;
+  show(`<h1>${a.name}</h1><div class="sub"><span>${a.id}</span><span class="st live">${a.role}</span></div><p>${a.text}</p><h2>${L('Чем занимается', 'What it does')}</h2><ul>${a.duty.map(d => `<li>${d}</li>`).join('')}</ul><h2>${L('Что может сам', 'What it can do alone')}</h2><p>${a.can}</p><div class="two"><div><h2>${L('С кем работает', 'Works with')}</h2><p>${a.with}</p></div><div><h2>${L('На чём работает', 'Runs on')}</h2><p>${a.base}</p></div></div><h2>${L('Что решает владелец', 'What the owner decides')}</h2><p style="margin:0">${L('Выпуск на сайт, расходы, ключи и безопасность, удаление важного.', 'Releases, spending, keys and security, deleting anything important.')}</p><div class="row"><button class="btn" data-a="${n}">${L('Дальше', 'Next')}: ${AGENTS[n].name}</button></div>`);
   $('enter').classList.add('off');
 }
 function worldPanel(k) {
@@ -207,7 +208,7 @@ function pick(x, y) {
 
 // ---------- подписи
 const mk = (h, c, at) => { const b = document.createElement('button'); b.className = 'tag ' + c; b.innerHTML = h; for (const k in at) b.dataset[k] = at[k]; $('tags').append(b); return { el: b, a: 0, x: 0, y: 0, init: 0 }; };
-const aT = AGENTS.map((a, i) => { const t = mk(`<b>${a.name}</b><em>${a.id}</em>`, '', { a: i }); t.path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); t.dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); t.dot.setAttribute('r', 5); $('lines').append(t.path, t.dot); return t; });
+const aT = AGENTS.map((a, i) => { const t = mk(`<b>${a.name}</b><em>${a.id}</em>`, '', { a: i }); t.path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); t.dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); t.dot.setAttribute('r', 5); t.dot.dataset.a = i; t.el.title = a.role; $('lines').append(t.path, t.dot); return t; });
 const wT = WORLDS.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone().add(V(0, w.key === 'trading' ? 4.3 : 3.7, 0)); return t; });
 const cT = mk('<b>AYRA</b>', 'w', { v: 'core' }), mT = mk('<b></b>', 'w me', { v: 'me' });
 const anchor = AGENTS.map(a => anchorOf(a).multiplyScalar(1.02));
