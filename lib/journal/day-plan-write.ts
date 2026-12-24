@@ -3,6 +3,7 @@ import { AppStorage } from "@/lib/storage";
 import { newDayPlan } from "./checklist";
 import { withPlanLock } from "./plan-persistence";
 import { planShapeBroken, planValidation } from "./plan-validation";
+import { trimDay } from "./trading-day";
 import type { TradingPlan } from "./types";
 
 /** «stale»: another account, zone or day, or the thing to change is gone. «failed»: nothing could be written. */
@@ -46,7 +47,7 @@ export async function editDayPlan(w: DayPlanEdit): Promise<DayPlanWrite> {
       const live = w.read(w.date) ?? (w.create ? newDayPlan(w.date, now()) : null);
       if (!live) return "stale";
       if (planShapeBroken(live)) return "failed";
-      const next = w.edit(live);
+      const edited = w.edit(live), next = edited && trimDay(edited);
       if (!next || next.date !== w.date) return "stale";
       if (planValidation(next).length) return "failed";
       w.save(next);

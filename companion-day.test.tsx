@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { AlarmBell } from "@/components/companion/AlarmBell";
 import { DayPage } from "@/components/companion/DayPage";
 import { TradingPlanTab } from "@/components/journal/TradingPlanTab";
@@ -366,6 +366,54 @@ describe("CW-001: five more minutes with a full storage", () => {
     fireEvent.click(screen.getByRole("button", { name: windowRu.alarm.stop }));
     act(() => { vi.advanceTimersByTime(5000); });
     expect(screen.queryByTestId("companion-ringing")).toBeNull();
+  });
+});
+
+describe("remarks of the audit of PR #316", () => {
+  const overnight = (p: Partial<Trade> = {}) => loss("n", 9, { openedAt: "2026-12-22T20:00:00.000Z", pnlMoney: -300, rMultiple: -3, ...p });
+  const at = new Date(NOW);
+  it("CD-001: a too long day from outside is cut at the next change and never closes the plan", async () => {
+    const big = { ...plan(), day: { status: "prep" as const, changedAt: at.toISOString(), focus: "я".repeat(10_000), setups: Array.from({ length: 50 }, (_, i) => `s${i}`) } };
+    expect(planShapeBroken(big)).toBe(false);
+    const save = vi.fn((p: TradingPlan) => p);
+    expect(await editDayPlan({ scope: AppStorage.getActiveSpaceId(), date: DAY, timezone: "UTC", readTimezone: () => "UTC", edit: (p) => tickItem(p, "key:bias_defined", true), read: () => big, save })).toBe("saved");
+    const [written] = save.mock.calls[0];
+    expect([written.day!.focus!.length, written.day!.setups!.length, written.checklist[0].done]).toEqual([200, SETUPS, true]);
+  });
+
+  it("CD-002: a damaged plan is named as such, every reason has its own words", async () => {
+    const { result } = renderHook(() => useDayPlan(AppStorage.getActiveSpaceId(), NOW), { wrapper: ({ children }) => app(children) });
+    await waitFor(() => expect(result.current.can).toBe(true));
+    const repo = new LocalStorageJournalRepository();
+    repo.saveTradingPlan({ ...plan(), day: { status: "gone" } } as unknown as TradingPlan);
+    cleanup();
+    const second = renderHook(() => useDayPlan(AppStorage.getActiveSpaceId(), NOW), { wrapper: ({ children }) => app(children) });
+    await waitFor(() => expect(second.result.current.broken).toBe(true));
+    expect(await second.result.current.write((p) => p)).toBe("broken");
+    for (const m of [dayRu, dayEn]) expect(new Set([m.waiting, m.broken, m.failed, m.stale]).size).toBe(4);
+  });
+
+  it("CD-003: a loss closed today counts in a limit in percent, whenever the trade was opened", () => {
+    const p = plan({ limits: { maxDailyLoss: { type: "percent", value: 2 } } });
+    const d = dayLoss(p, [overnight()], [account()], "UTC", at)!;
+    expect(d.used).toBeCloseTo(3); expect(d.pct).toBeCloseTo(150);
+    expect(dayLoss(p, [overnight({ closedAt: "2026-12-22T22:00:00.000Z" })], [account()], "UTC", at)!.used).toBe(0);
+    const r = plan({ limits: { maxDailyLoss: { type: "r", value: 3 } } });
+    expect(dayLoss(r, [overnight(), loss("a", 9)], [account()], "UTC", at)).toMatchObject({ used: 1, carried: 3 }); // as in the Journal, the rest apart
+    expect(dayLoss(r, [loss("a", 9)], [account()], "UTC", at)!.carried).toBe(0);
+  });
+
+  it("CD-004: the risk of a new trade and the day's loss are counted from one balance", () => {
+    const input: GateInput = { account: account(), strategy: null, instrument: "XAUUSD", direction: "long", entry: 10, stop: 9, riskPercent: 2, ticks: {}, calm: true };
+    const row = (value: number) => checkGate(input, { now: NOW, timezone: "UTC", trades: [loss("a", 9, { pnlMoney: -500 })], tradesToday: 1, bundle: null, plan: plan({ limits: { maxDailyLoss: { type: "percent", value } } }), sessions: [], news: null, newsStatus: "ready" }).find((x) => x.id === "planLoss");
+    expect(row(10)).toMatchObject({ state: "ok", params: { pct: 69 } }); // 5 % + 1.9 %
+    expect(row(6.95)!.state).toBe("ok");
+    expect(row(6.85)!.state).toBe("no");
+  });
+
+  it("CD-005: comes back to the day also when the clock was set back", () => {
+    const done = { ...setDayStatus(plan(), "active", at), review: { ...setLesson(plan(), "x").review!, completedAt: new Date(NOW + 5000).toISOString() } };
+    for (const status of ["active", "paused"] as const) expect(dayStatus(setDayStatus(done, status, at))).toBe(status);
   });
 });
 

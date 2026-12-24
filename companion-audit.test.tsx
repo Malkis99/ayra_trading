@@ -261,3 +261,18 @@ describe("CP-006: the forecast of the prop limit", () => {
     expect((await line([open("another")])).ru).toBe("Если сработает стоп, лимит будет использован на 25%");
   });
 });
+
+// audit of PR #316, CD-002
+describe("CD-002: a pause while the cloud copy of the journal is on its way", () => {
+  it("is not called a failed saving", async () => {
+    const { useDayPlan } = await import("@/lib/journal/use-day-plan");
+    const save = vi.fn(), cloud = { cloudFlagKnown: true, cloudSettled: false, online: true, cloudStatus: { state: "syncing" }, evidenceSnapshot: { owner: h.owner, plans: [], trades: [], generation: 0 }, saveTradingPlan: save, refresh: vi.fn() };
+    h.journal = { ...h.journal, ...cloud };
+    let day!: ReturnType<typeof useDayPlan>;
+    const Probe = () => { day = useDayPlan(h.owner, NOW); return null; };
+    render(<Probe />);
+    expect(day.can).toBe(false);
+    expect(await day.write((p) => p)).toBe("waiting");
+    expect(save).not.toHaveBeenCalled();
+  });
+});
