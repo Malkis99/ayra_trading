@@ -11,6 +11,8 @@ import { planShapeBroken } from "./plan-validation";
 import { getLocalDateString } from "./stats";
 import type { TradingPlan } from "./types";
 
+/** «waiting»: the journal or its cloud copy is not here yet; «broken»: the stored plan is damaged. Nothing was tried. */
+export type DayPlanAnswer = DayPlanWrite | "waiting" | "broken";
 /** Without the network a change waits on this device; with it the cloud copy comes first. */
 const WITHOUT_CLOUD: readonly string[] = ["offline", "error", "manual"];
 
@@ -27,12 +29,13 @@ export function useDayPlan(owner: string, now: number) {
   const plans = useMemo(() => (evidenceSnapshot?.owner === owner ? evidenceSnapshot.plans : []), [evidenceSnapshot, owner]);
   const stored = plans.find((p) => p.date === date) ?? null, broken = !!stored && planShapeBroken(stored);
   const can = ready && cloudFlagKnown && !broken && (cloudSettled || !online || WITHOUT_CLOUD.includes(cloudStatus.state));
-  const latest = useRef({ can, trades, plans, getTradingPlan, saveTradingPlan, checkAndClosePlanQuests, recordPlanAchievements });
-  latest.current = { can, trades, plans, getTradingPlan, saveTradingPlan, checkAndClosePlanQuests, recordPlanAchievements };
+  const latest = useRef({ can, broken, trades, plans, getTradingPlan, saveTradingPlan, checkAndClosePlanQuests, recordPlanAchievements });
+  latest.current = { can, broken, trades, plans, getTradingPlan, saveTradingPlan, checkAndClosePlanQuests, recordPlanAchievements };
 
-  const write = useCallback(async (edit: (plan: TradingPlan) => TradingPlan | null): Promise<DayPlanWrite> => {
+  const write = useCallback(async (edit: (plan: TradingPlan) => TradingPlan | null): Promise<DayPlanAnswer> => {
     if (AppStorage.getActiveSpaceId() !== owner) return "stale";
-    if (!latest.current.can) return "failed";
+    if (latest.current.broken) return "broken";
+    if (!latest.current.can) return "waiting";
     await flushPlanEditors(owner); // what was just typed in the plan editor goes first
     const out = await editDayPlan({
       scope: owner, date, timezone, readTimezone: savedProfileTimezone, create: true,

@@ -107,7 +107,7 @@ export function DayPage({ w, facts, go, leave, day, asked }: PageProps & { day: 
 
   const change = async (edit: (p: TradingPlan) => TradingPlan | null): Promise<boolean> => {
     const out = await day.write(edit);
-    if (out !== "saved") showToast(out === "stale" ? m.stale : m.failed);
+    if (out !== "saved") showToast(m[out]);
     return out === "saved";
   };
   const move = async (to: DayStatus) => { if (await change((p) => setDayStatus(p, to))) { setChosen(null); showToast(formatString(m.move.saved, { status: m.status[to] })); } };
@@ -187,6 +187,7 @@ export function DayPage({ w, facts, go, leave, day, asked }: PageProps & { day: 
           {facts.limitPct !== null && row(m.intra.prop, `${Math.round(facts.limitPct)}%`, facts.limitPct >= 80)}
           {row(m.intra.streak, String(streak))}
         </dl>
+        {!!loss?.carried && <p className="text-xs text-mu" data-testid="companion-day-carried">{formatString(m.intra.carried, { r: num(loss.carried) })}</p>}
       </section>
       <section aria-label={m.intra.check} className={cn(block, "space-y-2")}><p className="text-xs text-mu">{m.intra.checkHint}</p><ChipButton strong onClick={() => go("gate")} className="w-full" data-testid="companion-day-gate">{m.intra.check}</ChipButton></section>
       <Head>{m.steps.open}</Head>

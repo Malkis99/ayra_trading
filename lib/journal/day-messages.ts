@@ -16,7 +16,7 @@ export const dayRu = {
   focus: { label: "Фокус дня", placeholder: "На чём держу внимание сегодня", setups: "Сетапы на сегодня", noSetups: "Стратегий пока нет. Их можно добавить в журнале.", full: "На день хватит {n} сетапов", bias: "Направления из плана", note: "Заметка из плана", lesson: "Вывод прошлого дня" },
   list: { add: "Новый пункт", placeholder: "Свой пункт", addBtn: "Добавить", edit: "Изменить пункт", save: "Сохранить", cancel: "Отмена", remove: "Удалить пункт", empty: "Пунктов нет. Добавь первый.", same: "Это тот же чек-лист, что и в плане журнала." },
   intra: {
-    check: "Проверить сделку", checkHint: "Сетап по плану, стоп и риск рядом с твоими лимитами", trades: "Сделок сегодня", loss: "Лимит убытка из плана", prop: "Дневной лимит счёта", streak: "Убытков подряд", noLimit: "Лимит не задан", used: "{used} из {max}", unknown: "нет данных о балансе",
+    check: "Проверить сделку", checkHint: "Сетап по плану, стоп и риск рядом с твоими лимитами", trades: "Сделок сегодня", loss: "Лимит убытка из плана", prop: "Дневной лимит счёта", streak: "Убытков подряд", noLimit: "Лимит не задан", used: "{used} из {max}", unknown: "нет данных о балансе", carried: "Ещё {r} R убытка сегодня по сделкам, открытым раньше. Журнал относит их ко дню открытия.",
     calm: "Ты в пределах своего плана.", near: "До дневного лимита осталось немного: использовано {pct}%. Пауза поможет посмотреть спокойно.", over: "Дневной лимит из твоих правил использован полностью. Хорошее время закрыть день.",
     streakSay: "Убытков подряд: {n}. Можно сделать паузу или закрыть день, рынок никуда не денется.", cap: "Сделок столько, сколько ты запланировал: {n}. Можно закрывать день.", paused: "Сейчас пауза. Вернуться можно в любой момент.",
   },
@@ -27,7 +27,7 @@ export const dayRu = {
     lesson: "Вывод на следующий день", lessonPlaceholder: "Что взять с собой в следующий торговый день", closed: "День закрыт. Отдыхай.",
   },
   save: "Сохранить", saved: "Сохранено",
-  failed: "Не удалось сохранить, ничего не изменилось. Попробуй ещё раз или открой план в журнале.", stale: "План изменился в другом месте. Показываю свежий, повтори ещё раз.", waiting: "Журнал ещё загружается, пока можно только смотреть.", broken: "Запись плана на сегодня повреждена. Я её не меняю, открой план в журнале.",
+  failed: "Не удалось сохранить, ничего не изменилось. Попробуй ещё раз или открой план в журнале.", stale: "План изменился в другом месте. Показываю свежий, повтори ещё раз.", waiting: "Журнал ещё загружается, пока можно только смотреть. Попробуй чуть позже.", broken: "Запись плана на сегодня повреждена. Я её не меняю, открой план в журнале.",
   past: "Прошлый день. Изменить его можно в плане журнала.", noPlan: "Плана на этот день нет",
 };
 export const dayEn: typeof dayRu = {
@@ -44,7 +44,7 @@ export const dayEn: typeof dayRu = {
   focus: { label: "Focus of the day", placeholder: "What I keep my attention on today", setups: "Setups for today", noSetups: "No strategies yet. You can add them in the journal.", full: "{n} setups are enough for a day", bias: "Directions from the plan", note: "Note from the plan", lesson: "Conclusion of the last day" },
   list: { add: "New item", placeholder: "Your own item", addBtn: "Add", edit: "Edit the item", save: "Save", cancel: "Cancel", remove: "Delete the item", empty: "No items. Add the first one.", same: "This is the same checklist as in the journal plan." },
   intra: {
-    check: "Check a trade", checkHint: "Setup from the plan, stop and risk next to your limits", trades: "Trades today", loss: "Loss limit of the plan", prop: "Daily limit of the account", streak: "Losses in a row", noLimit: "No limit set", used: "{used} of {max}", unknown: "the balance is unknown",
+    check: "Check a trade", checkHint: "Setup from the plan, stop and risk next to your limits", trades: "Trades today", loss: "Loss limit of the plan", prop: "Daily limit of the account", streak: "Losses in a row", noLimit: "No limit set", used: "{used} of {max}", unknown: "the balance is unknown", carried: "{r} R more lost today on trades opened earlier. The journal counts them on the day of opening.",
     calm: "You are within your plan.", near: "The daily limit is close: {pct}% is used. A pause helps to look calmly.", over: "The daily limit from your own rules is fully used. A good time to close the day.",
     streakSay: "Losses in a row: {n}. You can take a pause or close the day, the market is not going anywhere.", cap: "You have made as many trades as you planned: {n}. You can close the day.", paused: "It is a pause now. You can come back at any moment.",
   },
@@ -55,7 +55,7 @@ export const dayEn: typeof dayRu = {
     lesson: "Conclusion for the next day", lessonPlaceholder: "What to take into the next trading day", closed: "The day is closed. Have a rest.",
   },
   save: "Save", saved: "Saved",
-  failed: "Could not save, nothing was changed. Try again or open the plan in the journal.", stale: "The plan was changed elsewhere. Here is the fresh one, please repeat.", waiting: "The journal is still loading, you can only look for now.", broken: "The record of today's plan is damaged. I do not change it, open the plan in the journal.",
+  failed: "Could not save, nothing was changed. Try again or open the plan in the journal.", stale: "The plan was changed elsewhere. Here is the fresh one, please repeat.", waiting: "The journal is still loading, you can only look for now. Try a bit later.", broken: "The record of today's plan is damaged. I do not change it, open the plan in the journal.",
   past: "A past day. You can change it in the journal plan.", noPlan: "There is no plan for this day",
 };
 export type DayMessages = typeof dayRu;
