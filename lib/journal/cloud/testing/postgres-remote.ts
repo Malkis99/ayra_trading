@@ -28,10 +28,14 @@ export interface TestCloud {
   device(userId: string): Promise<PostgresJournalRemote>;
   /** Owner's view, past RLS: every stored row of a table as text. */
   dump(table: JournalCloudTable): Promise<string>;
+  /** Owner's switch of 0034 (only with `revisions`): refuse old clients' changes of existing records. */
+  requireRevisions(userId: string, required: boolean): Promise<void>;
   close(): Promise<void>;
 }
 
 const MIGRATIONS = ["0001_init", "0002_profile_defaults", "0003_nickname_cooldown", "0004_journal_sync", "0005_journal_attachments"];
+/** `revisions`: with 0034 on top. Without it the database is the one Production has today. */
+export interface TestCloudOptions { revisions?: boolean }
 const readSql = (path: string) => readFileSync(`supabase/${path}.sql`, "utf8").replace(/CREATE EXTENSION IF NOT EXISTS "uuid-ossp";/, "");
 
 export class PostgresJournalRemote implements JournalCloudRemote {
@@ -85,10 +89,10 @@ export class PostgresJournalRemote implements JournalCloudRemote {
   }
 }
 
-async function install(db: Connection, users: string[]): Promise<void> {
+async function install(db: Connection, users: string[], options: TestCloudOptions): Promise<void> {
   await db.exec(readSql("tests/stub/supabase_stub"));
   await db.exec(readSql("tests/stub/storage_stub"));
-  for (const name of MIGRATIONS) await db.exec(readSql(`migrations/${name}`));
+  for (const name of [...MIGRATIONS, ...(options.revisions ? ["0034_journal_revisions"] : [])]) await db.exec(readSql(`migrations/${name}`));
   await db.tx(async (q) => {
     for (const [i, id] of users.entries()) {
       await q("INSERT INTO auth.users (id, email) VALUES ($1, $2)", [id, `journal-${i}@test.invalid`]);
@@ -96,17 +100,19 @@ async function install(db: Connection, users: string[]): Promise<void> {
     }
   });
 }
-const dumpWith = (db: Connection) => async (table: JournalCloudTable) =>
-  (await db.tx((q) => q(`SELECT to_jsonb(t)::text AS r FROM public.${table} t`))).map((x) => String(x.r)).join("\n");
+const ownerView = (db: Connection) => ({
+  dump: async (table: JournalCloudTable) => (await db.tx((q) => q(`SELECT to_jsonb(t)::text AS r FROM public.${table} t`))).map((x) => String(x.r)).join("\n"),
+  requireRevisions: async (userId: string, required: boolean) => void (await db.tx((q) => q("UPDATE public.user_features SET journal_revision_required = $2 WHERE user_id = $1", [userId, required]))),
+});
 
-async function pglite(users: string[]): Promise<TestCloud> {
+async function pglite(users: string[], options: TestCloudOptions): Promise<TestCloud> {
   const lite = new PGlite();
   const db: Connection = {
     exec: (sql) => lite.exec(sql),
     tx: (run) => lite.transaction((t) => run(async (sql, args) => (await t.query<Record<string, unknown>>(sql, args)).rows)) as never,
   };
-  await install(db, users);
-  return { engine: "PGlite", device: async (userId) => new PostgresJournalRemote(db, userId), dump: dumpWith(db), close: () => lite.close() };
+  await install(db, users, options);
+  return { engine: "PGlite", device: async (userId) => new PostgresJournalRemote(db, userId), ...ownerView(db), close: () => lite.close() };
 }
 
 interface PgClient {
@@ -114,7 +120,7 @@ interface PgClient {
   query(sql: string, args?: unknown[]): Promise<{ rows: Rows }>;
   end(): Promise<void>;
 }
-async function postgres(users: string[]): Promise<TestCloud> {
+async function postgres(users: string[], options: TestCloudOptions): Promise<TestCloud> {
   // @ts-expect-error pg ships no types and @types/pg is not a dependency
   const pg = (await import("pg")).default as { Client: new (config: object) => PgClient };
   const config = { host: process.env.PGHOST, port: Number(process.env.PGPORT || 5432), user: process.env.PGUSER || "postgres", password: process.env.PGPASSWORD || "" };
@@ -141,24 +147,28 @@ async function postgres(users: string[]): Promise<TestCloud> {
     };
   };
   const close = async () => {
-    for (const c of clients) await c.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${name}"`);
-    await admin.end();
+    // a connection that is already broken must not leave the throw-away database behind (JL-001)
+    await Promise.allSettled(clients.map((c) => c.end()));
+    try {
+      await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    } finally {
+      await admin.end();
+    }
   };
   await admin.connect();
   await admin.query(`CREATE DATABASE "${name}"`);
   try {
     const owner = await connect();
-    await install(owner, users);
+    await install(owner, users, options);
     const [{ v }] = await owner.tx((q) => q("SELECT current_setting('server_version') AS v"));
-    return { engine: `PostgreSQL ${String(v)}`, device: async (userId) => new PostgresJournalRemote(await connect(), userId), dump: dumpWith(owner), close };
+    return { engine: `PostgreSQL ${String(v)}`, device: async (userId) => new PostgresJournalRemote(await connect(), userId), ...ownerView(owner), close };
   } catch (e) {
     await close();
     throw e;
   }
 }
 
-export function openTestCloud(users: string[]): Promise<TestCloud> {
+export function openTestCloud(users: string[], options: TestCloudOptions = {}): Promise<TestCloud> {
   const real = process.env.AYRA_TEST_DB_LOCAL_ONLY === "1" && ["127.0.0.1", "localhost", "::1"].includes(process.env.PGHOST ?? "");
-  return real ? postgres(users) : pglite(users);
+  return real ? postgres(users, options) : pglite(users, options);
 }
