@@ -24,7 +24,9 @@ const change = (plan: TradingPlan, patch: Partial<TradingDay>, now: Date): Tradi
 
 /** Closing is also «Complete day» of the Journal once something is written about the day; an earlier completion stays. */
 export function setDayStatus(plan: TradingPlan, status: DayStatus, now: Date = new Date()): TradingPlan {
-  const next = change(plan, { status, changedAt: now.toISOString() }, now), r = next.review;
+  // the person's last choice wins also when the clock was set back after the day had been completed
+  const at = new Date(Math.max(now.getTime(), Date.parse(plan.review?.completedAt ?? "") || 0)).toISOString();
+  const next = change(plan, { status, changedAt: at }, now), r = next.review;
   return status === "closed" && r && !r.completedAt && (r.followedPlanConfirmedAt || r.lesson?.trim()) ? { ...next, review: { ...r, completedAt: now.toISOString() } } : next;
 }
 export const setFocus = (plan: TradingPlan, focus: string, now: Date = new Date()) => change(plan, { focus: focus.trim().slice(0, FOCUS_TEXT) }, now);
@@ -33,6 +35,15 @@ export function toggleSetup(plan: TradingPlan, id: string, now: Date = new Date(
   return !on && setups.length >= SETUPS ? null : change(plan, { setups: on ? setups.filter((s) => s !== id) : [...setups, id] }, now);
 }
 export const checkOpen = (plan: TradingPlan, now: Date = new Date()) => change(plan, { openCheckedAt: now.toISOString() }, now);
+/**
+ * Keeps the companion's own part of the plan within its size when a record from outside carries more. Applied at the next
+ * change, never as a validation error: that would close the person's whole plan because of one long line.
+ */
+export function trimDay(plan: TradingPlan): TradingPlan {
+  const d = plan.day;
+  if (!d || ((d.focus?.length ?? 0) <= FOCUS_TEXT && (d.setups?.length ?? 0) <= SETUPS)) return plan;
+  return { ...plan, day: { ...d, ...(d.focus && { focus: d.focus.slice(0, FOCUS_TEXT) }), ...(d.setups && { setups: d.setups.slice(0, SETUPS) }) } };
+}
 const review = (plan: TradingPlan, patch: Partial<DayReview>): TradingPlan => ({ ...plan, review: { ...(plan.review ?? emptyDayReview()), ...patch } });
 export const setFollowed = (plan: TradingPlan, followedPlan: DayReview["followedPlan"], now: Date = new Date()) => review(plan, { followedPlan, followedPlanConfirmedAt: now.toISOString() });
 export const setLesson = (plan: TradingPlan, lesson: string) => review(plan, { lesson: lesson.trim().slice(0, LESSON_TEXT) });
@@ -57,22 +68,34 @@ export interface DayLoss {
   used: number | null;
   /** Used share of the limit, percent. */
   pct: number | null;
+  /** The balance now against the start of the day (limit in percent, one account): brings a risk to the same base. */
+  scale: number;
+  /** Limit in R only: lost today on trades opened earlier. The Journal counts R by the day of opening, so it is said apart. */
+  carried: number;
 }
-/** The day's loss against the plan. In R it is the Journal's own «Today»; in percent the account that lost the most. */
+const closedOn = (t: Trade, date: string, timezone: string | undefined) => t.status === "closed" && getLocalDateString(new Date(t.closedAt ?? t.openedAt), timezone) === date;
+/**
+ * The day's loss against the plan. In percent: the money of the trades closed today, whenever they were opened, as in the
+ * daily limit of a prop account; the account that lost the most. In R it is the Journal's own «Today».
+ */
 export function dayLoss(plan: TradingPlan | null, trades: Trade[], accounts: Account[], timezone: string | undefined, now: Date): DayLoss | null {
   const limit = plan?.limits?.maxDailyLoss;
   if (!limit || !(limit.value > 0)) return null;
-  let used: number | null = null;
-  if (limit.type === "r") used = summarizeToday(trades, plan, timezone as string, now).usedR;
-  else {
-    const today = tradesOf(trades, getLocalDateString(now, timezone), timezone).filter((t) => t.status === "closed");
+  const date = getLocalDateString(now, timezone), today = trades.filter((t) => closedOn(t, date, timezone));
+  let used: number | null = null, scale = 1, carried = 0;
+  if (limit.type === "r") {
+    used = summarizeToday(trades, plan, timezone as string, now).usedR;
+    const opened = new Set(tradesOf(trades, date, timezone));
+    carried = Math.max(0, -today.reduce((sum, t) => sum + (opened.has(t) ? 0 : t.rMultiple ?? 0), 0));
+  } else {
     for (const a of accounts) {
       const balance = accountBalance(a, trades), net = today.reduce((sum, t) => sum + (t.accountId === a.id ? t.pnlMoney ?? 0 : 0), 0);
       if (balance === null || balance - net <= 0) continue;
-      used = Math.max(used ?? 0, (-net / (balance - net)) * 100);
+      const lost = Math.max(0, (-net / (balance - net)) * 100);
+      if (used === null || lost > used) { used = lost; scale = balance / (balance - net); }
     }
   }
-  return { limit, used, pct: used === null ? null : (used / limit.value) * 100 };
+  return { limit, used, pct: used === null ? null : (used / limit.value) * 100, scale, carried };
 }
 
 /** Losses in a row at the end of the day's closed trades. */
