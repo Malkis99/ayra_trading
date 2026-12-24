@@ -385,6 +385,19 @@ export interface DayReview {
   completedAt?: string; // ISO String
 }
 
+export const DAY_STATUSES = ["prep", "active", "paused", "closed"] as const;
+export type DayStatus = (typeof DAY_STATUSES)[number];
+/** The course of the trading day (COMPANION-02). A part of the day plan: saved, dated and synced with it. */
+export interface TradingDay {
+  status: DayStatus;
+  /** When the person set this status. ISO String */
+  changedAt: string;
+  focus?: string; // Max 200 chars
+  /** Strategies chosen for the day (ids). Max 8 */
+  setups?: string[];
+  /** Open positions were looked through before the session. ISO String */
+  openCheckedAt?: string;
+}
 export interface TradingPlan extends SyncMeta {
   /** Unique operation revision; independent devices may have identical clock stamps. */
   planRevision?: string;
@@ -396,6 +409,7 @@ export interface TradingPlan extends SyncMeta {
   checklist: PlanChecklistItem[];
   note?: string; // Max 500 chars
   review?: DayReview;
+  day?: TradingDay;
   /**
    * The person confirmed today that the direction and the zones of interest of a plan made in advance are still current
    * (QH-6, owner decision В16). Only this makes a plan made on an earlier day count for today’s «Preparation».

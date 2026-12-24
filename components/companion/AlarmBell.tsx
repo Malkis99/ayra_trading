@@ -46,7 +46,7 @@ export function AlarmBell({ store, onDone }: { store: CompanionStore; onDone: ()
       if (!l.updateDesk((d) => { const out = tick(d, f); mine = out; return out.desk; })) mine = seen;
       const fresh = (key: string) => !heard.current.has(key) && !!heard.current.add(key);
       for (const r of mine.rings) {
-        if (!fresh(`${day}|${r.key}|${r.key === "snooze" ? now : r.at}`)) continue;
+        if (!fresh(`${day}|${r.key}|${r.key === "snooze" ? l.desk.snooze?.at ?? now : r.at}`)) continue;
         if (r.late) l.showToast(formatString(l.w.alarm.late, { at: r.at, label: r.label }).trim());
         else setRinging({ title: r.at ? `${l.w.alarm.ring}, ${r.at}` : l.w.alarm.ring, label: r.label });
       }

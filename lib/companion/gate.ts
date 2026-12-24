@@ -3,6 +3,7 @@ import { dayForEntry } from "@/lib/journal/risk/daily";
 import { assignedRisk } from "@/lib/journal/risk/model";
 import type { RiskBundle, RiskRule, RiskState } from "@/lib/journal/risk/types";
 import { getPhaseTrades, predictPreTradeUsage } from "@/lib/journal/prop";
+import { accountBalance, dayLoss } from "@/lib/journal/trading-day";
 import { plannedRR } from "@/lib/journal/professional-trades";
 import type { Account, NoTradeReason, Strategy, Trade, TradeDirection, TradeSession, TradingPlan } from "@/lib/journal/types";
 import { chosenBias } from "@/lib/journal/types";
@@ -14,7 +15,7 @@ import type { NewsStatus } from "./use-news";
  * the person. Not financial advice.
  */
 export type GateState = "ok" | "no" | "warn" | "info";
-export type GateId = "stop" | "stopSide" | "stopNoEntry" | "target" | "rr" | "risk" | "planRisk" | "planTrades" | "strategyRisk" | "session" | "system" | "prop" | "news" | "newsUnknown" | "newsLoading" | "bias" | "noPlan" | "rule" | "calm";
+export type GateId = "stop" | "stopSide" | "stopNoEntry" | "target" | "rr" | "risk" | "planRisk" | "planTrades" | "planLoss" | "setup" | "strategyRisk" | "session" | "system" | "prop" | "news" | "newsUnknown" | "newsLoading" | "bias" | "noPlan" | "rule" | "calm";
 export interface GateRow {
   id: GateId;
   key: string;
@@ -55,11 +56,8 @@ export const NEWS_WINDOW = 30;
 
 /** Money at stake, only when the account has a known starting balance. */
 export function riskMoney(account: Account, trades: Trade[], percent?: number): number | undefined {
-  const start = account.propRules?.initialBalance ?? account.startBalance;
-  if (!num(start) || start <= 0 || !num(percent) || percent <= 0) return undefined;
-  const rows = trades.filter((t) => t.accountId === account.id && t.status === "closed");
-  const balance = start + rows.reduce((sum, t) => sum + (t.pnlMoney ?? 0), 0);
-  return balance > 0 ? (balance * percent) / 100 : undefined;
+  const balance = accountBalance(account, trades);
+  return balance !== null && balance > 0 && num(percent) && percent > 0 ? (balance * percent) / 100 : undefined;
 }
 
 /** In the London–New York overlap the session is the one the person's rule allows. */
@@ -102,6 +100,15 @@ export function checkGate(input: GateInput, ctx: GateContext): GateRow[] {
   }
   const maxTrades = ctx.plan?.limits?.maxTrades;
   if (num(maxTrades) && maxTrades > 0) add("planTrades", ctx.tradesToday >= maxTrades ? "no" : "ok", { n: ctx.tradesToday, max: maxTrades });
+
+  // the day's loss if this stop is hit, in the unit of the plan's own limit
+  const loss = dayLoss(ctx.plan, ctx.trades, [account], ctx.timezone, new Date(ctx.now)), more = loss?.limit.type === "r" ? 1 : riskPercent;
+  if (loss && loss.used !== null && num(more) && more > 0) {
+    const after = loss.used + more;
+    add("planLoss", after > loss.limit.value + 1e-9 ? "no" : "ok", { pct: Math.round((after / loss.limit.value) * 100) });
+  }
+  const setups = ctx.plan?.day?.setups ?? [];
+  if (setups.length) add("setup", strategy && setups.includes(strategy.id) ? "ok" : "no", { name: strategy?.name ?? "" });
 
   const allowed = strategy?.allowedSessions;
   if (allowed?.length) {
@@ -150,9 +157,9 @@ export const gateGaps = (rows: GateRow[]) => rows.filter((r) => r.state === "no"
 export function skipReason(rows: GateRow[]): NoTradeReason {
   const ids = new Set(gateGaps(rows).map((r) => r.id));
   if (ids.has("news")) return "news";
-  if (["system", "prop", "planRisk", "planTrades", "strategyRisk", "risk"].some((i) => ids.has(i as GateId))) return "risk_limit";
+  if (["system", "prop", "planRisk", "planTrades", "planLoss", "strategyRisk", "risk"].some((i) => ids.has(i as GateId))) return "risk_limit";
   if (ids.has("session")) return "outside_session";
-  if (ids.has("bias")) return "plan_not_matching";
+  if (ids.has("bias") || ids.has("setup")) return "plan_not_matching";
   if (ids.has("calm")) return "emotional_state";
   if (["rule", "stop", "stopSide"].some((i) => ids.has(i as GateId))) return "setup_incomplete";
   return "other";

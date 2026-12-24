@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seedJournalV2 } from "./helpers/journal-v2";
 import { companionEn, companionRu } from "../lib/companion/messages";
 import { windowEn, windowRu } from "../lib/companion/window-messages";
+import { dayEn, dayRu } from "../lib/journal/day-messages";
 import { ru } from "../lib/i18n/dictionaries/ru";
 import { en } from "../lib/i18n/dictionaries/en";
 
@@ -280,7 +281,7 @@ test("Companion window: goes to another edge by dragging, stays there, keeps the
   await page.mouse.up();
   await expect(frame).toHaveAttribute("data-edge", "left");
   await expect.poll(async () => Math.round((await panel.boundingBox())!.x)).toBe(0);
-  await page.getByRole("link", { name: en.nav.quests, exact: true }).first().click();
+  await page.locator('main a[href="/quests"]:visible').first().click();
   await page.waitForURL("**/quests");
   await expect(panel).toBeVisible();
   await page.reload();
@@ -357,4 +358,96 @@ test("Companion: with reduced motion it stays in its place and shows places with
   await page.getByTestId("companion-show").click();
   await pass(page, 1500);
   await expect(page.getByTestId("companion-pointing")).toBeVisible();
+});
+
+// COMPANION-02: the trading day and the checklist live in the Journal's plan of that date
+for (const lang of ["ru", "en"] as const) for (const width of [360, 1440]) {
+  const m = lang === "ru" ? dayRu : dayEn, dict = lang === "ru" ? ru : en;
+  test(`Trading day ${lang} ${width}: a checklist item and the day plan go from the companion to the plan and back, and stay after a reload`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const panel = page.getByTestId("companion-panel"), day = page.getByTestId("companion-day"), plan = page.getByTestId("trading-plan");
+    const openDay = async () => { await page.getByTestId("companion-open").click(); await panel.locator("#companion-tab-now").click(); await panel.getByTestId("companion-day-open").click(); await expect(day).toBeVisible(); };
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem("ayra_journal_v1")!).plans.find((p: { date: string }) => p.date === "2026-12-02"));
+    await open(page, lang, width);
+    await openDay();
+    await expect(day).toHaveAttribute("data-status", "none");
+    // created at the companion
+    await day.getByTestId("companion-checklist-add").fill("DXY 1");
+    await day.getByRole("button", { name: m.list.addBtn, exact: true }).click();
+    await expect(day.getByRole("checkbox", { name: "DXY 1" })).toBeVisible();
+    await day.getByTestId("companion-day-focus").fill("London only");
+    await day.getByTestId("companion-day-focus-save").click();
+    await expect(day.getByTestId("companion-day-focus-save")).toHaveCount(0);
+    await day.locator('[data-step="news"]').getByRole("checkbox").click();
+    await expect(day.locator('[data-item="events_checked"]')).toHaveAttribute("data-done", "true"); // one tick, not two
+    await day.getByRole("button", { name: m.move.start }).scrollIntoViewIfNeeded();
+    await fits(page);
+    await shot(page, `day-pre-${lang}-${width}`);
+    await day.getByRole("button", { name: m.move.start }).click();
+    await expect(day).toHaveAttribute("data-status", "active");
+    await shot(page, `day-intra-${lang}-${width}`);
+    await page.getByTestId("companion-day-plan").click();
+    // changed in the plan of the Journal
+    await expect(plan.getByTestId("plan-day")).toContainText("London only");
+    if (await panel.isVisible()) await panel.getByRole("button", { name: lang === "ru" ? companionRu.close : companionEn.close, exact: true }).click();
+    await expect(plan.getByRole("checkbox", { name: dict.journal.tradingPlan.checklistItems.events_checked })).toBeChecked();
+    await plan.getByRole("button", { name: `${m.list.edit}: DXY 1` }).click();
+    await plan.getByLabel(m.list.edit, { exact: true }).fill("DXY 2");
+    await plan.getByRole("button", { name: m.list.save, exact: true }).click();
+    await page.clock.runFor(1000);
+    await expect.poll(async () => (await read()).checklist.at(-1).text).toBe("DXY 2");
+    await plan.locator("#plan-checklist").scrollIntoViewIfNeeded();
+    await fits(page);
+    await shot(page, `day-plan-${lang}-${width}`);
+    // seen and ticked at the companion, over the open plan
+    await openDay();
+    await day.locator('[data-stage="pre"]').click();
+    await day.getByRole("checkbox", { name: "DXY 2" }).click();
+    await expect.poll(async () => (await read()).checklist.at(-1).done).toBe(true);
+    await expect(plan.getByRole("checkbox", { name: "DXY 2" })).toBeChecked();
+    // the end of the day
+    await day.locator('[data-stage="post"]').click();
+    await day.getByRole("button", { name: m.post.answers.yes, exact: true }).click();
+    await day.getByTestId("companion-day-lesson").fill("Wait for the close");
+    await day.getByTestId("companion-day-lesson-save").click();
+    await expect(day.getByTestId("companion-day-lesson-save")).toHaveCount(0);
+    await shot(page, `day-post-${lang}-${width}`);
+    await day.getByTestId("companion-day-close").click();
+    await expect(day).toHaveAttribute("data-status", "closed");
+    await fits(page);
+    // everything is there after a reload, in one record of this date
+    await page.reload();
+    await expect(plan.getByTestId("plan-day")).toHaveAttribute("data-status", "closed");
+    await expect(plan.getByRole("checkbox", { name: "DXY 2" })).toBeChecked();
+    await openDay();
+    await expect(day).toHaveAttribute("data-status", "closed");
+    await expect(day.getByTestId("companion-day-lesson")).toHaveValue("Wait for the close");
+    await day.getByRole("button", { name: m.move.reopen }).click(); // back to the plan in one press
+    await expect(day).toHaveAttribute("data-status", "active");
+    expect(await read()).toMatchObject({ date: "2026-12-02", day: { status: "active", focus: "London only" }, review: { followedPlan: "yes", lesson: "Wait for the close", completedAt: expect.any(String) } });
+    expect(errors).toEqual([]);
+  });
+}
+
+test("CW-002: every text size keeps the page inside the window and the focus ring in sight", async ({ page }) => {
+  await open(page, "ru", 360);
+  await page.getByTestId("companion-open").click();
+  const panel = page.getByTestId("companion-panel"), body = panel.locator("[data-tab]");
+  for (const size of ["s", "m", "l"]) {
+    await page.evaluate((text) => { const k = "ayra_companion_v1", v = JSON.parse(localStorage.getItem(k) ?? '{"version":1}'); localStorage.setItem(k, JSON.stringify({ ...v, version: 1, win: { ...v.win, text } })); window.dispatchEvent(new Event("ayra:companion")); }, size);
+    for (const tab of ["now", "calendar", "tools"]) {
+      await panel.locator(`#companion-tab-${tab}`).click();
+      const out = await body.evaluate((el) => {
+        const box = el.parentElement!.getBoundingClientRect(), wrong: string[] = [];
+        if (el.parentElement!.scrollWidth > el.parentElement!.clientWidth + 1) wrong.push("wider than the window");
+        for (const c of el.querySelectorAll<HTMLElement>("a,button,input,textarea")) {
+          const r = c.getBoundingClientRect();
+          if (r.width && (r.left - 2 < box.left - 0.5 || r.right + 2 > box.right + 0.5)) wrong.push(c.textContent || c.tagName);
+        }
+        return wrong;
+      });
+      expect(out, `${size} ${tab}`).toEqual([]);
+    }
+  }
 });

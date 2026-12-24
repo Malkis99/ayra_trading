@@ -40,6 +40,17 @@ export async function withPlanLock<T>(scope: string, run: () => T): Promise<T> {
   });
 }
 
+/** Open plan editors: a change from outside (the companion) first lets them save what was just typed. */
+const editors = new Set<{ scope: string; flush: () => Promise<unknown> }>();
+export function registerPlanEditor(scope: string, flush: () => Promise<unknown>): () => void {
+  const editor = { scope, flush };
+  editors.add(editor);
+  return () => { editors.delete(editor); };
+}
+export async function flushPlanEditors(scope: string): Promise<void> {
+  await Promise.all([...editors].filter(e => e.scope === scope).map(e => e.flush().catch(() => undefined)));
+}
+
 /** Durable drafts are evidence of unsaved intent, never a second source of confirmed Journal records. */
 export class ReliablePlanQueue<T extends PlanRecord> {
   private base: T | null = null;

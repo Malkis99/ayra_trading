@@ -17,7 +17,12 @@ import type { CompanionMessages } from "@/lib/companion/messages";
 import { candidates, markDone, reminderDone, type Nudge, type NudgeAction } from "@/lib/companion/nudges";
 import type { CompanionStore as Store } from "@/lib/companion/use-companion";
 import type { CompanionFacts } from "@/lib/companion/use-facts";
+import { useJournal } from "@/lib/journal/context";
+import { dayMessages } from "@/lib/journal/day-messages";
+import { dayStatus, readiness, READY_STEPS } from "@/lib/journal/trading-day";
+import type { DayPlanStore } from "@/lib/journal/use-day-plan";
 import { NudgeActions, nudgeText } from "./NudgeParts";
+import { ChipButton } from "./parts";
 
 /** The person first: their own character, name, title and level, exactly as on the profile. */
 function PersonCard({ t, onClose }: { t: CompanionMessages; onClose: () => void }) {
@@ -47,7 +52,20 @@ function Fact({ label, value, href, onClose, warn }: { label: string; value: str
   );
 }
 
-export function NowTab({ t, store, facts, onAction, onClose }: { t: CompanionMessages; store: Store; facts: CompanionFacts; onAction: (a: NudgeAction, n: Nudge) => void; onClose: () => void }) {
+/** The trading day in one line: its status, the focus and what is still to prepare. */
+function DayCard({ day, onDay }: { day: DayPlanStore; onDay: () => void }) {
+  const { lang } = useApp();
+  const { trades } = useJournal();
+  const m = dayMessages(lang), status = dayStatus(day.plan) ?? "prep", steps = readiness(day.plan, trades.filter((x) => x.status === "open").length), n = READY_STEPS.filter((s) => steps[s]).length;
+  return (
+    <section aria-label={m.title} data-testid="companion-day-card" data-status={status} className="flex items-center gap-3 rounded-[11px] bg-s1 p-3">
+      <span className="min-w-0 flex-1"><span className="block text-[11px] text-mu">{m.title}</span><span className="block font-semibold">{m.status[status]}</span><span className="block break-words text-xs text-mu">{day.plan?.day?.focus || (n === READY_STEPS.length ? m.readyAll : formatString(m.ready, { n, all: READY_STEPS.length }))}</span></span>
+      <ChipButton strong onClick={onDay} data-testid="companion-day-open">{m.open}</ChipButton>
+    </section>
+  );
+}
+
+export function NowTab({ t, store, facts, onAction, onClose, day, onDay }: { t: CompanionMessages; store: Store; facts: CompanionFacts; onAction: (a: NudgeAction, n: Nudge) => void; onClose: () => void; day: DayPlanStore; onDay: () => void }) {
   const { gameState } = useGame();
   const n = t.now, { settings, state } = store;
   const list = candidates(settings, { ...state, met: true }, facts);
@@ -58,6 +76,7 @@ export function NowTab({ t, store, facts, onAction, onClose }: { t: CompanionMes
   return (
     <div className="space-y-3">
       <PersonCard t={t} onClose={onClose} />
+      <DayCard day={day} onDay={onDay} />
       <section aria-label={n.next} className="space-y-2" data-testid="companion-today">
         <h3 className="px-1 text-xs text-mu">{n.next}</h3>
         {list.length === 0 ? <p className="rounded-[11px] bg-s1 p-3 text-mu">{n.nothing}</p> : (
