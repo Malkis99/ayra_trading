@@ -185,6 +185,10 @@ export function CompanionDock() {
     }
     setBubble(null);
     if (action === "wrap") { setStage("post"); return open("day"); }
+    if (action === "week") {
+      updateState((s) => ({ ...s, later: { ...s.later, [nudge.key]: Date.now() + 7 * 86_400_000 } })); // seen: not again this week
+      return open("week");
+    }
     if (action === "gate" || action === "look" || action === "calendar") return open(action);
     if (action === "panel") { setOpening(nudge); return open("now"); }
     if ((action === "done" || action === "tick") && facts) {

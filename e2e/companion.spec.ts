@@ -3,6 +3,7 @@ import { seedJournalV2 } from "./helpers/journal-v2";
 import { companionEn, companionRu } from "../lib/companion/messages";
 import { windowEn, windowRu } from "../lib/companion/window-messages";
 import { dayEn, dayRu } from "../lib/journal/day-messages";
+import { insightEn, insightRu } from "../lib/companion/insight-messages";
 import { ru } from "../lib/i18n/dictionaries/ru";
 import { en } from "../lib/i18n/dictionaries/en";
 
@@ -451,3 +452,48 @@ test("CW-002: every text size keeps the page inside the window and the focus rin
     }
   }
 });
+
+// COMPANION-05: the week and what repeats, counted from the Journal's trades; a pattern goes to today's checklist
+for (const lang of ["ru", "en"] as const) for (const width of [360, 1440]) {
+  const m = lang === "ru" ? insightRu : insightEn, mistake = (lang === "ru" ? ru : en).journal.mistakes.fomo;
+  test(`Week and patterns ${lang} ${width}: the week, the patterns and one of them in the checklist after a reload`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const panel = page.getByTestId("companion-panel"), week = page.getByTestId("companion-week");
+    await open(page, lang, width);
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem("ayra_journal_v1")!), base = raw.trades[0];
+      raw.trades = Array.from({ length: 24 }, (_, i) => {
+        const at = new Date(Date.UTC(2026, 11, 2 - Math.floor(i / 2), 7 + (i % 2))).toISOString(), good = i % 2 === 0, r = [1.3, -0.8, 1.1, -1][i % 4];
+        return { ...base, id: `w${i}`, status: "closed", openedAt: at, closedAt: at, session: good ? "london" : "asia", mistakes: good ? [] : ["fomo"], emotions: [], rMultiple: r, pnlMoney: r * 100, result: good ? "win" : "loss", createdAt: at, updatedAt: at };
+      });
+      localStorage.setItem("ayra_journal_v1", JSON.stringify(raw));
+    });
+    await page.reload();
+    const openWeek = async () => { await page.getByTestId("companion-open").click(); await panel.locator("#companion-tab-diary").click(); await panel.getByTestId("companion-week-open").click(); await expect(week).toBeVisible(); };
+    await openWeek();
+    await expect(week.getByTestId("companion-week-r")).toHaveText("+1.1 R"); // Monday to Wednesday: 0.5 + 0.1 + 0.5
+    await expect(week).toContainText(mistake);
+    await fits(page);
+    await shot(page, `week-${lang}-${width}`);
+    await week.getByRole("button", { name: m.tabs.patterns, exact: true }).click();
+    const row = week.locator('[data-pattern="mistake"][data-key="fomo"]');
+    await expect(row).toContainText(mistake);
+    await fits(page);
+    await shot(page, `patterns-${lang}-${width}`);
+    await row.getByRole("button", { name: m.add, exact: true }).click();
+    await expect(row).toContainText(m.has);
+    await page.reload();
+    await page.getByTestId("companion-open").click();
+    await panel.locator("#companion-tab-now").click();
+    await panel.getByTestId("companion-day-open").click();
+    await expect(page.getByTestId("companion-day").getByRole("checkbox", { name: m.rules.mistake.replace("{x}", mistake) })).toBeVisible();
+    // the link leads to the week plan of the Journal
+    await panel.locator("#companion-tab-diary").click();
+    await panel.getByTestId("companion-week-open").click();
+    await page.getByTestId("companion-week-plan").click();
+    await expect(page.getByTestId("week-plan")).toBeVisible();
+    expect(new URL(page.url()).searchParams.has("view")).toBe(false);
+    expect(errors).toEqual([]);
+  });
+}

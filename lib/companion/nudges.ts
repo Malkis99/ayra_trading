@@ -1,14 +1,15 @@
 import { LIMIT_FROM, STREAK_FROM } from "@/lib/journal/trading-day";
 import type { DayStatus } from "@/lib/journal/types";
+import { weekTime } from "./insights";
 import type { CompanionMood, CompanionReminder, CompanionSettings, CompanionState } from "./model";
 
 /**
  * What the companion says first and when (docs/companion-01.md). A pure rule set over the person's own saved data: one
  * thing at a time, the most useful first, never blaming, never a trade signal. Nothing here grants or removes rewards.
  */
-export const NUDGE_IDS = ["hello", "limit", "reminder", "entry", "news", "session", "streak", "cap", "plan", "wrap", "tomorrow", "review", "quests"] as const;
+export const NUDGE_IDS = ["hello", "limit", "reminder", "entry", "news", "session", "streak", "cap", "plan", "wrap", "week", "tomorrow", "review", "quests"] as const;
 export type NudgeId = (typeof NUDGE_IDS)[number];
-export type NudgeAction = "done" | "later" | "gate" | "plan" | "trades" | "quests" | "market" | "panel" | "account" | "look" | "tick" | "calendar" | "pause" | "wrap";
+export type NudgeAction = "done" | "later" | "gate" | "plan" | "trades" | "quests" | "market" | "panel" | "account" | "look" | "tick" | "calendar" | "pause" | "wrap" | "week";
 
 export interface Nudge {
   /** What is not repeated: «plan», «reminder:abc», «news:id». */
@@ -52,6 +53,8 @@ export interface NudgeFacts {
   /** Trades opened today and how many the plan has. */
   tradesToday?: number;
   maxTrades?: number | null;
+  /** The week so far: its Monday and the trades closed in it. */
+  week?: { monday: string; closed: number };
 }
 
 const MIN = 60_000;
@@ -89,6 +92,7 @@ export function candidates(settings: CompanionSettings, state: CompanionState, f
   if (working && f.trading && f.session && toSession !== null && toSession > 0 && toSession <= 10) add(`session:${f.session.id}`, "session", "talk", ["gate", "later"], { session: f.session.id, min: toSession });
   if (f.status !== "closed" && f.trading && !f.hasPlan && f.minute >= 7 * 60 && f.minute < 20 * 60) add("plan", "plan", "wait", ["plan", "later"]);
   if ((f.status === "active" || f.status === "paused") && f.minute >= 20 * 60) add("wrap", "wrap", "talk", ["wrap", "later"]);
+  if (f.week && f.week.closed > 0 && weekTime(f.weekday, f.minute)) add(`week:${f.week.monday}`, "week", "talk", ["week", "later"], { n: f.week.closed });
   if (f.tomorrow && f.minute >= 20 * 60) add("tomorrow", "tomorrow", "talk", ["calendar", "later"], { n: f.tomorrow.n, text: f.tomorrow.text });
   if (f.unreviewed > 0) add("review", "review", "wait", ["trades", "later"], { n: f.unreviewed });
   if (!f.rest && f.questsOpen > 0 && f.minute >= 17 * 60 && f.minute < 23 * 60) add("quests", "quests", "talk", ["quests", "later"], { n: f.questsOpen });

@@ -68,6 +68,14 @@ function TradingPlanEditor({ scope }: { scope: string }) {
 
   // Mode: 'day' | 'week'
   const [mode, setMode] = useState<"day" | "week">("day");
+  // The companion's link to the week (`?view=week`); the parameter is then removed.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("view") !== "week") return;
+    setMode("week");
+    url.searchParams.delete("view");
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, []);
 
   // A link from Quests (`?focus=limits`) opens the block that closes the quest: scroll to it and focus its first field.
   // The blocks can appear a moment later (journal data loading), so a few short tries; the parameter is then removed.
