@@ -58,6 +58,7 @@ export function Topbar() {
       {/* Compact Search Trigger (~120px on sm+, icon-only on mobile) */}
       <button
         onClick={() => setSearchOpen(true)}
+        data-guide="search"
         className="flex w-8 min-[380px]:w-9 sm:w-[120px] items-center justify-center sm:justify-start gap-2 rounded-xl border border-line bg-white/5 p-2 sm:px-3 sm:py-1.5 text-xs text-mu transition-colors hover:border-vi"
         aria-label={dict.topbar.search}
       >
@@ -68,6 +69,7 @@ export function Topbar() {
       {/* Add Button ("Добавить" / "Add") */}
       <button
         onClick={() => setAddModalOpen(true)}
+        data-guide="add"
         aria-label={dict.topbar.add}
       className="btn flex flex-none items-center gap-1 text-xs py-1.5 px-2 min-[380px]:px-2.5 sm:px-3"
       >

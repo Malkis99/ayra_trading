@@ -307,7 +307,7 @@ export default function HomePage() {
         {/* Left Column */}
         <div className="space-y-4 lg:col-span-7">
           {/* Daily Quests */}
-          <div className="card space-y-3">
+          <div data-guide="home-quests" className="card space-y-3">
             <h4 className="h4">{dict.home.dailyQuests.title}</h4>
             <div className="space-y-2">
               {dailyQuests.map((q) => {
@@ -479,7 +479,7 @@ export default function HomePage() {
               todayPlan?.limits != null;
 
             return (
-              <div className="card space-y-3 bg-s2/80 border border-line">
+              <div data-guide="home-plan" className="card space-y-3 bg-s2/80 border border-line">
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-2">
                     <Sparkles size={16} className="text-vi" />

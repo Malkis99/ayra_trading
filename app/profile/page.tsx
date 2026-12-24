@@ -20,6 +20,8 @@ import type { SlotName } from "@/lib/items";
 import { useProfileScroll } from "@/components/profile/use-profile-scroll";
 import styles from "@/components/profile/ProfileLayout.module.css";
 import { useProfileDisplay } from "@/components/profile/use-profile-display";
+import { CompanionSection } from "@/components/companion/CompanionSection";
+import { StageCompanion } from "@/components/companion/StageCompanion";
 import type { ProfileJournalPeriod } from "@/lib/journal/profile-evidence";
 
 const PROFILE_TABS = ["overview", "stats", "wardrobe", "achievements", "coins"] as const;
@@ -188,7 +190,15 @@ export default function ProfilePage() {
   return (
     <div ref={scroll.root} className={styles.layout} data-testid="profile-layout">
       <aside ref={scroll.stage} className={styles.stage}>
-        <CharacterStage appearance={draft} onSlotClick={setSlot} selectedSlot={slot} />
+        <div className="relative">
+          <CharacterStage appearance={draft} onSlotClick={setSlot} selectedSlot={slot} />
+          {/* The companion stands beside the character: a layer over the scene box of the stage (same heights) */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex h-[45dvh] min-h-[300px] items-end justify-center pb-[12%] lg:h-[min(80vh,700px)] lg:min-h-[600px] lg:pb-[70px]">
+            <div className="flex w-full -translate-x-[27%] justify-center lg:-translate-x-[21%] [&>button]:pointer-events-auto">
+              <StageCompanion />
+            </div>
+          </div>
+        </div>
       </aside>
       <div className={styles.right}>
         <div className={styles.tabs} data-testid="profile-tabs">
@@ -208,6 +218,7 @@ export default function ProfilePage() {
         {tab === "wardrobe" && (
           <div className="space-y-4">
             <AppearanceSection draft={draft} onChange={setDraft} dirty={appearanceDirty} onSave={saveDraft} onReset={() => setDraft({ ...saved })} />
+            <CompanionSection />
             <WardrobeTab />
           </div>
         )}
