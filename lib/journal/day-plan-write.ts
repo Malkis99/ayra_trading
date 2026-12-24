@@ -1,6 +1,6 @@
 import { dayKeyInZone } from "@/lib/day-key";
 import { AppStorage } from "@/lib/storage";
-import { newDayPlan } from "./checklist";
+import { newDayPlan, plansAhead } from "./checklist";
 import { withPlanLock } from "./plan-persistence";
 import { planShapeBroken, planValidation } from "./plan-validation";
 import { trimDay } from "./trading-day";
@@ -18,6 +18,8 @@ export interface DayPlanEdit {
   readTimezone: () => string | null;
   /** A day without a plan gets the same empty plan the plan editor starts with. */
   create?: boolean;
+  /** The stored plans: a new day takes the daily rules from them. */
+  plans?: () => readonly TradingPlan[];
   /** Changes the plan as stored now; null refuses. */
   edit: (live: TradingPlan) => TradingPlan | null;
   read: (date: string) => TradingPlan | null;
@@ -44,7 +46,7 @@ export async function editDayPlan(w: DayPlanEdit): Promise<DayPlanWrite> {
     // withPlanLock also refuses when the account changed while waiting
     return await withPlanLock<DayPlanWrite>(w.scope, () => {
       if (!stillCurrent()) return "stale";
-      const live = w.read(w.date) ?? (w.create ? newDayPlan(w.date, now()) : null);
+      const live = w.read(w.date) ?? (w.create ? newDayPlan(w.date, now(), w.plans?.()) : null);
       if (!live) return "stale";
       if (planShapeBroken(live)) return "failed";
       const edited = w.edit(live), next = edited && trimDay(edited);
@@ -56,4 +58,16 @@ export async function editDayPlan(w: DayPlanEdit): Promise<DayPlanWrite> {
   } catch {
     return AppStorage.getActiveSpaceId() === w.scope ? "failed" : "stale";
   }
+}
+
+/**
+ * Saves a plan together with the days planned ahead when a daily rule changed in it. The later days go first: if one of
+ * them cannot be written, the plan is not saved either and the error is said; repeating the change is harmless.
+ */
+export function saveWithRules(plan: TradingPlan, w: { today: string; dates: readonly string[]; read: (date: string) => TradingPlan | null; save: (plan: TradingPlan) => TradingPlan }): TradingPlan {
+  if (plan.date >= w.today) {
+    const later = w.dates.filter((d) => d > plan.date).flatMap((d) => w.read(d) ?? []);
+    for (const ahead of plansAhead(w.read(plan.date), plan, later)) w.save(ahead);
+  }
+  return w.save(plan);
 }
