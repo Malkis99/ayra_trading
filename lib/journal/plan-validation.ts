@@ -52,7 +52,7 @@ export function planValidation(record:PlanRecord):string[] {
   if(Array.isArray(r.bias)&&r.bias.some(v=>!obj(v)||typeof v.instrument!=='string'||v.direction!==undefined&&!DIRECTIONS.includes(v.direction)||!optionalText(v.note)))errors.push('bias');
   if(Array.isArray(r.levels)&&r.levels.some(v=>!obj(v)||v.price!==undefined&&(!finite(v.price)||v.price<=0)||!optionalText(v.instrument)||!optionalText(v.label)))errors.push('levels');
   if(Array.isArray(r.events)&&r.events.some(v=>!obj(v)||!optionalText(v.text)||!optionalText(v.time)))errors.push('events');
-  if(Array.isArray(r.checklist)&&r.checklist.some(v=>!obj(v)||typeof v.done!=='boolean'||!optionalText(v.text)||!optionalText(v.key)||!optionalText(v.id)))errors.push('checklist');
+  if(Array.isArray(r.checklist)&&r.checklist.some(v=>!obj(v)||typeof v.done!=='boolean'||!optionalText(v.text)||!optionalText(v.key)||!optionalText(v.id)||v.daily!==undefined&&v.daily!==true))errors.push('checklist');
   const review=r.review;
   if(review!==undefined&&(!obj(review)||!Number.isInteger(review.rating)||(review.rating as number)<0||(review.rating as number)>5||!FOLLOWED.includes(review.followedPlan)
    ||!Array.isArray(review.emotions)||review.emotions.some(v=>typeof v!=='string')||!optionalText(review.whatWorked)||!optionalText(review.whatToImprove)||!optionalText(review.lesson)

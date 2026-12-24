@@ -5,7 +5,7 @@ import { useGame } from "@/lib/game-context";
 import { savedProfileTimezone } from "@/lib/saved-profile-zone";
 import { AppStorage } from "@/lib/storage";
 import { useJournal } from "./context";
-import { editDayPlan, type DayPlanWrite } from "./day-plan-write";
+import { editDayPlan, saveWithRules, type DayPlanWrite } from "./day-plan-write";
 import { flushPlanEditors } from "./plan-persistence";
 import { planShapeBroken } from "./plan-validation";
 import { getLocalDateString } from "./stats";
@@ -40,9 +40,10 @@ export function useDayPlan(owner: string, now: number) {
     const out = await editDayPlan({
       scope: owner, date, timezone, readTimezone: savedProfileTimezone, create: true,
       edit: (live) => { const next = edit(live); return next && { ...next, updatedAt: new Date().toISOString() }; },
+      plans: () => latest.current.plans,
       read: (d) => latest.current.getTradingPlan(d),
       save: (plan) => {
-        const l = latest.current, saved = l.saveTradingPlan(plan);
+        const l = latest.current, saved = saveWithRules(plan, { today: date, dates: l.plans.map((p) => p.date), read: l.getTradingPlan, save: l.saveTradingPlan });
         l.checkAndClosePlanQuests(saved, l.trades);
         l.recordPlanAchievements([saved, ...l.plans.filter((p) => p.date !== saved.date)]);
         return saved;
