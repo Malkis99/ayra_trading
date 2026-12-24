@@ -2,13 +2,13 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, Pencil, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, Pencil, Repeat, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { useApp } from "@/lib/context";
 import { dayKeyInZone } from "@/lib/day-key";
 import { formatString } from "@/lib/i18n";
-import { addItem, CHECKLIST_TEXT, itemRef, removeItem, renameItem, STANDARD_CHECKLIST_KEYS, tickItem } from "@/lib/journal/checklist";
+import { addItem, CHECKLIST_TEXT, DAILY_RULES, itemRef, newDayPlan, removeItem, renameItem, repeatItem, rulesFull, tickItem } from "@/lib/journal/checklist";
 import { useJournal } from "@/lib/journal/context";
 import { dayMessages } from "@/lib/journal/day-messages";
 import { closedOnDay, sumR } from "@/lib/journal/overview";
@@ -50,10 +50,12 @@ function Field({ label, value, placeholder, max, disabled, save, testId }: { lab
 
 /** The checklist of the day plan itself: the same items as in the Journal, changed one by one. */
 function Checklist({ plan, day, change }: { plan: TradingPlan | null; day: DayPlanStore; change: (edit: (p: TradingPlan) => TradingPlan | null) => Promise<boolean> }) {
-  const { lang, dict } = useApp();
+  const { lang, dict, showToast } = useApp();
   const m = dayMessages(lang).list, names = dict.journal.tradingPlan.checklistItems as Record<string, string>;
-  const [text, setText] = useState(""), [editing, setEditing] = useState<{ ref: string; text: string } | null>(null);
-  const items: PlanChecklistItem[] = plan ? plan.checklist : STANDARD_CHECKLIST_KEYS.map((key) => ({ key, done: false }));
+  const [text, setText] = useState(""), [daily, setDaily] = useState(false), [editing, setEditing] = useState<{ ref: string; text: string; daily: boolean } | null>(null);
+  // a day without a plan shows what its plan will start with
+  const shown = useMemo(() => plan ?? newDayPlan(day.date, undefined, day.plans), [plan, day.date, day.plans]), items: PlanChecklistItem[] = shown.checklist;
+  const full = (want: boolean, was = false) => want && !was && rulesFull(shown) && (showToast(formatString(m.dailyFull, { n: DAILY_RULES })), true);
   const input = cn("min-h-[44px] min-w-0 flex-1 rounded-sm border border-line bg-s2 px-2.5 text-sm text-tx placeholder:text-mu/70 md:min-h-[34px]", ring);
   return (
     <div className="space-y-1.5" data-testid="companion-checklist">
@@ -63,26 +65,29 @@ function Checklist({ plan, day, change }: { plan: TradingPlan | null; day: DayPl
           const ref = itemRef(item, i), label = item.key ? names[item.key] ?? item.key : item.text ?? "";
           if (editing?.ref === ref)
             return (
-              <li key={ref}><form className="flex gap-1.5 py-1" onSubmit={async (e) => { e.preventDefault(); if (await change((p) => renameItem(p, ref, editing.text))) setEditing(null); }}>
-                <input autoFocus aria-label={m.edit} maxLength={CHECKLIST_TEXT} value={editing.text} onChange={(e) => setEditing({ ref, text: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditing(null); } }} className={input} />
+              <li key={ref}><form className="flex flex-wrap gap-1.5 py-1" onSubmit={async (e) => { e.preventDefault(); if (full(editing.daily, item.daily)) return; if (await change((p) => { const next = renameItem(p, ref, editing.text); return next && (editing.daily === !!item.daily ? next : repeatItem(next, item.id ? ref : itemRef(next.checklist[i], i), editing.daily)); })) setEditing(null); }}>
+                <input autoFocus aria-label={m.edit} maxLength={CHECKLIST_TEXT} value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditing(null); } }} className={cn(input, "basis-full")} />
+                <Pick on={editing.daily} className={cn(!editing.daily && "bg-s2")} onClick={() => setEditing({ ...editing, daily: !editing.daily })}>{m.daily}</Pick>
                 <ChipButton strong type="submit" disabled={!editing.text.trim()}>{m.save}</ChipButton><ChipButton onClick={() => setEditing(null)}>{m.cancel}</ChipButton>
               </form></li>
             );
           return (
-            <li key={ref} className="flex items-center" data-item={item.key ?? "own"} data-done={item.done}>
+            <li key={ref} className="flex items-center" data-daily={!!item.daily} data-item={item.key ?? "own"} data-done={item.done}>
               <Checkbox label={label} checked={item.done} disabled={!day.can} onChange={(done: boolean) => void change((p) => tickItem(p, ref, done))} className="min-w-0 flex-1 [overflow-wrap:anywhere]" />
-              {!item.key && day.can && <><IconButton label={`${m.edit}: ${label}`} onClick={() => setEditing({ ref, text: label })}><Pencil size={14} aria-hidden="true" /></IconButton><IconButton label={`${m.remove}: ${label}`} onClick={() => void change((p) => removeItem(p, ref))}><Trash2 size={14} aria-hidden="true" /></IconButton></>}
+              {item.daily && <Repeat size={13} className="mx-1 shrink-0 text-vi" role="img" aria-label={m.dailyOn} />}
+              {!item.key && day.can && <><IconButton label={`${m.edit}: ${label}`} onClick={() => setEditing({ ref, text: label, daily: !!item.daily })}><Pencil size={14} aria-hidden="true" /></IconButton><IconButton label={`${m.remove}: ${label}`} onClick={() => void change((p) => removeItem(p, ref))}><Trash2 size={14} aria-hidden="true" /></IconButton></>}
             </li>
           );
         })}
       </ul>
       {day.can && (
-        <form className="flex gap-1.5" onSubmit={async (e) => { e.preventDefault(); const typed = text; if (typed.trim() && (await change((p) => addItem(p, typed)))) setText((now) => (now === typed ? "" : now)); }}>
-          <input aria-label={m.add} placeholder={m.placeholder} maxLength={CHECKLIST_TEXT} value={text} onChange={(e) => setText(e.target.value)} className={input} data-testid="companion-checklist-add" />
+        <form className="flex flex-wrap gap-1.5" onSubmit={async (e) => { e.preventDefault(); const typed = text; if (!typed.trim() || full(daily)) return; if (await change((p) => addItem(p, typed, undefined, daily))) { setText((now) => (now === typed ? "" : now)); setDaily(false); } }}>
+          <input aria-label={m.add} placeholder={m.placeholder} maxLength={CHECKLIST_TEXT} value={text} onChange={(e) => setText(e.target.value)} className={cn(input, "basis-full")} data-testid="companion-checklist-add" />
+          <Pick on={daily} className={cn(!daily && "bg-s2")} onClick={() => setDaily(!daily)}>{m.daily}</Pick>
           <ChipButton type="submit" disabled={!text.trim()}>{m.addBtn}</ChipButton>
         </form>
       )}
-      <p className="text-[11px] text-mu">{m.same}</p>
+      <p className="text-[11px] text-mu">{m.dailyHint} {m.same}</p>
     </div>
   );
 }
