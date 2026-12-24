@@ -4,7 +4,7 @@
  * Importing it touches no storage (AppStorage is deliberately not used here: its constructor writes the schema key).
  */
 import { isDeviceKey } from "@/lib/storage/device-keys";
-import { databaseStoreContract, localKeyContract, DATABASE_CONTRACTS, type StorageContract } from "../storage-registry";
+import { databaseStoreContract, localKeyContract, DATABASE_CONTRACTS, STORAGE_CONTRACTS, type StorageContract } from "../storage-registry";
 import { isUserId } from "../scope";
 
 export interface Space { readonly id: string; /** null for the guest space */ readonly account: string | null }
@@ -31,6 +31,8 @@ export function classifyLocalKey(key: string, space: Space): LocalKey {
   } else if (!key.startsWith("ayra")) return { kind: "foreign" };
   else if (space.account !== null) return { kind: "other_space" }; // an unprefixed key is the guest's
   const contract = localKeyContract(name);
+  // described by a prefix, not by its name: view state whose name itself carries an owner (ayra.profile.…:<space>)
+  if (contract && !Object.prototype.hasOwnProperty.call(STORAGE_CONTRACTS, name)) return { kind: "device" };
   return contract && (contract.owner === "device" || contract.handling === "private-never-upload") ? { kind: "device" } : { kind: "own", name, contract };
 }
 
@@ -49,8 +51,16 @@ export const SCHEMA_VERSIONS: Readonly<Record<string, number>> = Object.freeze({
 
 /* --------------------------------------------------------------------------------------------------- IndexedDB */
 
-/** `key`: the record key names the owner (alone or first). `value`: only a field of the record does. `all`: the database is the space's own. */
-type Ownership = { readonly by: "all" } | { readonly by: "key"; readonly owner: "space" | "account" } | { readonly by: "value"; readonly field: string; readonly owner: "space" | "account" };
+/**
+ * How the owner of a record is known. `all`: the database is the space's own. `key`: the record key names it (alone, or at
+ * `at`). `index`: an index key does, at `at`. Neither opens other owners' records. `value`: only a field of the record
+ * does, so each record has to be opened to tell.
+ */
+export type Ownership =
+  | { readonly by: "all" }
+  | { readonly by: "key"; readonly owner: "space" | "account"; readonly at: number }
+  | { readonly by: "index"; readonly index: string; readonly owner: "account"; readonly at: number }
+  | { readonly by: "value"; readonly field: string; readonly owner: "space" | "account" };
 export interface DatabaseSource {
   readonly name: keyof typeof DATABASE_CONTRACTS;
   /** the version this build opens it with; a higher one was made by a newer build */
@@ -59,18 +69,20 @@ export interface DatabaseSource {
   /** the database exists for accounts only */
   readonly accountOnly?: true;
 }
-const bySpace: Ownership = { by: "key", owner: "space" };
-const byAccountField: Ownership = { by: "value", field: "account", owner: "account" };
+const bySpace: Ownership = { by: "key", owner: "space", at: 0 };
+// ayra_sync_v1 (lib/sync/local/schema.ts): keys and the byOwner index start with [project, account]
+const syncKey: Ownership = { by: "key", owner: "account", at: 1 };
+const syncIndex: Ownership = { by: "index", index: "byOwner", owner: "account", at: 1 };
 export const DATABASES: readonly DatabaseSource[] = Object.freeze<DatabaseSource[]>([
   { name: "ayra-plan-drafts", version: 1, stores: { drafts: { by: "value", field: "scope", owner: "space" } } },
   { name: "ayra_attachments_v1", version: 1, stores: { attachments: { by: "all" } } },
   { name: "ayra_market_focus_v1", version: 2, stores: { entries: bySpace, preferences: bySpace, spaces: bySpace } },
-  { name: "ayra_watchlist_priorities_v1", version: 1, stores: { accounts: { by: "key", owner: "account" } }, accountOnly: true },
+  { name: "ayra_watchlist_priorities_v1", version: 1, stores: { accounts: { by: "key", owner: "account", at: 0 } }, accountOnly: true },
   { name: "ayra-journal-risk-v1", version: 1, stores: { spaces: bySpace } },
   { name: "ayra_game_sync", version: 2, stores: { commits: bySpace } },
   { name: "ayra_space_fence", version: 1, stores: { spaces: bySpace, records: bySpace } },
-  { name: "ayra_sync_v1", version: 2, accountOnly: true, stores: { accounts: byAccountField, entities: byAccountField, outbox: byAccountField,
-    receipts: byAccountField, cursors: byAccountField, quarantine: byAccountField, leases: byAccountField } },
+  { name: "ayra_sync_v1", version: 2, accountOnly: true, stores: { accounts: syncKey, entities: syncKey, outbox: syncIndex,
+    receipts: syncIndex, cursors: syncKey, quarantine: syncIndex, leases: syncKey } },
 ]);
 
 const ATTACHMENTS = "ayra_attachments_v1";
@@ -87,20 +99,33 @@ export function classifyDatabase(name: string, space: Space): "known" | "other_s
   return name.startsWith("ayra") ? "unclassified" : "foreign";
 }
 
-const sameKey = (key: unknown, owner: string) => key === owner || (Array.isArray(key) && key[0] === owner);
+export type RecordOwner = "mine" | "other" | "unknown";
 /** Whose record is it? "unknown" is reported, never guessed and never taken as another space's. */
-export function recordOwner(own: Ownership, key: IDBValidKey, value: unknown, space: Space): "mine" | "other" | "unknown" {
-  if (own.by === "all") return "mine";
-  const mine = own.owner === "space" ? space.id : space.account;
-  if (own.by === "key") return mine !== null && sameKey(key, mine) ? "mine" : typeof key === "string" || (Array.isArray(key) && typeof key[0] === "string") ? "other" : "unknown";
-  const field = value && typeof value === "object" ? (value as Record<string, unknown>)[own.field] : undefined;
-  return typeof field !== "string" || !field ? "unknown" : field === mine ? "mine" : "other";
-}
+const ownerIs = (named: unknown, own: Exclude<Ownership, { by: "all" }>, space: Space): RecordOwner =>
+  typeof named !== "string" || !named ? "unknown" : named === (own.owner === "space" ? space.id : space.account) ? "mine" : "other";
+/** From the record key or the index key (`undefined`: the record is not in the index). */
+export const ownerByKey = (own: Extract<Ownership, { by: "key" | "index" }>, key: IDBValidKey | undefined, space: Space): RecordOwner =>
+  ownerIs(Array.isArray(key) ? key[own.at] : own.at === 0 ? key : undefined, own, space);
+export const ownerByValue = (own: Extract<Ownership, { by: "value" }>, value: unknown, space: Space): RecordOwner =>
+  ownerIs(value && typeof value === "object" ? (value as Record<string, unknown>)[own.field] : undefined, own, space);
 
-/** The record's name without its owner, the same on every device of the account. */
+/** JSON for a record key without losing what JSON cannot say (keys are never objects, so the tagged forms are free). */
+function keyPart(part: unknown): unknown {
+  if (Array.isArray(part)) return part.map(keyPart);
+  if (typeof part === "number" && !Number.isFinite(part)) return { number: String(part) };
+  if (typeof part !== "object" || part === null) return part;
+  if (Object.prototype.toString.call(part) === "[object Date]") return { date: (part as Date).getTime() };
+  const bytes = ArrayBuffer.isView(part) ? new Uint8Array(part.buffer, part.byteOffset, part.byteLength) : new Uint8Array(part as ArrayBuffer);
+  return { bytes: Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("") };
+}
+/** The record's name without its owner (alone, first or second in every key): the same on every device of the account. */
 export function recordName(key: IDBValidKey, space: Space): string {
-  const parts = (Array.isArray(key) ? key : [key]).filter((p) => p !== space.id && p !== space.account);
-  return parts.length === 1 && typeof parts[0] === "string" ? parts[0] : parts.length ? JSON.stringify(parts) : "";
+  const parts: unknown[] = Array.isArray(key) ? [...key] : [key];
+  const owner = parts.slice(0, 2).findIndex((p) => p === space.id || p === space.account);
+  if (owner >= 0) parts.splice(owner, 1);
+  const [only] = parts;
+  if (parts.length === 1 && typeof only === "string" && only && !only.startsWith("[")) return only;
+  return parts.length || owner < 0 ? JSON.stringify(parts.map(keyPart)) : "";
 }
 
 /** Fenced records are JSON texts of an object or an array. */

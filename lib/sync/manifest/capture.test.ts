@@ -3,7 +3,7 @@
  * here), plus damage, newer builds, foreign spaces, unavailable storage and changes during the capture.
  */
 import "fake-indexeddb/auto";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore as FakeObjectStore } from "fake-indexeddb";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -207,6 +207,56 @@ describe("other people's and private data", () => {
   });
 });
 
+describe("SM-001, SM-005: other owners' names and records", () => {
+  it("view-state keys that carry an owner in their name are counted, not named and not read — for the guest and for the account", async () => {
+    for (const k of [`ayra.profile.scroll.v1:${encodeURIComponent(SA)}:desktop:stats`, `ayra.profile.statistics.v1:${SA}`]) localStorage.setItem(k, "1");
+    const get = vi.spyOn(Storage.prototype, "getItem");
+    for (const [space, skipped] of [["guest", { device: 2, otherSpace: 0 }], [SA, { device: 0, otherSpace: 2 }]] as const) {
+      const m = await capture(space);
+      expect(m).toMatchObject({ sources: [], skipped, complete: true });
+      expect(JSON.stringify({ ...m, space: "" })).not.toContain(A);
+    }
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  /** Two accounts in the sync database, each with a queued command. */
+  async function syncOf(id: string, n: number) {
+    const space = `account:${id}`, ctx = { confirmedUserId: id, project: "test-project", dataEpoch: "5", controlRevision: "5", lifecycle: "active" as const, activeSpace: space, loadedSpace: space, authGeneration: 1, spaceGeneration: 1 };
+    const store = createSyncLocalStore({ idb }), scope = captureSyncScope(ctx)!, now = () => ctx;
+    await store.bindAccount(scope, now);
+    const prepared = await store.prepareCommand(scope, `20000000-0000-4000-8000-00000000000${n}`, { domain: "journal", kind: "journal.mutate", entityId: `t${n}`, action: "create", expectedRevision: null }, { n }, now);
+    await store.commitLocalChange(scope, prepared, now);
+    await store.close();
+  }
+
+  it("another account's sync records are never opened, so damage in them says nothing about this account", async () => {
+    await syncOf(A, 1);
+    const alone = await capture();
+    await syncOf(B, 2);
+    const get = vi.spyOn(FakeObjectStore.prototype, "get");
+    const m = await capture();
+    expect(m.id).toBe(alone.id);
+    expect(m.complete).toBe(true);
+    expect(m.sources.filter((s) => s.store.startsWith("ayra_sync_v1")).map((s) => s.store)).toEqual(["ayra_sync_v1/accounts", "ayra_sync_v1/entities", "ayra_sync_v1/outbox"]);
+    expect(JSON.stringify(get.mock.calls)).not.toMatch(new RegExp(`${B}|000000000002`));
+  });
+
+  it("a sync record without an owner is not in the owner index: reported, not lost", async () => {
+    await syncOf(A, 1);
+    await raw("ayra_sync_v1", undefined, null, "outbox", (s) => s.put({ operationId: "lost" }));
+    const m = await capture();
+    expect(m.issues).toEqual([{ code: "unattributed_records", where: "ayra_sync_v1/outbox", count: 1 }]);
+    expect(m.complete).toBe(false);
+  });
+
+  it("the owner index is missing (a damaged or foreign schema): the store is unreadable, never empty", async () => {
+    await raw("ayra_sync_v1", 2, (db) => db.createObjectStore("outbox", { keyPath: "operationId" }), "outbox", (s) => s.put({ operationId: "x", project: "p", account: A }));
+    const m = await capture();
+    expect(m.issues).toEqual([{ code: "store_unreadable", where: "ayra_sync_v1/outbox", count: 1 }]);
+    expect(m.absent).not.toContain("ayra_sync_v1/outbox");
+  });
+});
+
 describe("damage is shown, never taken for empty", () => {
   it("broken JSON, a wrong shape and a lone surrogate are corrupt — still hashed as they are", async () => {
     put(A, "ayra_demo_v1", '{"xp":'); put(A, "ayra_journal_v1", "[]"); put(A, "ayra_sync_outbox", "null"); put(A, "ayra_journal_unit", "\uD800");
@@ -354,5 +404,13 @@ describe("the source list follows the product", () => {
     expect(["ayra_attachments_v1", `ayra:${A}:ayra_attachments_v1`, `ayra:${B}:ayra_attachments_v1`, `ayra:${A}:new`, "ayra-new", "firebase"].map((n) => classifyDatabase(n, a)))
       .toEqual(["other_space", "known", "other_space", "unclassified", "unclassified", "foreign"]);
     expect([recordName(SA, a), recordName([SA, "EURUSD"], a), recordName(7, a), recordName(["p", A, "5", "journal", "t1"], a)]).toEqual(["", "EURUSD", "[7]", '["p","5","journal","t1"]']);
+  });
+  it("SM-004: different record keys never share a name", () => {
+    const a = parseSpace(SA)!, bytes = (...b: number[]) => new Uint8Array(b).buffer;
+    const keys: IDBValidKey[] = [SA, [SA, ""], [SA, bytes(0, 0)], [SA, bytes(0)], [SA, bytes(1)], new Date(0), new Date(1), 0, 7, "7", "[7]", Infinity, -Infinity, [SA, [7]], [SA, 7, 8], [SA, [7, 8]],
+      ["p", A, "x"], ["p", "x", A], [SA, SA], '{"date":0}', [[]]];
+    const names = keys.map((k) => recordName(k, a));
+    expect(new Set(names).size).toBe(keys.length);
+    expect([recordName([SA, bytes(1, 255)], a), recordName(new Date(5), a), recordName("att_1", a)]).toEqual(['[{"bytes":"01ff"}]', '[{"date":5}]', "att_1"]);
   });
 });
