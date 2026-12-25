@@ -39,7 +39,7 @@ describe("the way back to the Universe", () => {
       Object.assign(auth, { isPublicVisitor });
       render(<Sidebar />);
       const back = screen.getByRole("link", { name: ru.universe.back });
-      expect(back.getAttribute("href")).toBe("/universe?from=trading");
+      expect(back.getAttribute("href")).toBe("/universe?back=1");
       expect(back.closest("nav")).toBeNull();
       expect(screen.getByRole("link", { name: ru.nav.academy }).compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       cleanup();

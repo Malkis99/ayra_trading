@@ -4,24 +4,18 @@ import React, { type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { findAppRoot } from "@/components/universe/unfold";
+import { foldIntoEmber } from "@/components/universe/ember";
 
-/** The Universe opens next to the planet the person came from (app/universe/page.tsx). */
-export const RETURN_TO_UNIVERSE_URL = "/universe?from=trading";
-const FADE_MS = 420;
+/** The Universe opens from the light the site has folded into (app/universe/page.tsx). */
+export const RETURN_TO_UNIVERSE_URL = "/universe?back=1";
 
-/** The way back to the 3D Universe: the site sinks softly into the dark, then the scene opens. An ordinary link otherwise. */
+/** The way back to the 3D Universe: see ember.ts. An ordinary link otherwise. */
 export function ReturnToUniverse({ className, onLeave, children }: { className?: string; onLeave?: () => void; children: ReactNode }) {
   const router = useRouter();
   const leave = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     onLeave?.();
-    const root = findAppRoot();
-    if (!root || typeof root.animate !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    e.preventDefault();
-    const fade = root.animate([{ transform: "none", opacity: 1 }, { transform: "scale(.94)", opacity: 0 }], { duration: FADE_MS, easing: "ease-in", fill: "forwards" });
-    window.setTimeout(() => router.push(RETURN_TO_UNIVERSE_URL), FADE_MS);
-    // if the page does not change (no connection), the site comes back by itself
-    window.setTimeout(() => fade.cancel(), 6000);
+    if (foldIntoEmber(findAppRoot(), () => router.push(RETURN_TO_UNIVERSE_URL))) e.preventDefault();
   };
   return (
     <Link href={RETURN_TO_UNIVERSE_URL} onClick={leave} className={className} data-testid="return-to-universe">

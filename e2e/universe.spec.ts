@@ -2,9 +2,9 @@ import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { submitPasswordSignIn, TEST_PASSWORD } from "./helpers/auth";
 
 /** The 3D scene is replaced with a small page: this suite checks the site's side (access, sign-in, what the scene is told). */
-const STUB = `<!doctype html><button id="login">login</button><button id="exit">exit</button><button id="enter">enter</button><button id="done">done</button><pre id="got">none</pre><script>
+const STUB = `<!doctype html><button id="login">login</button><button id="exit">exit</button><button id="enter">enter</button><button id="done">done</button><button id="shown">shown</button><pre id="got">none</pre><script>
 addEventListener("message",e=>{if(e.data&&e.data.ayra==="account")got.textContent=JSON.stringify(e.data);if(e.data&&e.data.ayra==="reveal")got.textContent="reveal"});
-login.onclick=()=>parent.postMessage({ayra:"login"},location.origin);for(const b of [enter,done])b.onclick=()=>parent.postMessage({ayra:b.id},location.origin);exit.onclick=()=>parent.postMessage({ayra:"exit"},location.origin);
+login.onclick=()=>parent.postMessage({ayra:"login"},location.origin);for(const b of [enter,done,shown])b.onclick=()=>parent.postMessage({ayra:b.id},location.origin);exit.onclick=()=>parent.postMessage({ayra:"exit"},location.origin);
 parent.postMessage({ayra:"ready"},location.origin)</script>`;
 
 const EMAIL = "resident@example.com";
@@ -73,12 +73,15 @@ test.describe("Universe", () => {
     await expect(page.locator("[data-app-root]")).toBeVisible();
   });
 
-  test("the sidebar brings back to the Universe, next to the world of Trading", async ({ page }) => {
+  test("the sidebar brings back: the site folds into a light that waits for the scene", async ({ page }) => {
     const scene = await open(page);
     await scene.locator("#exit").click();
     await page.waitForURL((u) => u.pathname === "/");
     await page.locator("aside").getByTestId("return-to-universe").click();
-    await page.waitForURL("**/universe?from=trading");
-    await expect(page.locator("iframe[src*='from=trading']")).toBeVisible();
+    await page.waitForURL("**/universe?back=1");
+    await expect(page.locator("iframe[src*='back=1']")).toBeVisible();
+    await expect(page.getByTestId("universe-ember")).toHaveCount(1);
+    await scene.locator("#shown").dispatchEvent("click");
+    await expect(page.getByTestId("universe-ember")).toHaveCount(0);
   });
 });

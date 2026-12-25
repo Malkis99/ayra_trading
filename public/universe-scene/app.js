@@ -13,7 +13,7 @@ import { AGENTS, WORLDS, STATS, titleFor, xpNext, EN, L } from './data.js';
 // Сцена живёт сама по себе или внутри сайта AYRA Trading (?host=1): тогда вход и персонаж приходят от сайта.
 // Пароль сцена не видит никогда: форму показывает сайт, сюда приходят только имя, уровень и характеристики.
 const HOST = new URLSearchParams(location.search).get('host') === '1' && window.parent !== window;
-const BACK = WORLDS.find(w => w.enter && w.key === new URLSearchParams(location.search).get('from')); // вернулись с сайта этого мира
+const BACK = new URLSearchParams(location.search).get('back') === '1'; // вернулись с сайта
 const tell = type => { if (HOST) window.parent.postMessage({ ayra: type }, location.origin); };
 
 const $ = i => document.getElementById(i), V = (x, y, z) => new T.Vector3(x, y, z);
@@ -49,10 +49,11 @@ scene.add(space, cry, orbit, nerves, ...worlds, hero, spark);
 const comp = new EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }));
 const bloom = new UnrealBloomPass(new T.Vector2(4, 4), tall ? .22 : .26, .72, .34);
 bloom.bloomTintColors = [[.95, .88, 1], [.8, .68, 1], [.62, .46, 1], [.5, .32, 1], [.42, .25, 1]].map(c => new T.Vector3(...c));
-const last = new ShaderPass({ uniforms: { tDiffuse: { value: null }, t: U.t, as: { value: 1 }, py: { value: .001 }, ex: { value: 0 }, nt: { value: noise3D() } },
+const last = new ShaderPass({ uniforms: { tDiffuse: { value: null }, t: U.t, as: { value: 1 }, py: { value: .001 }, ex: { value: 0 }, rv: { value: 9 }, rc: { value: [.5, .5] }, nt: { value: noise3D() } },
   vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform float t,as,py,ex;uniform highp sampler3D nt;void main(){vec2 q=v-.5;float r=dot(q,q);
+  fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform float t,as,py,ex,rv;uniform vec2 rc;uniform highp sampler3D nt;void main(){vec2 q=v-.5;float r=dot(q,q);
     vec3 c=texture2D(tDiffuse,v).rgb;
+    if(rv<8.){float d=length((v-rc)*vec2(as,1.));c=c*smoothstep(rv,rv*.35,d)+vec3(.42,.26,1.)*exp(-pow(abs(d-rv*.8)*7.,2.))*.05*smoothstep(1.3,.2,rv);} // мир открывается от огонька
     c*=1.-r*1.05;c*=1.5;float L=max(c.r,max(c.g,c.b))+1e-5,M=1.-exp(-L);c=mix(c/L*M,1.-exp(-c),smoothstep(.55,1.6,L));{float l=dot(c,vec3(.3,.55,.15));c=max(mix(vec3(l),c,1.+.75*exp(-l*3.5)),0.);}c=pow(c,vec3(1./2.2));c=max(c-.02,0.)*1.02;
     c+=(fract(sin(dot(gl_FragCoord.xy+fract(t)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.016;
     // выход из тоннеля: дыра, за которой уже открыт сайт, и сияющий край
@@ -96,7 +97,7 @@ function go(v) {
   if (v !== 'core' && S.open) toggleOpen();
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.v === v; b.setAttribute('aria-current', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm ? 'auto' : 'smooth' }); });
   if (v === 'me') passport(); else if (WORLDS.some(w => w.key === v)) worldPanel(v); else hide();
-  if (!calm && !tunnel && WORLDS.some(w => w.key === v && w.enter)) setTimeout(tube, first ? (BACK ? 3600 : 600) : S.dur * 1000 + 200); // готовим тоннель заранее
+  if (!calm && !tunnel && WORLDS.some(w => w.key === v && w.enter)) setTimeout(tube, first ? 600 : S.dur * 1000 + 200); // готовим тоннель заранее
   document.body.dataset.v = v; $('enter').classList.toggle('off', v !== 'core'); $('enter').textContent = enterText();
   $('open').style.display = $('grow').style.display = v === 'core' ? '' : 'none'; team(); chime(v);
 }
@@ -285,13 +286,13 @@ function warpFrame(dt) {
   if (q.go) { u.light.value = damp(u.light.value, 1, 1.6, dt); if (t - q.go > .7) { if (!q.out) { document.body.classList.add('through'); tell('opening'); if (!HOST) openSite(); } q.out += dt / 1.75; const e = q.out; last.uniforms.ex.value = .012 + 1.75 * (.12 * e + .88 * e ** 2.7); if (e >= 1) arrive(); } }
 }
 function arrive() { S.warp.done = true; document.body.classList.add('there'); tell('done'); }
-function comeBack(w) { // у самой планеты, затем плавно назад
-  if (calm) return; S.from = { p: w.v.clone().addScaledVector(S.fit.p.clone().sub(w.v).normalize(), 2.05), l: w.v.clone() }; S.k = 0; S.dur = 2.6; cam.position.copy(S.from.p);
-  $('panel').classList.remove('on'); setTimeout(() => S.view === w.key && !S.warp && $('panel').classList.add('on'), BACK ? 2400 : 1900);
-}
-function backHome() { // только в примере: вернуться во Вселенную
-  S.warp?.g?.reset(); S.warp = null; bloom.strength = glow; warp.enabled = false; seen.enabled = clean.enabled = true; last.uniforms.ex.value = 0; warp.uniforms.mx.value = warp.uniforms.dash.value = warp.uniforms.light.value = 0; cam.fov = FOV; cam.updateProjectionMatrix();
-  document.body.classList.remove('warp', 'through', 'there'); $('site').hidden = true; S.view = ''; S.from = null; go('trading'); comeBack(WORLDS.find(w => w.key === 'trading')); lastT = performance.now(); requestAnimationFrame(loop);
+// Возвращение с сайта: он свернулся в огонёк, огонёк стал душой камня, и от него во все стороны открывается Вселенная
+function kindle() { if (calm) { S.wake = 1; return; } S.wake = .32; S.rv = 0; S.off = [0, 0]; cam.setViewOffset(W, Hh, 0, 0, W, Hh); cam.lookAt(S.fit.l); cam.updateMatrixWorld(); last.uniforms.rv.value = 0; }
+function backHome() { // только в примере: сайт — это снимок, поэтому сворачиваем его здесь же
+  document.body.classList.add('fold'); setTimeout(() => {
+    S.warp?.g?.reset(); S.warp = null; bloom.strength = glow; warp.enabled = false; seen.enabled = clean.enabled = true; last.uniforms.ex.value = 0; warp.uniforms.mx.value = warp.uniforms.dash.value = warp.uniforms.light.value = 0; cam.fov = FOV; cam.updateProjectionMatrix();
+    document.body.classList.remove('warp', 'through', 'there', 'fold'); document.body.classList.add('lit'); setTimeout(() => document.body.classList.remove('lit'), 1000); $('site').hidden = true; S.view = ''; S.from = null; S.yaw = S.pit = 0; S.zoom = 1; go('core'); cam.position.copy(S.fit.p); S.ws = 0; kindle(); lastT = performance.now(); requestAnimationFrame(loop);
+  }, calm ? 0 : 680);
 }
 // Пример без сайта: в конце тоннеля раскрывается снимок настоящей страницы
 function prepareSite() {
@@ -310,7 +311,7 @@ function whoosh() {
 S.look = V(0, 0, 0); let time = 0;
 function frame(dt) {
   time += calm ? dt * .15 : dt; U.t.value = time;
-  S.wake = calm ? 1 : Math.min(1, S.wake + dt / 3.4); const wk = ease(S.wake); cu.wake.value = wk; orbit.userData.u.wake.value = Math.max(0, wk * 1.6 - .6); wake2.value = Math.max(0, wk * 1.8 - .8) * (S.view === 'me' ? .5 : 1);
+  S.wake = calm ? 1 : Math.min(1, S.wake + dt / (S.rv == null ? 3.4 : 2.2)); if (S.rv != null) { S.rv = Math.min(1, S.rv + dt / 1.7); const k = 1 - (1 - S.rv) ** 2.2, [x, y] = scr(V(0, 0, 0)); last.uniforms.rc.value = [x / W, 1 - y / Hh]; last.uniforms.rv.value = S.rv < 1 ? .015 + 1.75 * k * k : 9; if (S.rv >= 1) S.rv = null; } const wk = ease(S.wake); cu.wake.value = wk; orbit.userData.u.wake.value = Math.max(0, wk * 1.6 - .6); wake2.value = Math.max(0, wk * 1.8 - .8) * (S.view === 'me' ? .5 : 1);
   if (S.k < 1) { S.k = Math.min(1, S.k + dt / S.dur); const e = ease(S.k); S.yaw = S.yaw0 * (1 - e); S.pit = S.pit0 * (1 - e); S.zoom = S.zoom0 + (1 - S.zoom0) * e; }
   else if (!pts.size) { S.yaw += S.vy; S.pit += S.vp; S.vy *= Math.exp(-3.5 * dt); S.vp *= Math.exp(-3.5 * dt); }
   S.pit = Math.max(-.42, Math.min(S.view === 'all' ? .55 : .8, S.pit)); if (S.view === 'me') { S.pit = Math.max(-.06, Math.min(.25, S.pit)); }
@@ -336,12 +337,9 @@ function frame(dt) {
   labels(dt);
 }
 const tmpM = new T.Matrix4();
-size(); addEventListener('resize', size); go(BACK ? BACK.key : tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
+size(); addEventListener('resize', size); go(tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
 if (S.view === 'all') S.wake = 1;
-// возвращение с сайта: появляемся у самой планеты и плавно отлетаем от неё
-if (BACK) {
-  S.wake = S.ws = 1; comeBack(BACK);
-}
+if (BACK) kindle();
 
 let lastT = 0, slow = 0, cnt = 0;
 function loop(now) {
@@ -353,6 +351,6 @@ function loop(now) {
 window.__ayra = { enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
 // шейдеры готовятся в фоне, чтобы интерфейс не замирал
 renderer.setRenderTarget(comp.renderTarget1);
-renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { renderer.setRenderTarget(null); lastT = performance.now(); requestAnimationFrame(loop); if (BACK) { document.body.classList.add('back'); } });
+renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { renderer.setRenderTarget(null); lastT = performance.now(); requestAnimationFrame(loop); requestAnimationFrame(() => tell('shown')); });
 tell('ready');
 $('home').onclick = backHome;

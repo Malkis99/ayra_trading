@@ -9,21 +9,17 @@ import { useSyncExternalStore } from "react";
  */
 export type UniverseLayerMode = "off" | "on" | "leaving";
 
-/** Worlds the person can come back from. */
-export type UniverseWorld = "trading";
-export const readUniverseWorld = (value: string | null): UniverseWorld | null => (value === "trading" ? value : null);
-
 export interface UniverseLayerState {
   mode: UniverseLayerMode;
   /** came back from signing in: the character appears at once */
   appear: boolean;
-  /** came back from the site: the scene opens next to this world and moves away from it */
-  from: UniverseWorld | null;
+  /** came back from the site: the Universe opens from the light the site has folded into */
+  back: boolean;
   /** a new number means a new frame */
   key: number;
 }
 
-const OFF: UniverseLayerState = { mode: "off", appear: false, from: null, key: 0 };
+const OFF: UniverseLayerState = { mode: "off", appear: false, back: false, key: 0 };
 let state = OFF;
 const listeners = new Set<() => void>();
 
@@ -33,8 +29,8 @@ function set(next: UniverseLayerState) {
 }
 
 /** The /universe page is on screen. */
-export function openUniverse(appear: boolean, from: UniverseWorld | null = null) {
-  set({ mode: "on", appear, from, key: state.key + (state.mode === "leaving" ? 1 : 0) });
+export function openUniverse(appear: boolean, back = false) {
+  set({ mode: "on", appear, back, key: state.key + (state.mode === "leaving" ? 1 : 0) });
 }
 
 /** The /universe page is gone. During the flight the frame stays: it is the flight that takes the page away. */

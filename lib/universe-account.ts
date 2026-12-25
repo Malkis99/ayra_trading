@@ -47,11 +47,11 @@ export function buildUniverseAccount(input: { nickname: string; title: string; s
 }
 
 /**
- * Messages the scene sends to the page. Anything else is ignored.
+ * Messages the scene sends to the page. Anything else is ignored. "shown": the first picture is on screen.
  * The flight into a world: "warp" (the portal opens), "enter" (the tunnel covers the whole screen, the page may change),
  * "opening" (the way out opens, the site is visible through it), "done" (the scene is no longer needed).
  */
-const SCENE_MESSAGES = ["ready", "login", "exit", "warp", "enter", "opening", "done"] as const;
+const SCENE_MESSAGES = ["ready", "shown", "login", "exit", "warp", "enter", "opening", "done"] as const;
 export type SceneMessage = (typeof SCENE_MESSAGES)[number];
 
 export function readSceneMessage(data: unknown): SceneMessage | null {
