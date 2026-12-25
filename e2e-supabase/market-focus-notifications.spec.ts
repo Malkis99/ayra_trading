@@ -6,7 +6,7 @@ import { completeOnboarding } from "../e2e/helpers/onboarding";
 import { stubTradingView } from "../e2e/helpers/tradingview";
 
 async function openAccount(page: Page, request: APIRequestContext, email: string, first: boolean) {
-  await signIn(page,email);if(first)await completeOnboarding(page,`Alert${Date.now()%10000000}`);
+  await signIn(page,email);if(first)await completeOnboarding(page,`Alert${Date.now()%10000000}`);else await page.waitForURL(u=>!u.pathname.startsWith("/login"));
   const profile=await(await request.get(`http://127.0.0.1:54329/__test/profile?email=${encodeURIComponent(email)}`)).json();
   await page.evaluate(id=>localStorage.setItem(`ayra:${id}:ayra_market_watchlist`,JSON.stringify({version:1,ids:["eurusd"]})),profile.id);
   await page.goto("/market?tab=watchlist");await page.getByTestId("focus-alerts").locator("summary").click();await expect(page.getByTestId("focus-alerts").getByRole("checkbox").first()).toBeEnabled();

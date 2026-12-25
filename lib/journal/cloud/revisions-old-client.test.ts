@@ -7,8 +7,8 @@ import { trade } from "./testing/fake-remote";
 import { openTestCloud, type TestCloud } from "./testing/postgres-remote";
 
 /**
- * JOURNAL-02: the app as it is today (it knows nothing of revisions) on a database with migration 0034. This is every open
- * tab right after the migration, so 0034 may be applied before the app that uses it (JOURNAL-03).
+ * JOURNAL-02: a client that knows nothing of revisions on a database with migration 0034: a tab opened before JOURNAL-03.
+ * Its stand-in is today's app told that the server has no revisions — then it sends exactly what the old one sent.
  */
 const OFF = "00000000-0000-4000-8000-00000000d201", ON = "00000000-0000-4000-8000-00000000d202";
 let cloud: TestCloud;
@@ -20,7 +20,9 @@ const sync = async () => {
 async function open(user: string) {
   AppStorage.setUserId(user);
   markInitialSyncDone(user);
-  app = new CloudJournalRepository(new LocalStorageJournalRepository(), await cloud.device(user), undefined, "tab_old");
+  const remote = await cloud.device(user);
+  remote.hasRevisions = async () => false;
+  app = new CloudJournalRepository(new LocalStorageJournalRepository(), remote, undefined, "tab_old");
   app.saveTrade(trade("t1", { notes: "v0" }));
   await sync();
   expect(app.getCloudStatus()).toMatchObject({ state: "synced", pending: 0 });
@@ -41,7 +43,7 @@ afterEach(() => {
   AppStorage.setUserId(null);
 });
 
-describe("JOURNAL-02: today's app on a database with revisions", () => {
+describe("JOURNAL-02: a client without revisions on a database that has them", () => {
   it("switch off: edits, plans and deletions are sent as before", async () => {
     await open(OFF);
     app.saveTrade({ ...app.getTrade("t1")!, notes: "edited" });

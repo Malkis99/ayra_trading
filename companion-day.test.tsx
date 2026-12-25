@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { AlarmBell } from "@/components/companion/AlarmBell";
 import { DayPage } from "@/components/companion/DayPage";
+import { ReserveTool } from "@/components/companion/ExtraTools";
 import { TradingPlanTab } from "@/components/journal/TradingPlanTab";
 import { checkGate, type GateInput } from "@/lib/companion/gate";
 import { EMPTY_DESK, type CompanionDesk } from "@/lib/companion/desk";
@@ -547,6 +548,25 @@ describe("COMPANION-06: rules for every day", () => {
     fireEvent.click(box());
     await waitFor(() => expect(own(stored())).toEqual(["Без новостей*+"]));
     expect(own(repo.getTradingPlan("2026-12-20"))).toEqual(["Без новостей*+"]);
+  });
+});
+
+describe("COMPANION-07: how many stops the limits hold", () => {
+  it("counts from the prop account of the Journal and the risk of the day plan", async () => {
+    const repo = new LocalStorageJournalRepository();
+    repo.saveAccount(account({ type: "prop", propRules: { initialBalance: 10_000, startedAt: "2026-12-01", maxDailyLoss: { type: "percent", value: 5, basis: "initial" }, maxTotalDrawdown: { type: "percent", value: 10 } } } as unknown as Partial<Account>));
+    repo.saveTradingPlan(plan({ limits: { maxRiskPerTrade: { type: "percent", value: 1 } } }));
+    const Tool = () => { const facts = useCompanionFacts(true, EMPTY_DESK, AppStorage.getActiveSpaceId()); return facts && <ReserveTool {...({ t: companionRu, w: windowRu, facts } as never as React.ComponentProps<typeof ReserveTool>)} />; };
+    render(app(<Tool />, repo));
+    const limits = await screen.findByTestId("companion-reserve-limits"), value = (label: string) => within(limits).getByText(label).nextElementSibling!.textContent;
+    expect((screen.getByTestId("companion-reserve-risk") as HTMLInputElement).value).toBe("1");
+    expect(value(windowRu.reserve.day)).toBe("4"); // 5% of the day, 1% a stop: the fifth stop reaches the limit
+    expect(value(windowRu.reserve.all)).toBe("9");
+    fireEvent.change(screen.getByTestId("companion-reserve-risk"), { target: { value: "0,5" } });
+    expect(value(windowRu.reserve.day)).toBe("9");
+    fireEvent.change(screen.getByTestId("companion-reserve-risk"), { target: { value: "" } });
+    expect(screen.queryByTestId("companion-reserve-limits")).toBeNull();
+    expect(screen.getByText(windowRu.reserve.fill)).toBeTruthy();
   });
 });
 

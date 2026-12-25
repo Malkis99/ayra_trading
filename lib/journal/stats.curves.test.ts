@@ -3,6 +3,7 @@ import {
   calculateEquityCurve,
   calculateCalendarMonth,
   calculateReportSlice,
+  calculateJournalAnalytics,
 } from "./stats";
 import { Trade, Account } from "./types";
 
@@ -243,6 +244,105 @@ describe("stats curves/calendar/slices", () => {
     expect(rows[0].hasLowData).toBe(true);
   });
 
-  it.todo("equity curve and drawdown ordered by openedAt not closedAt (owner decision pending)");
-  it.todo("report slices dayOfWeek and entryHour ignore timeZone (owner decision pending)");
+  it("equity curve ordered by closedAt", () => {
+    const trades = [
+      trade({ id: "A", openedAt: "2026-12-01T10:00:00.000Z", closedAt: "2026-12-04T10:00:00.000Z", rMultiple: -2, pnlMoney: -200, result: "loss" }),
+      trade({ id: "B", openedAt: "2026-12-02T10:00:00.000Z", closedAt: "2026-12-02T10:00:00.000Z", rMultiple: 4, pnlMoney: 400, result: "win" }),
+      trade({ id: "C", openedAt: "2026-12-03T10:00:00.000Z", closedAt: "2026-12-03T10:00:00.000Z", rMultiple: -1, pnlMoney: -100, result: "loss" }),
+    ];
+    const pts = calculateEquityCurve(trades, [acc]);
+    const rVals = pts.map((p) => p.rMultipleCum);
+    expect(rVals).toEqual([0, 4, 3, 1]);
+    const a = calculateJournalAnalytics(trades, [acc]);
+    expect(a.maxDrawdownR).toBe(3);
+    expect(a.maxDrawdownMoney).toBe(300);
+  });
+
+  it("tradesPerDay unchanged (by open time)", () => {
+    const trades = [
+      trade({ id: "A", openedAt: "2026-12-01T10:00:00.000Z", closedAt: "2026-12-04T10:00:00.000Z", rMultiple: -2, pnlMoney: -200, result: "loss" }),
+      trade({ id: "B", openedAt: "2026-12-02T10:00:00.000Z", closedAt: "2026-12-02T10:00:00.000Z", rMultiple: 4, pnlMoney: 400, result: "win" }),
+      trade({ id: "C", openedAt: "2026-12-03T10:00:00.000Z", closedAt: "2026-12-03T10:00:00.000Z", rMultiple: -1, pnlMoney: -100, result: "loss" }),
+    ];
+    const a = calculateJournalAnalytics(trades, [acc]);
+    // tradesPerDay unchanged: open-sorted list, last close Dec3 => 3/2=1.5
+    expect(a.tradesPerDay).toBe(1.5);
+  });
+
+  it("equal close time: earlier open first", () => {
+    const trades = [
+      trade({ id: "late", openedAt: "2026-12-02T10:00:00.000Z", closedAt: "2026-12-03T10:00:00.000Z", rMultiple: 1, pnlMoney: 100, result: "win" }),
+      trade({ id: "early", openedAt: "2026-12-01T10:00:00.000Z", closedAt: "2026-12-03T10:00:00.000Z", rMultiple: 2, pnlMoney: 200, result: "win" }),
+    ];
+    const pts = calculateEquityCurve(trades, [acc]);
+    expect(pts[1].tradeId).toBe("early");
+    expect(pts[2].tradeId).toBe("late");
+  });
+
+  it("report slice dayOfWeek and entryHour respect timeZone", () => {
+    const trades = [trade({ id: "a", openedAt: "2026-12-20T22:30:00.000Z", rMultiple: 1, pnlMoney: 100, result: "win" })];
+    const tb = calculateReportSlice("dayOfWeek", trades, [acc], { timeZone: "Asia/Tbilisi" });
+    const tbH = calculateReportSlice("entryHour", trades, [acc], { timeZone: "Asia/Tbilisi" });
+    expect(tb[0].key).toBe("1");
+    expect(tbH[0].key).toBe("02:00");
+
+    const ny = calculateReportSlice("dayOfWeek", trades, [acc], { timeZone: "America/New_York" });
+    const nyH = calculateReportSlice("entryHour", trades, [acc], { timeZone: "America/New_York" });
+    expect(ny[0].key).toBe("0");
+    expect(nyH[0].key).toBe("17:00");
+
+    const def = calculateReportSlice("dayOfWeek", trades, [acc]);
+    const defH = calculateReportSlice("entryHour", trades, [acc]);
+    expect(def[0].key).toBe("0");
+    expect(defH[0].key).toBe("22:00");
+  });
+
+  it("midnight in tz gives 00:00 and invalid tz falls back to UTC", () => {
+    const trades = [trade({ id: "a", openedAt: "2026-12-20T20:00:00.000Z", rMultiple: 1, pnlMoney: 100, result: "win" })]; // Tbilisi midnight
+    const tbH = calculateReportSlice("entryHour", trades, [acc], { timeZone: "Asia/Tbilisi" });
+    expect(tbH[0].key).toBe("00:00");
+
+    const bad = calculateReportSlice("dayOfWeek", trades, [acc], { timeZone: "Nope/Zone" });
+    const utc = calculateReportSlice("dayOfWeek", trades, [acc], { timeZone: "UTC" });
+    expect(bad[0].key).toBe(utc[0].key);
+    const badH = calculateReportSlice("entryHour", trades, [acc], { timeZone: "Nope/Zone" });
+    const utcH = calculateReportSlice("entryHour", trades, [acc], { timeZone: "UTC" });
+    expect(badH[0].key).toBe(utcH[0].key);
+  });
+
+  it("report slice weekday uses English names (Monday -> 1)", () => {
+    const trades = [trade({ id: "a", openedAt: "2026-12-21T10:00:00.000Z", rMultiple: 1, pnlMoney: 100, result: "win" })]; // Monday
+    const rows = calculateReportSlice("dayOfWeek", trades, [acc], { timeZone: "UTC" });
+    expect(rows[0].key).toBe("1");
+  });
+
+  it("closed trade without closedAt falls back to openedAt for ordering", () => {
+    const trades = [
+      trade({ id: "late", openedAt: "2026-12-02T10:00:00.000Z", rMultiple: 1, pnlMoney: 100, result: "win" }),
+      trade({ id: "early", openedAt: "2026-12-01T10:00:00.000Z", rMultiple: 2, pnlMoney: 200, result: "win" }),
+    ];
+    const pts = calculateEquityCurve(trades, [acc]);
+    expect(pts[1].tradeId).toBe("early");
+    expect(pts[2].tradeId).toBe("late");
+  });
+
+  it("tradesPerDay uses open-time sort even if input unsorted", () => {
+    const trades = [
+      trade({ id: "C", openedAt: "2026-12-03T10:00:00.000Z", closedAt: "2026-12-03T10:00:00.000Z", rMultiple: -1, pnlMoney: -100, result: "loss" }),
+      trade({ id: "A", openedAt: "2026-12-01T10:00:00.000Z", closedAt: "2026-12-04T10:00:00.000Z", rMultiple: -2, pnlMoney: -200, result: "loss" }),
+      trade({ id: "B", openedAt: "2026-12-02T10:00:00.000Z", closedAt: "2026-12-02T10:00:00.000Z", rMultiple: 4, pnlMoney: 400, result: "win" }),
+    ];
+    const a = calculateJournalAnalytics(trades, [acc]);
+    expect(a.tradesPerDay).toBe(1.5);
+  });
+
+  it("report slice: a broken date gives its own group and does not throw", () => {
+    const trades = [trade({ id: "a", openedAt: "garbage", createdAt: "garbage", rMultiple: 1, pnlMoney: 100, result: "win" })];
+    const day = calculateReportSlice("dayOfWeek", trades, [acc]);
+    expect(day).toHaveLength(1);
+    expect(day[0].key).toBe("NaN");
+    const hour = calculateReportSlice("entryHour", trades, [acc]);
+    expect(hour).toHaveLength(1);
+    expect(hour[0].key).toBe("NaN:00");
+  });
 });

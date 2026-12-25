@@ -128,6 +128,7 @@ export function applyEntries(snapshot: JournalSnapshot, batches: ImportBatch[], 
 const BASE_KEY = "ayra_sync_base";
 const CONFLICTS_KEY = "ayra_sync_conflicts";
 const CURSOR_KEY = "ayra_journal_cloud_cursor";
+const REVISIONS_KEY = "ayra_sync_revisions";
 
 function readJson<T>(key: string, userId: string, fallback: T): T {
   try {
@@ -145,10 +146,22 @@ function writeJson(key: string, userId: string, value: unknown): void {
 }
 
 export const readBase = (userId: string) => readJson<Record<string, string>>(BASE_KEY, userId, {});
-export function updateBase(userId: string, patch: Record<string, string>): void {
+/** null forgets the key. */
+function patchJson<T>(key: string, userId: string, patch: Record<string, T | null>): void {
   if (!Object.keys(patch).length) return;
-  writeJson(BASE_KEY, userId, { ...readBase(userId), ...patch });
+  const next = { ...readJson<Record<string, T | null>>(key, userId, {}), ...patch };
+  for (const k of Object.keys(patch)) if (next[k] === null) delete next[k];
+  writeJson(key, userId, next);
 }
+export const updateBase = (userId: string, patch: Record<string, string | null>): void => patchJson(BASE_KEY, userId, patch);
+
+/**
+ * JOURNAL-03: the server's revision (0034) of the version this device holds or started from, by record key. Written after
+ * the journal and the base version, never before: a revision here means «what is on this device was made from it». An
+ * absent one is never guessed: the change is sent as «no such record», which cannot overwrite anything.
+ */
+export const readRevisions = (userId: string) => readJson<Record<string, number>>(REVISIONS_KEY, userId, {});
+export const updateRevisions = (userId: string, patch: Record<string, number | null>): void => patchJson(REVISIONS_KEY, userId, patch);
 
 export interface StoredConflict {
   table: JournalCloudTable;
@@ -156,6 +169,8 @@ export interface StoredConflict {
   /** The cloud version (the device version is the one in the local journal). */
   cloud: CloudEntry["record"];
   detectedAt: string;
+  /** The server's revision of that cloud version (0034); absent when the conflict was found without revisions. */
+  revision?: number;
 }
 
 export const readConflicts = (userId: string) => readJson<Record<string, StoredConflict>>(CONFLICTS_KEY, userId, {});

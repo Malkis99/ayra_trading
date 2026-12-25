@@ -9,21 +9,23 @@ import { trade } from "./testing/fake-remote";
 import { openTestCloud, type PostgresJournalRemote, type TestCloud } from "./testing/postgres-remote";
 
 /**
- * JOURNAL-01 (docs/automatic-cross-device-sync-architecture.md, section 6): the current journal sync loses a change that
- * the cloud has already acknowledged. Two complete devices (repository + sync engine + own storage) and the real tables,
- * RLS and trigger of migration 0004.
+ * JOURNAL-01 (docs/automatic-cross-device-sync-architecture.md, section 6): without server revisions the journal sync loses
+ * a change that the cloud has already acknowledged. Two complete devices (repository + sync engine + own storage) and the
+ * real tables, RLS and triggers.
  *
  *   both devices hold v0 → A and B change the same record → B reads the cloud (still v0) → A sends v1, acknowledged →
  *   B sends v2, made from v0 → the server only compares the clients' times and takes it → A, with nothing left to send,
  *   takes v2 as an ordinary change from the cloud. v1 is nowhere, no conflict on any device.
  *
- * The tests of the first block describe a KNOWN DEFECT: they pass because the loss happens every time. JOURNAL-02
- * (the write carries the version it was made from) must turn them round: B gets a conflict and both versions stay.
+ * The same four stories run on two databases:
+ *   - with migration 0034 (JOURNAL-02/03: the write carries the revision it was made from): B gets a conflict, both stay;
+ *   - without it, as Production is until the owner applies 0034: a KNOWN DEFECT, the loss happens every time.
  */
 let cloud: TestCloud;
+let old: TestCloud, revised: TestCloud;
 let users = 0;
 const userId = (n: number) => `00000000-0000-4000-8000-00000000d1${String(n).padStart(2, "0")}`;
-const USERS = Array.from({ length: 20 }, (_, i) => userId(i));
+const USERS = Array.from({ length: 30 }, (_, i) => userId(i));
 
 /* one browser storage per device; `on` swaps them */
 const storages = new Map<string, Record<string, string>>();
@@ -58,12 +60,17 @@ const plan = (note: string): TradingPlan => ({ date: DAY, bias: [], levels: [], 
 const editTrade = (repo: CloudJournalRepository, notes: string) => void repo.saveTrade({ ...repo.getTrade("t1")!, notes });
 
 beforeAll(async () => {
-  cloud = await openTestCloud(USERS);
-  console.info(`JOURNAL-01 on ${cloud.engine}`);
+  old = await openTestCloud(USERS);
+  revised = await openTestCloud(USERS, { revisions: true });
+  console.info(`JOURNAL-01 on ${old.engine}`);
 }, 60_000);
-afterAll(() => cloud?.close());
+afterAll(async () => {
+  await old?.close();
+  await revised?.close();
+});
 
-beforeEach(async () => {
+const start = async (database: TestCloud) => {
+  cloud = database;
   // the engine's own timers (debounce, heartbeat) never fire: every exchange here is started by the test
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   localStorage.clear();
@@ -80,7 +87,7 @@ beforeEach(async () => {
     markInitialSyncDone(user);
   }
   on("A");
-});
+};
 afterEach(() => {
   A.dispose();
   B.dispose();
@@ -119,7 +126,8 @@ async function interleave() {
 
 const quiet = { state: "synced", pending: 0, conflicts: 0, blocked: [] };
 
-describe("JOURNAL-01 known defect: a change acknowledged by the cloud is lost without a conflict", () => {
+describe("JOURNAL-01 without 0034, known defect: a change acknowledged by the cloud is lost without a conflict", () => {
+  beforeEach(() => start(old));
   it("two edits of one trade: A's acknowledged edit is overwritten and exists nowhere", async () => {
     await shared((r) => r.saveTrade(trade("t1", { notes: "v0" })));
     editTrade(A, "edit made on A");
@@ -182,7 +190,91 @@ describe("JOURNAL-01 known defect: a change acknowledged by the cloud is lost wi
   });
 });
 
-describe("JOURNAL-01 controls: the same devices and database keep both versions when the order or the clocks differ", () => {
+describe("JOURNAL-03 with 0034: the change made from an old version is not taken, both versions stay", () => {
+  beforeEach(() => start(revised));
+
+  it("two edits of one trade: a conflict on B; whichever is chosen reaches both devices", async () => {
+    for (const choice of ["device", "cloud"] as const) {
+      const id = `t_${choice}`, edit = (repo: CloudJournalRepository, notes: string) => void repo.saveTrade({ ...repo.getTrade(id)!, notes });
+      on("A");
+      await shared((r) => r.saveTrade(trade(id, { notes: "v0" })));
+      edit(A, `A ${choice}`);
+      on("B");
+      edit(B, `B ${choice}`);
+      await interleave();
+
+      expect(B.listConflicts()).toMatchObject([{ id, cloud: { notes: `A ${choice}` }, revision: 2 }]);
+      expect(B.getTrade(id)?.notes).toBe(`B ${choice}`);
+      expect(await copies(`A ${choice}`, "journal_trades")).toEqual({ A: true, B: true, cloud: true });
+      expect(await copies(`B ${choice}`, "journal_trades")).toEqual({ A: false, B: true, cloud: false });
+
+      expect(B.resolveConflict("journal_trades", id, choice)).toBe(true);
+      await B.whenIdle();
+      await sync(B);
+      const chosen = choice === "device" ? "B device" : "A cloud";
+      expect(B.getTrade(id)?.notes).toBe(chosen);
+      expect(B.getCloudStatus()).toMatchObject(quiet);
+      on("A");
+      await sync(A);
+      expect(A.getTrade(id)?.notes).toBe(chosen);
+      expect(A.getCloudStatus()).toMatchObject(quiet);
+    }
+  });
+
+  it("an edit on A, a deletion on B: the trade is not deleted anywhere until the person decides", async () => {
+    await shared((r) => r.saveTrade(trade("t1", { notes: "v0" })));
+    editTrade(A, "edit made on A");
+    on("B");
+    B.deleteTrade("t1");
+    await interleave();
+    expect(B.listConflicts()).toMatchObject([{ id: "t1", cloud: { notes: "edit made on A" } }]);
+    on("A");
+    await sync(A);
+    expect(A.getTrade("t1")?.notes).toBe("edit made on A");
+    expect(await copies("edit made on A", "journal_trades")).toEqual({ A: true, B: true, cloud: true });
+  });
+
+  it("a deletion on A, an edit on B: the deletion is not undone behind A's back", async () => {
+    await shared((r) => r.saveTrade(trade("t1", { notes: "v0" })));
+    A.deleteTrade("t1");
+    on("B");
+    editTrade(B, "edit made on B");
+    await interleave();
+    expect(B.listConflicts()).toMatchObject([{ id: "t1", cloud: { deletedAt: expect.any(String) } }]);
+    expect(B.getTrade("t1")?.notes).toBe("edit made on B");
+    on("A");
+    await sync(A);
+    expect(A.getTrade("t1")).toBeNull();
+  });
+
+  it("the plan of a day: both plans stay", async () => {
+    await shared((r) => r.saveTradingPlan(plan("v0")));
+    A.saveTradingPlan({ ...A.getTradingPlan(DAY)!, note: "plan made on A" });
+    on("B");
+    B.saveTradingPlan({ ...B.getTradingPlan(DAY)!, note: "plan made on B" });
+    await interleave();
+    expect(B.listConflicts()).toMatchObject([{ id: DAY, cloud: { note: "plan made on A" } }]);
+    expect(B.getTradingPlan(DAY)?.note).toBe("plan made on B");
+    on("A");
+    await sync(A);
+    expect(A.getTradingPlan(DAY)?.note).toBe("plan made on A");
+  });
+
+  it("both devices create the same record (the plan of one day) at the same moment", async () => {
+    A.saveTradingPlan(plan("created on A"));
+    on("B");
+    B.saveTradingPlan(plan("created on B"));
+    await interleave();
+    expect(B.listConflicts()).toMatchObject([{ id: DAY, cloud: { note: "created on A" } }]);
+    expect(await copies("created on A", "journal_day_plans")).toEqual({ A: true, B: true, cloud: true });
+    expect(B.getTradingPlan(DAY)?.note).toBe("created on B");
+  });
+});
+
+for (const [name, database] of [["without 0034", () => old], ["with 0034", () => revised]] as const) {
+describe(`JOURNAL-01 controls, ${name}: the same devices keep both versions when the order or the clocks differ`, () => {
+  beforeEach(() => start(database()));
+
   it("B reads the cloud after A's acknowledgement: a conflict, both versions kept", async () => {
     await shared((r) => r.saveTrade(trade("t1", { notes: "v0" })));
     editTrade(A, "edit made on A");
@@ -218,3 +310,4 @@ describe("JOURNAL-01 controls: the same devices and database keep both versions 
     expect((await remoteB.fetchByIds("journal_trades", ["t1"])).map((r) => r.data.notes)).toEqual(["v0"]);
   });
 });
+}

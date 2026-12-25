@@ -40,7 +40,7 @@ export function classifyLocalKey(key: string, space: Space): LocalKey {
 export const JSON_KEYS: Readonly<Record<string, "object" | "array" | "either">> = Object.freeze({
   ayra_demo_v1: "object", ayra_demo_v1_backup_q1: "object", ayra_journal_v1: "object", ayra_trade_draft: "object",
   ayra_import_batches: "array", ayra_import_mappings: "object", ayra_social_v1: "object",
-  ayra_sync_state: "object", ayra_sync_outbox: "array", ayra_sync_base: "object", ayra_sync_conflicts: "either", ayra_journal_cloud_cursor: "object",
+  ayra_sync_state: "object", ayra_sync_outbox: "array", ayra_sync_base: "object", ayra_sync_revisions: "object", ayra_sync_conflicts: "either", ayra_journal_cloud_cursor: "object",
   ayra_attachments_in_cloud: "array", ayra_migration_snapshot: "object", ayra_migration_upload: "object",
   ayra_market_watchlist: "either", ayra_market_chart: "object", ayra_market_chart_view: "object", ayra_market_notes: "either",
   ayra_market_calendar: "object", ayra_market_sessions: "object",

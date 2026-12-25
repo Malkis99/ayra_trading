@@ -76,7 +76,11 @@
 @media (max-width: 767px) { .closed { display: none; } }
 .grab { cursor: grab; touch-action: none; }
 .moving, .moving * { cursor: grabbing !important; user-select: none; }
-.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(var(--c-line)) transparent; }
+/* the place of the scrollbar is always kept, so a short and a long page have the same width */
+.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: rgb(var(--c-edge)) transparent; }
+.scroll:hover { scrollbar-color: rgb(var(--c-vi)) transparent; }
+/* there is more below: the last lines fade out */
+.more { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; pointer-events: none; background: linear-gradient(transparent, rgb(var(--c-ink))); transition: opacity .15s; }
 .right > .open { animation: fromRight .26s cubic-bezier(.22, 1, .36, 1); }
 .left > .open { animation: fromLeft .26s cubic-bezier(.22, 1, .36, 1); }
 .top > .open { animation: fromTop .26s cubic-bezier(.22, 1, .36, 1); }

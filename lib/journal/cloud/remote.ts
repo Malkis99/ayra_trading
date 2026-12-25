@@ -8,15 +8,18 @@ export interface JournalCloudRemote {
   currentUserId(): Promise<string | null>;
   /** user_features.cloud_sync for this user (0004). No row = off. */
   isSyncEnabled(userId: string): Promise<boolean>;
+  /** Does the server keep journal revisions (migration 0034)? false = everything works as before it. */
+  hasRevisions(userId: string): Promise<boolean>;
   /**
-   * Insert or update by (user_id, id). The server keeps the newer version: rows it did not take (an older version
-   * than the one already stored) are missing from the returned ids.
+   * Insert or update by (user_id, id). Rows the server did not take (an older version than the one already stored or,
+   * with `expected_revision`, one made from another revision) are missing from the returned ids.
+   * `revisions`: the new revision of every written row, when the rows carried `expected_revision`.
    */
-  upsert(table: JournalCloudTable, rows: JournalCloudWriteRow[]): Promise<{ written: string[] }>;
+  upsert(table: JournalCloudTable, rows: JournalCloudWriteRow[]): Promise<{ written: string[]; revisions?: Record<string, number> }>;
   /** Current cloud rows by id (to see what the server kept instead of a refused version). */
-  fetchByIds(table: JournalCloudTable, ids: string[]): Promise<JournalCloudReadRow[]>;
+  fetchByIds(table: JournalCloudTable, ids: string[], withRevision?: boolean): Promise<JournalCloudReadRow[]>;
   /** Rows changed after `since` (server time), oldest first; all rows when `since` is null. */
-  fetchSince(table: JournalCloudTable, since: string | null): Promise<JournalCloudReadRow[]>;
+  fetchSince(table: JournalCloudTable, since: string | null, withRevision?: boolean): Promise<JournalCloudReadRow[]>;
 }
 
 export class JournalCloudError extends Error {
@@ -35,6 +38,8 @@ type ErrorLike = { code?: string; message?: string } | null;
 function check(op: string, error: ErrorLike): void {
   if (error) throw new JournalCloudError(op, error.code, error.message || op);
 }
+
+const columns = (withRevision?: boolean) => (withRevision ? "id, data, updated_at, revision" : "id, data, updated_at");
 
 /** Supabase implementation: the client is resolved lazily (null = Supabase not configured). */
 export class SupabaseJournalRemote implements JournalCloudRemote {
@@ -63,33 +68,43 @@ export class SupabaseJournalRemote implements JournalCloudRemote {
     return (data as { cloud_sync?: boolean } | null)?.cloud_sync === true;
   }
 
-  async upsert(table: JournalCloudTable, rows: JournalCloudWriteRow[]): Promise<{ written: string[] }> {
+  async hasRevisions(userId: string): Promise<boolean> {
+    // «*» because naming a column that is not there yet is an error; the row holds only this account's switches
+    const { data, error } = await this.client().from("user_features").select("*").eq("user_id", userId).maybeSingle();
+    check("hasRevisions", error);
+    return Boolean(data && "journal_revision_required" in (data as object));
+  }
+
+  async upsert(table: JournalCloudTable, rows: JournalCloudWriteRow[]): Promise<{ written: string[]; revisions?: Record<string, number> }> {
     if (rows.length === 0) return { written: [] };
+    const withRevision = rows.every((r) => r.expected_revision !== undefined);
     // Only id, data and device_id: user_id comes from the session (auth.uid()), the rest is filled by the server.
     // Rows skipped by the server's last-write-wins trigger are not returned.
-    const { data, error } = await this.client().from(table).upsert(rows, { onConflict: "user_id,id" }).select("id");
+    const { data, error } = await this.client().from(table).upsert(rows, { onConflict: "user_id,id" }).select(withRevision ? "id, revision" : "id");
     check(`upsert:${table}`, error);
-    return { written: ((data || []) as { id: string }[]).map((r) => r.id) };
+    const taken = (data || []) as unknown as { id: string; revision?: number }[];
+    const written = taken.map((r) => r.id);
+    return withRevision ? { written, revisions: Object.fromEntries(taken.map((r) => [r.id, Number(r.revision)])) } : { written };
   }
 
-  async fetchByIds(table: JournalCloudTable, ids: string[]): Promise<JournalCloudReadRow[]> {
+  async fetchByIds(table: JournalCloudTable, ids: string[], withRevision?: boolean): Promise<JournalCloudReadRow[]> {
     if (ids.length === 0) return [];
-    const { data, error } = await this.client().from(table).select("id, data, updated_at").in("id", ids);
+    const { data, error } = await this.client().from(table).select(columns(withRevision)).in("id", ids);
     check(`fetchByIds:${table}`, error);
-    return (data || []) as JournalCloudReadRow[];
+    return (data || []) as unknown as JournalCloudReadRow[];
   }
 
-  async fetchSince(table: JournalCloudTable, since: string | null): Promise<JournalCloudReadRow[]> {
+  async fetchSince(table: JournalCloudTable, since: string | null, withRevision?: boolean): Promise<JournalCloudReadRow[]> {
     const out: JournalCloudReadRow[] = [];
     for (let from = 0; ; from += JOURNAL_CLOUD_PAGE_SIZE) {
-      let query = this.client().from(table).select("id, data, updated_at");
+      let query = this.client().from(table).select(columns(withRevision));
       if (since) query = query.gt("updated_at", since);
       const { data, error } = await query
         .order("updated_at", { ascending: true })
         .order("id", { ascending: true })
         .range(from, from + JOURNAL_CLOUD_PAGE_SIZE - 1);
       check(`fetch:${table}`, error);
-      const page = (data || []) as JournalCloudReadRow[];
+      const page = (data || []) as unknown as JournalCloudReadRow[];
       out.push(...page);
       if (page.length < JOURNAL_CLOUD_PAGE_SIZE) return out;
     }
