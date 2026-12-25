@@ -22,7 +22,9 @@ import { dayMessages } from "@/lib/journal/day-messages";
 import { dayStatus, readiness, READY_STEPS } from "@/lib/journal/trading-day";
 import type { DayPlanStore } from "@/lib/journal/use-day-plan";
 import { NudgeActions, nudgeText } from "./NudgeParts";
-import { ChipButton } from "./parts";
+import { EntryForm, EntryList } from "./Entries";
+import { block, ChipButton, Head } from "./parts";
+import type { WindowMessages } from "@/lib/companion/window-messages";
 
 /** The person first: their own character, name, title and level, exactly as on the profile. */
 function PersonCard({ t, onClose }: { t: CompanionMessages; onClose: () => void }) {
@@ -53,19 +55,19 @@ function Fact({ label, value, href, onClose, warn }: { label: string; value: str
 }
 
 /** The trading day in one line: its status, the focus and what is still to prepare. */
-function DayCard({ day, onDay }: { day: DayPlanStore; onDay: () => void }) {
+function DayCard({ day, onDay, streak }: { day: DayPlanStore; onDay: () => void; /** «Days with a plan in a row»; empty: nothing to say. */ streak: string }) {
   const { lang } = useApp();
   const { trades } = useJournal();
   const m = dayMessages(lang), status = dayStatus(day.plan) ?? "prep", steps = readiness(day.plan, trades.filter((x) => x.status === "open").length), n = READY_STEPS.filter((s) => steps[s]).length;
   return (
     <section aria-label={m.title} data-testid="companion-day-card" data-status={status} className="flex items-center gap-3 rounded-[11px] bg-s1 p-3">
-      <span className="min-w-0 flex-1"><span className="block text-[11px] text-mu">{m.title}</span><span className="block font-semibold">{m.status[status]}</span><span className="block break-words text-xs text-mu">{day.plan?.day?.focus || (n === READY_STEPS.length ? m.readyAll : formatString(m.ready, { n, all: READY_STEPS.length }))}</span></span>
+      <span className="min-w-0 flex-1"><span className="block text-[11px] text-mu">{m.title}</span><span className="block font-semibold">{m.status[status]}</span><span className="block break-words text-xs text-mu">{day.plan?.day?.focus || (n === READY_STEPS.length ? m.readyAll : formatString(m.ready, { n, all: READY_STEPS.length }))}</span>{streak && <span className="mt-0.5 block text-xs text-success" data-testid="companion-plan-days">{streak}</span>}</span>
       <ChipButton strong onClick={onDay} data-testid="companion-day-open">{m.open}</ChipButton>
     </section>
   );
 }
 
-export function NowTab({ t, store, facts, onAction, onClose, day, onDay }: { t: CompanionMessages; store: Store; facts: CompanionFacts; onAction: (a: NudgeAction, n: Nudge) => void; onClose: () => void; day: DayPlanStore; onDay: () => void }) {
+export function NowTab({ t, w, store, facts, onAction, onClose, day, onDay }: { t: CompanionMessages; w: WindowMessages; store: Store; facts: CompanionFacts; onAction: (a: NudgeAction, n: Nudge) => void; onClose: () => void; day: DayPlanStore; onDay: () => void }) {
   const { gameState } = useGame();
   const n = t.now, { settings, state } = store;
   const list = candidates(settings, { ...state, met: true }, facts);
@@ -76,12 +78,19 @@ export function NowTab({ t, store, facts, onAction, onClose, day, onDay }: { t: 
   return (
     <div className="space-y-3">
       <PersonCard t={t} onClose={onClose} />
-      <DayCard day={day} onDay={onDay} />
+      <DayCard day={day} onDay={onDay} streak={facts.pulse.planDays > 1 ? formatString(w.planDays, { n: facts.pulse.planDays }) : ""} />
       <section aria-label={n.next} className="space-y-2" data-testid="companion-today">
         <h3 className="px-1 text-xs text-mu">{n.next}</h3>
         {list.length === 0 ? <p className="rounded-[11px] bg-s1 p-3 text-mu">{n.nothing}</p> : (
           <ul className="space-y-2">{list.map((x) => <li key={x.key} className="space-y-2 rounded-[11px] border-l-[3px] border-vi bg-s1 p-3" data-nudge={x.id}><p className="break-words text-sm text-tx">{nudgeText(t, x, settings, gameState.name)}</p><NudgeActions nudge={{ ...x, actions: x.actions.filter((a) => a !== "later") }} t={t} onAction={onAction} /></li>)}</ul>
         )}
+      </section>
+      <section aria-label={w.calendar.quick} className="space-y-1.5" data-testid="companion-quick">
+        <Head>{w.calendar.quick}</Head>
+        <div className={cn(block, "space-y-2")}>
+          {(store.desk.days[facts.day] ?? []).length > 0 && <EntryList t={t} w={w} store={store} day={facts.day} entries={store.desk.days[facts.day]} />}
+          <EntryForm t={t} w={w} store={store} day={facts.day} hint={w.calendar.quickHint} />
+        </div>
       </section>
       <div className="grid grid-cols-2 gap-2">
         <Fact label={n.plan} value={facts.hasPlan ? n.planYes : n.planNo} href="/journal?tab=plan" onClose={onClose} />

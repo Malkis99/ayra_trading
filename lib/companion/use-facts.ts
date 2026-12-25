@@ -19,6 +19,7 @@ import { resultDay } from "@/lib/journal/overview";
 import { displayTimeZone } from "@/lib/time-zone";
 import type { CompanionDesk } from "./desk";
 import type { NudgeFacts } from "./nudges";
+import { planStreak, type Pulse } from "./reactions";
 import { useCompanionNews, type NewsStatus } from "./use-news";
 
 export interface CompanionFacts extends NudgeFacts {
@@ -26,6 +27,8 @@ export interface CompanionFacts extends NudgeFacts {
   questsDone: number;
   questsTotal: number;
   tradesToday: number;
+  /** What the companion answers to when it changes. */
+  pulse: Pulse;
   /** The day of the Journal: the date of today's plan. */
   journalDay: string;
   /** The day's loss against the plan's own limit; null: no such limit. */
@@ -83,6 +86,10 @@ export function useCompanionFacts(enabled: boolean, desk?: CompanionDesk, owner?
       news: timed.filter((e) => e.at > now)[0] ?? null, nearNews: near, newsStatus,
       week: { monday, closed: trades.filter((t) => t.status === "closed" && resultDay(t, timezone) >= monday && resultDay(t, timezone) <= journalDay).length },
       tradesToday: tradesOf(trades, journalDay, timezone).length,
+      pulse: {
+        day: journalDay, status: dayStatus(plan), listDone: !!plan?.checklist.length && plan.checklist.every((i) => i.done), trades: trades.length, made: trades.reduce((at, t) => Math.max(at, Date.parse(t.createdAt) || 0), 0), reviewed: trades.filter(isTradeReviewed).length,
+        questsDone: gameState.isRestDay ? 0 : quests.filter((q) => gameState.completedQuestsToday[q.id]).length, questsTotal: gameState.isRestDay ? 0 : quests.length, level: gameState.level, planDays: planStreak(plans, journalDay),
+      },
     };
   }, [enabled, now, ready, foreign, timezone, gameState, gameDay, accounts, trades, plans, market.sessions, events, newsStatus, dict, desk]);
 }
