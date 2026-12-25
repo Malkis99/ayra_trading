@@ -8,7 +8,7 @@ type Row = { table: string; id: string; data: { revision: number; entries: Recor
 const metadata = async (request: APIRequestContext, email: string) => ((await (await request.get(`${fake}/__test/cloud-rows?email=${encodeURIComponent(email)}`)).json()) as Row[]).find(r => r.table === "market_user_data" && r.id === "watchlist_meta")?.data;
 async function device(browser: Browser, email: string, first = false) {
   const context = await browser.newContext({ reducedMotion: "reduce" });await stubTradingView(context, "ok");const page = await context.newPage();
-  await signIn(page, email);if (first) await completeOnboarding(page, `Pin${Date.now() % 10000000}`);
+  await signIn(page, email);if (first) await completeOnboarding(page, `Pin${Date.now() % 10000000}`);else await page.waitForURL(u=>!u.pathname.startsWith("/login"));
   await page.request.get(`${fake}/__test/cloud-flag?email=${encodeURIComponent(email)}&on=1`);
   await page.goto("/market?tab=watchlist");
   await expect(page.getByTestId("market-sync")).toHaveAttribute("data-kind", "on");
