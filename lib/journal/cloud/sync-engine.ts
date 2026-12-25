@@ -1,7 +1,7 @@
 import { AppStorage } from "@/lib/storage";
 import type { JournalSnapshot } from "../types";
 import type { ImportBatch } from "../import/batches";
-import { ATTACHMENT_UPLOADS_PER_RUN, JOURNAL_CLOUD_MAX_CLOCK_SKEW_MS, JOURNAL_CLOUD_PULL_OVERLAP_MS, SYNC_BATCH_SIZE, SYNC_DEBOUNCE_MS, SYNC_LEASE_HEARTBEAT_MS, SYNC_PULL_INTERVAL_MS } from "./config";
+import { ATTACHMENT_UPLOADS_PER_RUN, JOURNAL_CLOUD_FLAG_TTL_MS, JOURNAL_CLOUD_MAX_CLOCK_SKEW_MS, JOURNAL_CLOUD_PULL_OVERLAP_MS, SYNC_BATCH_SIZE, SYNC_DEBOUNCE_MS, SYNC_LEASE_HEARTBEAT_MS, SYNC_PULL_INTERVAL_MS } from "./config";
 import { SyncOutbox, outboxKey, type OutboxEntry } from "./outbox";
 import { SyncLease } from "./lease";
 import { isInitialSyncDone, markInitialSyncDone, writeSyncState } from "./sync-state";
@@ -25,8 +25,10 @@ import {
   readBase,
   readConflicts,
   readCursor,
+  readRevisions,
   settingsNewer,
   updateBase,
+  updateRevisions,
   writeConflicts,
   writeCursor,
   type StoredConflict,
@@ -105,6 +107,8 @@ export interface InitialSyncPlan {
   /** Cloud versions equal to this device. */
   same: CloudEntry[];
   cursor: Partial<Record<JournalCloudTable, string>>;
+  /** Server revisions of the cloud records by key (0034); absent when the server has none. */
+  revisions?: Record<string, number>;
   /** Live records in the cloud / on this device. */
   cloudLive: number;
   localLive: number;
@@ -159,6 +163,11 @@ const isNetworkError = (e: unknown) => {
 const isFlagOffError = (e: unknown) => (e as { code?: string })?.code === "42501";
 /** lastError when the server refused a time from the future (0004): this device's clock is ahead. */
 export const DEVICE_CLOCK_AHEAD = "deviceClockAhead";
+/** The server's idea of revisions is not the remembered one (0034 applied, rolled back or its switch turned on): ask again. */
+const isRevisionProtocolError = (e: unknown) =>
+  ["42703", "PGRST204"].includes((e as { code?: string })?.code ?? "") || /journal_revision_required/.test(e instanceof Error ? e.message : String(e));
+/** lastError of a record the server keeps refusing for no reason this app version understands (e.g. written by a newer one). */
+export const RECORD_REFUSED = "recordRefused";
 const isFromFutureError = (e: unknown) => /journal_row_from_future/.test(e instanceof Error ? e.message : String(e));
 
 /** The account changed (or the engine stopped) during an exchange: nothing more was sent or written. */
@@ -176,6 +185,9 @@ const Aborted = SyncAbortedError;
  * decides (dialog in 4c).
  * Push: queued records; the server's answer is checked — a version the server did not take becomes a conflict instead
  * of a silent "success".
+ * Revisions (JOURNAL-03, server 0034): every change says which server revision it was made from, so a change made from an
+ * old version is not taken even if it reached the cloud after another device's (docs/journal-02-revisions-proposal.md).
+ * On a server without them everything works as before.
  * Isolation: bound to its user; before every step and batch it checks this account is still the active one, and it reads
  * and writes only this account's space.
  */
@@ -191,6 +203,7 @@ export class JournalSyncEngine {
   private state: SyncEngineState = "idle";
   private lastError?: string;
   private lastRun = { pulled: false, applied: 0 };
+  private revisionSupport: { on: boolean; at: number } | null = null;
   private readonly now: () => number;
 
   constructor(
@@ -367,11 +380,13 @@ export class JournalSyncEngine {
 
     this.setState("syncing");
     try {
-      await this.pull();
+      const revisions = await this.withRevisions();
+      await this.pull(revisions);
       this.lastRun.pulled = true;
-      await this.push(dueAt, byUser);
+      await this.push(dueAt, byUser, revisions);
     } catch (e) {
       if (e instanceof Aborted) return;
+      if (isRevisionProtocolError(e)) this.revisionSupport = null;
       const message = e instanceof Error ? e.message : String(e);
       if (isFlagOffError(e)) {
         this.deps.onFlagOff?.(this.userId);
@@ -403,14 +418,24 @@ export class JournalSyncEngine {
     if (!this.stillActive()) throw new Aborted();
   }
 
+  /** Whether the server keeps revisions, asked again as often as the cloud flag. Throws when it cannot be asked. */
+  private async withRevisions(): Promise<boolean> {
+    if (!this.revisionSupport || this.now() - this.revisionSupport.at >= JOURNAL_CLOUD_FLAG_TTL_MS) {
+      const on = await this.deps.remote.hasRevisions(this.userId);
+      this.guard();
+      this.revisionSupport = { on, at: this.now() };
+    }
+    return this.revisionSupport.on;
+  }
+
   /** Reads what changed in the cloud since the last pull and merges it (never into another account). */
-  private async pull(): Promise<void> {
+  private async pull(revisions: boolean): Promise<void> {
     const cursor = readCursor(this.userId);
     const nextCursor = { ...cursor };
     const rows: { table: JournalCloudTable; row: JournalCloudReadRow }[] = [];
     for (const table of JOURNAL_CLOUD_TABLES) {
       const since = cursor[table] ? new Date(Date.parse(cursor[table]!) - JOURNAL_CLOUD_PULL_OVERLAP_MS).toISOString() : null;
-      const page = await this.deps.remote.fetchSince(table, since);
+      const page = await this.deps.remote.fetchSince(table, since, revisions);
       this.guard(); // the account may have changed while waiting: stop before touching anything
       for (const row of page) {
         rows.push({ table, row });
@@ -424,29 +449,51 @@ export class JournalSyncEngine {
   /** Merges cloud rows into this account's journal by base version. */
   private merge(rows: { table: JournalCloudTable; row: JournalCloudReadRow }[]): void {
     const remote: CloudEntry[] = [];
+    const revisionOf = new Map<string, number>();
     for (const { table, row } of rows) {
       const res = decodeRow(table, row);
-      if (res.ok) remote.push(res.entry); // records of a newer app version are left alone
+      if (!res.ok) continue; // records of a newer app version are left alone
+      remote.push(res.entry);
+      if (row.revision !== undefined) revisionOf.set(entryKey(res.entry), row.revision);
     }
     if (!remote.length) return;
     this.guard();
     const journal = this.deps.readJournal(this.userId);
     const local = new Map(snapshotEntries(journal.snapshot, journal.batches).map((e) => [entryKey(e), e]));
     const conflicts = readConflicts(this.userId);
+    const base = readBase(this.userId);
+    const pending = new Set(this.outbox.list().map(outboxKey));
+    const known = readRevisions(this.userId);
+    for (const r of remote) {
+      // Two devices changed one record in the same millisecond: the versions look equal, the revision and the contents do
+      // not. Without a change waiting here the cloud's contents are taken.
+      const key = entryKey(r), mine = local.get(key), version = entryVersion(r);
+      if (!revisionOf.has(key) || revisionOf.get(key) === known[key] || pending.has(key) || base[key] !== version) continue;
+      if (mine && entryVersion(mine) === version && !sameContents(mine, r)) delete base[key];
+    }
     const plan = planMerge({
       local,
-      base: readBase(this.userId),
-      pending: new Set(this.outbox.list().map(outboxKey)),
+      base,
+      pending,
       conflicts: new Set(Object.keys(conflicts)),
       remote,
     });
     const at = new Date(this.now()).toISOString();
     for (const c of plan.conflicts) conflicts[entryKey(c)] = { table: c.table, id: c.id, cloud: c.record, detectedAt: at };
     for (const c of plan.conflictUpdates) conflicts[entryKey(c)] = { ...conflicts[entryKey(c)], cloud: c.record };
+    const learned: Record<string, number> = {};
+    for (const r of remote) {
+      const key = entryKey(r), revision = revisionOf.get(key);
+      if (revision === undefined) continue;
+      if (conflicts[key]) conflicts[key].revision = revision; // the choice is made against exactly this cloud version
+      // taken, equal, or the one ours was made from; settings: ours, being newer, goes over the revision just seen (J3)
+      else learned[key] = revision;
+    }
     this.guard();
     if (plan.take.length) this.deps.writeJournal(this.userId, applyEntries(journal.snapshot, journal.batches, plan.take));
     if (plan.conflicts.length || plan.conflictUpdates.length) writeConflicts(this.userId, conflicts);
     updateBase(this.userId, plan.base);
+    updateRevisions(this.userId, learned);
     // Equal versions and conflicts leave the queue: nothing to send (a conflict is sent only after the user decides)
     const leave = new Set([...plan.settled, ...plan.conflicts.map(entryKey)]);
     if (leave.size) this.outbox.markSent(this.outbox.list().filter((e) => leave.has(outboxKey(e))));
@@ -455,10 +502,19 @@ export class JournalSyncEngine {
     if (plan.conflicts.length) this.deps.onChange?.();
   }
 
-  private async push(dueAt: number, byUser = false): Promise<void> {
+  /** Records that are no longer in the cloud at all (removed by hand): sent again as new ones. */
+  private forgetMissing(table: JournalCloudTable, ids: string[], rows: JournalCloudReadRow[]): void {
+    const there = new Set(rows.map((r) => r.id));
+    const gone = Object.fromEntries(ids.filter((id) => !there.has(id)).map((id) => [entryKey({ table, id }), null]));
+    updateBase(this.userId, gone);
+    updateRevisions(this.userId, gone);
+  }
+
+  private async push(dueAt: number, byUser: boolean, revisions: boolean): Promise<void> {
     const conflicts = readConflicts(this.userId);
     const due = this.outbox.due(dueAt).filter((e) => !conflicts[outboxKey(e)]);
     if (!due.length) return;
+    const known = readRevisions(this.userId);
     const journal = this.deps.readJournal(this.userId);
     const records = new Map(snapshotEntries(journal.snapshot, journal.batches).map((e) => [entryKey(e), e]));
     const deviceId = this.deviceId();
@@ -490,7 +546,7 @@ export class JournalSyncEngine {
         this.outbox.markBlocked(item, res.reason);
         continue;
       }
-      byTable.set(entry.table, [...(byTable.get(entry.table) || []), { entry, version: entryVersion(entry), row: res.row }]);
+      byTable.set(entry.table, [...(byTable.get(entry.table) || []), { entry, version: entryVersion(entry), row: this.madeFrom(res.row, entry, revisions ? known : null) }]);
     }
     this.outbox.markSent(gone);
     if (restamped.length) {
@@ -515,8 +571,11 @@ export class JournalSyncEngine {
         // Re-check before every batch: never send this account's records while another account is open
         this.guard();
         let written: Set<string>;
+        let taken: Record<string, number>;
         try {
-          written = new Set((await this.deps.remote.upsert(table, chunk.map((c) => c.row))).written);
+          const answer = await this.deps.remote.upsert(table, chunk.map((c) => c.row));
+          written = new Set(answer.written);
+          taken = answer.revisions ?? {};
         } catch (e) {
           this.outbox.markFailed(chunk.map(({ entry }) => entry), e instanceof Error ? e.message : String(e), this.now(), this.deps.random);
           throw e;
@@ -525,17 +584,26 @@ export class JournalSyncEngine {
         const ok = chunk.filter((c) => written.has(c.entry.id));
         this.outbox.markSent(ok.map(({ entry, version }) => ({ table: entry.table, id: entry.id, version })));
         updateBase(this.userId, Object.fromEntries(ok.map((c) => [entryKey(c.entry), c.version])));
+        this.rememberTaken(table, taken);
         // The server kept another version (ours was older): look at it — a conflict, never a silent success
         const refused = chunk.filter((c) => !written.has(c.entry.id)).map((c) => c.entry.id);
         if (refused.length) {
-          const current = await this.deps.remote.fetchByIds(table, refused);
+          const current = await this.deps.remote.fetchByIds(table, refused, revisions);
           this.guard();
           const base = readBase(this.userId);
           const restamp: CloudEntry[] = [];
+          const adopted: Record<string, number> = {};
           const others: { table: JournalCloudTable; row: JournalCloudReadRow }[] = [];
           for (const row of current) {
             const decoded = decodeRow(table, row);
-            const mine = chunk.find((c) => c.entry.id === row.id)?.entry;
+            const sent = chunk.find((c) => c.entry.id === row.id);
+            const mine = sent?.entry;
+            // The cloud still holds the version this change was made from, only its revision was not known here (synced
+            // before JOURNAL-03) or has moved on (the same version sent again): learn it, the change goes next
+            if (revisions && decoded.ok && mine && base[entryKey(mine)] === entryVersion(decoded.entry) && row.revision !== sent!.row.expected_revision) {
+              adopted[entryKey(mine)] = row.revision!;
+              continue;
+            }
             // The cloud still holds the version we started from: ours is the newer edit, only this device's clock is
             // behind. Give it a time after the cloud version and send it again (never a silent loss).
             if (decoded.ok && mine && base[entryKey(mine)] === entryVersion(decoded.entry)) {
@@ -550,10 +618,39 @@ export class JournalSyncEngine {
               if (safe.length) { this.deps.writeJournal(this.userId, applyEntries(j.snapshot, j.batches, safe)); this.enqueue(safe); }
             });
           }
+          updateRevisions(this.userId, adopted);
+          if (revisions) this.forgetMissing(table, refused, current);
           await this.localChange(() => this.merge(others));
+          if (revisions) this.pauseRefused(chunk.filter((c) => !written.has(c.entry.id) && !restamp.some((r) => r.id === c.entry.id)));
         }
       }
     }
+  }
+
+  /**
+   * The row as it is sent: with the revision the change was made from. Not known here = 0, «no such record»: a record that
+   * is there is then never overwritten, only refused and looked at.
+   */
+  private madeFrom(row: JournalCloudWriteRow, e: CloudEntry, known: Record<string, number> | null): JournalCloudWriteRow {
+    return known ? { ...row, expected_revision: known[entryKey(e)] ?? 0 } : row;
+  }
+
+  private rememberTaken(table: JournalCloudTable, taken: Record<string, number>): void {
+    updateRevisions(this.userId, Object.fromEntries(Object.entries(taken).map(([id, revision]) => [entryKey({ table, id }), revision])));
+  }
+
+  /**
+   * After a refusal a record is in conflict, settled, or will be sent from a newer revision. Anything else would be refused
+   * again right away: it waits with the usual growing pauses instead of asking the server without end.
+   */
+  private pauseRefused(refused: { entry: CloudEntry; row: JournalCloudWriteRow }[]): void {
+    const conflicts = readConflicts(this.userId), known = readRevisions(this.userId);
+    const queued = new Set(this.outbox.list().map(outboxKey));
+    const stuck = refused.filter(({ entry, row }) => {
+      const key = entryKey(entry);
+      return queued.has(key) && !conflicts[key] && (known[key] ?? 0) === row.expected_revision;
+    });
+    if (stuck.length) this.outbox.markFailed(stuck.map((s) => s.entry), RECORD_REFUSED, this.now(), this.deps.random);
   }
 
   /**
@@ -590,19 +687,22 @@ export class JournalSyncEngine {
   /* ------------------------------------------------------------------ first sync (4d) */
 
   /** Reads every cloud row of this account (first sync only). */
-  private async fetchAllCloud(): Promise<{ entries: Map<string, CloudEntry>; cursor: Partial<Record<JournalCloudTable, string>> }> {
+  private async fetchAllCloud(): Promise<{ entries: Map<string, CloudEntry>; cursor: Partial<Record<JournalCloudTable, string>>; revisions?: Record<string, number> }> {
+    const withRevisions = await this.withRevisions();
+    const revisions: Record<string, number> = {};
     const entries = new Map<string, CloudEntry>();
     const cursor: Partial<Record<JournalCloudTable, string>> = {};
     for (const table of JOURNAL_CLOUD_TABLES) {
-      const rows = await this.deps.remote.fetchSince(table, null);
+      const rows = await this.deps.remote.fetchSince(table, null, withRevisions);
       this.guard();
       for (const row of rows) {
         const res = decodeRow(table, row);
         if (res.ok) entries.set(entryKey(res.entry), res.entry);
+        if (res.ok && row.revision !== undefined) revisions[entryKey(res.entry)] = row.revision;
         if (!cursor[table] || row.updated_at > cursor[table]!) cursor[table] = row.updated_at;
       }
     }
-    return { entries, cursor };
+    return { entries, cursor, ...(withRevisions ? { revisions } : {}) };
   }
 
   /**
@@ -614,12 +714,12 @@ export class JournalSyncEngine {
     const ready = await this.deps.cloudReady(this.userId);
     this.guard();
     if (ready !== "on") throw new Error(ready === "unreachable" ? "offline" : ready);
-    const { entries: cloud, cursor } = await this.fetchAllCloud();
+    const { entries: cloud, cursor, revisions } = await this.fetchAllCloud();
     const journal = this.deps.readJournal(this.userId);
     const local = snapshotEntries(journal.snapshot, journal.batches);
     const localByKey = new Map(local.map((e) => [entryKey(e), e]));
     const deviceId = this.deviceId();
-    const plan: InitialSyncPlan = { toUpload: [], skipped: [], onlyCloud: [], differ: [], same: [], cursor, cloudLive: 0, localLive: 0 };
+    const plan: InitialSyncPlan = { toUpload: [], skipped: [], onlyCloud: [], differ: [], same: [], cursor, cloudLive: 0, localLive: 0, ...(revisions ? { revisions } : {}) };
     for (const e of local) {
       if (isTombstone(e)) continue; // deleted records are not uploaded and not counted
       plan.localLive++;
@@ -681,11 +781,16 @@ export class JournalSyncEngine {
         if (opts.shouldCancel?.()) return { uploaded: done, total, cancelled: true, conflicts: plan.differ.length, skipped: plan.skipped, downloaded: plan.onlyCloud.length };
         this.guard(); // never send this account's records while another account is open
         const chunk = items.slice(i, i + SYNC_BATCH_SIZE);
-        const rows = chunk.map((e) => encodeEntry(e, deviceId, new Date(this.now()))).filter((r) => r.ok).map((r) => (r as { row: JournalCloudWriteRow }).row);
-        const written = new Set((await this.deps.remote.upsert(table, rows)).written);
+        const rows = chunk.flatMap((e) => {
+          const r = encodeEntry(e, deviceId, new Date(this.now()));
+          return r.ok ? [this.madeFrom(r.row, e, plan.revisions ?? null)] : [];
+        });
+        const answer = await this.deps.remote.upsert(table, rows);
+        const written = new Set(answer.written);
         this.guard();
         const ok = chunk.filter((e) => written.has(e.id));
         updateBase(this.userId, Object.fromEntries(ok.map((e) => [entryKey(e), entryVersion(e)])));
+        this.rememberTaken(table, answer.revisions ?? {});
         const okKeys = new Set(ok.map(entryKey));
         this.outbox.markSent(this.outbox.list().filter((q) => okKeys.has(outboxKey(q)) && q.version === entryVersion(ok.find((e) => entryKey(e) === outboxKey(q))!)));
         // Appeared in the cloud meanwhile (another device): the normal exchange sorts it out (conflict if different)
@@ -713,10 +818,12 @@ export class JournalSyncEngine {
     plan = {...plan, onlyCloud:plan.onlyCloud.filter(e=>!current.has(entryKey(e))), differ:[...plan.differ,...appeared]};
     if (plan.onlyCloud.length) this.deps.writeJournal(this.userId, applyEntries(journal.snapshot, journal.batches, plan.onlyCloud));
     updateBase(this.userId, Object.fromEntries([...plan.onlyCloud, ...plan.same].map((c) => [entryKey(c), entryVersion(c)])));
+    const revision = (c: CloudEntry) => plan.revisions?.[entryKey(c)];
+    updateRevisions(this.userId, Object.fromEntries([...plan.onlyCloud, ...plan.same].flatMap((c) => (revision(c) === undefined ? [] : [[entryKey(c), revision(c)!]]))));
     if (plan.differ.length) {
       const conflicts = readConflicts(this.userId);
       const at = new Date(this.now()).toISOString();
-      for (const c of plan.differ) conflicts[entryKey(c)] = { table: c.table, id: c.id, cloud: c.record, detectedAt: at };
+      for (const c of plan.differ) conflicts[entryKey(c)] = { table: c.table, id: c.id, cloud: c.record, detectedAt: at, ...(revision(c) === undefined ? {} : { revision: revision(c) }) };
       writeConflicts(this.userId, conflicts);
     }
     const leave = new Set([...plan.same, ...plan.differ].map(entryKey));
@@ -777,6 +884,8 @@ export class JournalSyncEngine {
       this.enqueue([mine]);
     }
     updateBase(this.userId, { [key]: entryVersion(cloud) });
+    // the choice was made against this cloud version: if the cloud moved on meanwhile, it is a conflict again
+    updateRevisions(this.userId, { [key]: c.revision ?? null });
     delete conflicts[key];
     writeConflicts(this.userId, conflicts);
     this.deps.onRemoteApplied?.();

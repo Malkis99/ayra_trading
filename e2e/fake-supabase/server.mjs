@@ -48,6 +48,9 @@ export function createFakeSupabase() {
   // Migration 0004 stand-in: cloud_sync flag per user and the journal tables (same rules as the server)
   const cloudFlags = new Map(); // user id -> boolean
   const journalRows = new Map(); // `${userId}:${table}:${id}` -> { user_id, table, id, data, updated_at }
+  // Migration 0034 per test user: absent = not applied (as Production until the owner applies it), "on" = applied,
+  // "required" = applied and the owner's switch on. Its rules: supabase/tests/journal_revisions.sql.
+  const journalRevisions = new Map();
   let journalReadFailuresLeft = 0; // next N journal reads fail with 500 (the cloud journal is unavailable)
   const myDays = new Map(); // user id -> game_my_day() payload (0015 server day)
   // 0014–0016 stand-in for the day API routes: off = «migrations not applied» (as on the real Supabase today)
@@ -249,6 +252,13 @@ export function createFakeSupabase() {
       marketTableMissing = url.searchParams.get("present") === "0";
       return send(200, { present: !marketTableMissing });
     }
+    if (path === "/__test/journal-revisions") {
+      const user = usersByEmail.get(url.searchParams.get("email"));
+      if (!user) return send(404, { error: "no user" });
+      const mode = url.searchParams.get("mode");
+      if (mode === "off") journalRevisions.delete(user.id); else journalRevisions.set(user.id, mode);
+      return send(200, { userId: user.id, mode });
+    }
     if (path === "/__test/cloud-flag") {
       const user = usersByEmail.get(url.searchParams.get("email"));
       if (!user) return send(404, { error: "no user" });
@@ -264,7 +274,7 @@ export function createFakeSupabase() {
       journalClock = Math.max(journalClock + 1, Date.now());
       const putKey = `${user.id}:${table}:${data.id}`;
       // 0016 stand-in: the first server trace never changes
-      journalRows.set(putKey, { user_id: user.id, table, id: data.id, data, updated_at: new Date(journalClock).toISOString(), first_seen_at: journalRows.get(putKey)?.first_seen_at || new Date(journalClock).toISOString() });
+      journalRows.set(putKey, { user_id: user.id, table, id: data.id, data, updated_at: new Date(journalClock).toISOString(), first_seen_at: journalRows.get(putKey)?.first_seen_at || new Date(journalClock).toISOString(), revision: (journalRows.get(putKey)?.revision ?? 0) + 1 });
       if (table === "journal_attachments") trackDeletion(user.id, data);
       return send(200, { ok: true });
     }
@@ -677,7 +687,7 @@ export function createFakeSupabase() {
       cloudRequests.userFeatures++;
       const user = userFromAuthHeader(req);
       const idFilter = (url.searchParams.get("user_id") || "").replace(/^eq\./, "");
-      const rows = user && idFilter === user.id && cloudFlags.has(user.id) ? [{ cloud_sync: cloudFlags.get(user.id) }] : [];
+      const rows = user && idFilter === user.id && cloudFlags.has(user.id) ? [{ cloud_sync: cloudFlags.get(user.id), ...(journalRevisions.has(user.id) ? { journal_revision_required: journalRevisions.get(user.id) === "required" } : {}) }] : [];
       const wantsObject = (req.headers.accept || "").includes("vnd.pgrst.object");
       if (wantsObject) return rows.length ? send(200, rows[0]) : send(406, { code: "PGRST116", message: "0 rows" });
       return send(200, rows);
@@ -740,6 +750,8 @@ export function createFakeSupabase() {
           journalReadFailuresLeft--;
           return send(500, { code: "XX000", message: "fake transient failure" });
         }
+        const withRevision = /\brevision\b/.test(url.searchParams.get("select") || "");
+        if (withRevision && !journalRevisions.has(user.id)) return send(400, { code: "42703", message: `column ${table}.revision does not exist` });
         const since = (url.searchParams.get("updated_at") || "").replace(/^gt\./, "");
         const offset = Number(url.searchParams.get("offset") || 0);
         const limit = Number(url.searchParams.get("limit") || 1000);
@@ -751,7 +763,7 @@ export function createFakeSupabase() {
           .sort((a, b) => a.updated_at.localeCompare(b.updated_at) || a.id.localeCompare(b.id))
           .slice(offset, offset + limit)
           // columns the 0004 trigger fills from data (read by the Q4.2 shadow route; the app ignores them)
-          .map(({ id, data, updated_at }) => ({ id, data, updated_at, client_updated_at: data.updatedAt || data.createdAt || null, deleted_at: data.deletedAt || null }));
+          .map(({ id, data, updated_at, revision }) => ({ id, data, updated_at, ...(withRevision ? { revision } : {}), client_updated_at: data.updatedAt || data.createdAt || null, deleted_at: data.deletedAt || null }));
         return send(200, rows);
       }
       if (req.method === "POST") {
@@ -770,7 +782,8 @@ export function createFakeSupabase() {
         for (const r of rows) {
           const data = r.data || {};
           // 0008 grants user_id for Market writes. An explicitly bound owner still must match the JWT (RLS).
-          const columns = table === "market_user_data" ? ["id", "data", "device_id", "user_id"] : ["id", "data", "device_id"];
+          const columns = table === "market_user_data" ? ["id", "data", "device_id", "user_id"] : ["id", "data", "device_id", ...(journalRevisions.has(user.id) ? ["expected_revision"] : [])];
+          if ("expected_revision" in r && !columns.includes("expected_revision")) return send(400, { code: "PGRST204", message: `Could not find the 'expected_revision' column of '${table}' in the schema cache` });
           if (Object.keys(r).some((k) => !columns.includes(k))) return send(403, { code: "42501", message: "permission denied for column" });
           if (table === "market_user_data" && r.user_id !== undefined && r.user_id !== user.id) return send(403, { code: "42501", message: "new row violates row-level security policy" });
           if (data[JOURNAL_ID_KEY[table] || "id"] !== r.id) return send(400, { code: "P0001", message: "journal_row_id_mismatch" });
@@ -789,15 +802,20 @@ export function createFakeSupabase() {
           }
         }
         const written = [];
+        // the whole request fails (one transaction)
+        if (table !== "market_user_data" && journalRevisions.get(user.id) === "required" && rows.some((r) => r.expected_revision == null && journalRows.has(`${user.id}:${table}:${r.id}`))) {
+          return send(400, { code: "P0001", message: "journal_revision_required" });
+        }
         for (const r of rows) {
           const key = `${user.id}:${table}:${r.id}`;
           const old = journalRows.get(key);
+          if (r.expected_revision != null && r.expected_revision !== (old ? old.revision : 0)) continue; // made from another revision
           const changedAt = Date.parse(r.data.updatedAt || r.data.createdAt);
           if (old && changedAt < Date.parse(old.data.updatedAt || old.data.createdAt)) continue; // last-write-wins: not returned
           journalClock = Math.max(journalClock + 1, Date.now());
-          journalRows.set(key, { user_id: user.id, table, id: r.id, data: r.data, updated_at: new Date(journalClock).toISOString(), first_seen_at: old?.first_seen_at || new Date(journalClock).toISOString() });
+          journalRows.set(key, { user_id: user.id, table, id: r.id, data: r.data, updated_at: new Date(journalClock).toISOString(), first_seen_at: old?.first_seen_at || new Date(journalClock).toISOString(), revision: (old?.revision ?? 0) + 1 });
           if (table === "journal_attachments") trackDeletion(user.id, r.data);
-          written.push({ id: r.id });
+          written.push(journalRevisions.has(user.id) ? { id: r.id, revision: journalRows.get(key).revision } : { id: r.id });
         }
         return (req.headers.prefer || "").includes("return=representation") ? send(201, written) : send(201);
       }

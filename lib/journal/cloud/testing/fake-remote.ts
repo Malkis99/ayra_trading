@@ -4,11 +4,15 @@ import type { Trade } from "../../types";
 
 /**
  * In-memory stand-in for the 0004 tables, for unit tests only: rows belong to the session user (RLS), the newer
- * client version wins (a refused older version is not in `written`), the server stamps updated_at.
+ * client version wins (a refused older version is not in `written`), the server stamps updated_at. With `revisions` also
+ * the rules of 0034 (the real ones run in lost-update.test.ts and revisions.test.ts on PostgreSQL).
  */
 export class FakeRemote implements JournalCloudRemote {
   session: string | null;
   enabled = true;
+  /** 0034 applied; `revisionsByDefault` lets a whole suite run on such a server (revisions-suites). */
+  static revisionsByDefault = false;
+  revisions = FakeRemote.revisionsByDefault;
   down = false;
   flagCalls = 0;
   upserts: { table: JournalCloudTable; rows: JournalCloudWriteRow[] }[] = [];
@@ -32,6 +36,10 @@ export class FakeRemote implements JournalCloudRemote {
     this.net();
     return this.enabled;
   }
+  async hasRevisions() {
+    this.net();
+    return this.revisions;
+  }
   /** Server clock, independent of the device clocks the test moves. When set, times > server + 5 min are refused (0004). */
   serverClock: (() => number) | null = null;
 
@@ -42,14 +50,29 @@ export class FakeRemote implements JournalCloudRemote {
       // Like the 0004 trigger: one row from the future fails the whole request
       if (rows.some((r) => Date.parse(String(r.data.updatedAt)) > limit)) throw Object.assign(new Error("journal_row_from_future"), { code: "P0001" });
     }
-    this.upserts.push({ table, rows });
+    // recorded without the expectation, so every suite also runs on a server with revisions; remote.test.ts checks the wire
+    this.upserts.push({ table, rows: rows.map(({ id, data, device_id }) => ({ id, data, device_id })) });
     const written: string[] = [];
-    for (const r of rows) if (this.put(table, r.id, r.data)) written.push(r.id);
-    return { written };
+    const revisions: Record<string, number> = {};
+    for (const r of rows) {
+      if (r.expected_revision !== undefined) {
+        if (!this.revisions) throw Object.assign(new Error("Could not find the 'expected_revision' column"), { code: "PGRST204" });
+        if (r.expected_revision !== (this.get(table, r.id)?.revision ?? 0)) continue;
+      }
+      if (!this.put(table, r.id, r.data)) continue;
+      written.push(r.id);
+      revisions[r.id] = this.get(table, r.id)!.revision!;
+    }
+    return rows.every((r) => r.expected_revision !== undefined) ? { written, revisions } : { written };
   }
-  async fetchByIds(table: JournalCloudTable, ids: string[]) {
+  /** Rows as the client asked for them: a revision only when it was asked for. */
+  private view(rows: JournalCloudReadRow[], withRevision?: boolean): JournalCloudReadRow[] {
+    if (withRevision && !this.revisions) throw Object.assign(new Error("column revision does not exist"), { code: "42703" });
+    return rows.map(({ id, data, updated_at, revision }) => ({ id, data: structuredClone(data), updated_at, ...(withRevision ? { revision } : {}) }));
+  }
+  async fetchByIds(table: JournalCloudTable, ids: string[], withRevision?: boolean) {
     this.net();
-    return ids.map((id) => this.rows.get(this.key(table, id))).filter((r): r is NonNullable<typeof r> => Boolean(r));
+    return this.view(ids.map((id) => this.rows.get(this.key(table, id))).filter((r): r is NonNullable<typeof r> => Boolean(r)), withRevision);
   }
   private key(table: JournalCloudTable, id: string, user = this.session) {
     return `${user}:${table}:${id}`;
@@ -60,19 +83,20 @@ export class FakeRemote implements JournalCloudRemote {
     const old = this.rows.get(key);
     if (old && Date.parse(String(old.data.updatedAt)) > Date.parse(String(data.updatedAt))) return false;
     this.clock += 1000;
-    this.rows.set(key, { table, id, user: user!, data: structuredClone(data), updated_at: new Date(this.clock).toISOString() });
+    this.rows.set(key, { table, id, user: user!, data: structuredClone(data), updated_at: new Date(this.clock).toISOString(), revision: (old?.revision ?? 0) + 1 });
     return true;
   }
   get(table: JournalCloudTable, id: string, user = this.session) {
     return this.rows.get(this.key(table, id, user));
   }
-  async fetchSince(table: JournalCloudTable, since: string | null) {
+  async fetchSince(table: JournalCloudTable, since: string | null, withRevision?: boolean) {
     this.net();
     const out = [...this.rows.values()]
       .filter((r) => r.user === this.session && r.table === table && (!since || r.updated_at > since))
       .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+    const answer = this.view(out, withRevision);
     this.afterFetch?.(table);
-    return out;
+    return answer;
   }
   sent(table: JournalCloudTable) {
     return this.upserts.filter((u) => u.table === table).flatMap((u) => u.rows);
