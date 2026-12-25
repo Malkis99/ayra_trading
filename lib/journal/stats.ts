@@ -122,7 +122,7 @@ export interface ProcessOutcomeMatrix {
 }
 
 /**
- * Gets a YYYY-MM-DD date string in the specified timezone for an ISO date string or Date object.
+ * Compares two closed trades by close time, then open time.
  */
 function compareClosedTrades(a: Trade, b: Trade): number {
   const aClose = new Date(a.closedAt || a.openedAt || a.createdAt).getTime();
@@ -133,6 +133,9 @@ function compareClosedTrades(a: Trade, b: Trade): number {
   return aOpen - bOpen;
 }
 
+/**
+ * Gets a YYYY-MM-DD date string in the specified timezone for an ISO date string or Date object.
+ */
 export function getLocalDateString(dateInput: string | Date, timeZone: string = "UTC"): string {
   const dateObj = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
   if (isNaN(dateObj.getTime())) return "1970-01-01";
@@ -629,6 +632,36 @@ export type ReportSliceType =
   | "account";
 
 /**
+ * Returns a function that extracts the local day index and hour for an ISO date
+ * string in the given timezone, using a single cached formatter.
+ */
+function zonedDayAndHour(timeZone: string): (iso: string) => { day: string; hour: string } {
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "2-digit", hourCycle: "h23" });
+  } catch {
+    formatter = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", hour: "2-digit", hourCycle: "h23" });
+  }
+
+  const dayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+  return (iso: string): { day: string; hour: string } => {
+    const dateObj = new Date(iso);
+    if (isNaN(dateObj.getTime())) return { day: "NaN", hour: "NaN:00" };
+
+    const parts = formatter.formatToParts(dateObj);
+    const weekday = parts.find((p) => p.type === "weekday")?.value;
+    const dayIdx = weekday ? (dayMap[weekday] ?? 0) : 0;
+    const hourStr = parts.find((p) => p.type === "hour")?.value ?? "00";
+    const hour = parseInt(hourStr, 10);
+    return {
+      day: String(dayIdx),
+      hour: `${String(hour).padStart(2, "0")}:00`,
+    };
+  };
+}
+
+/**
  * Aggregates closed trades into a Report slice table.
  */
 export function calculateReportSlice(
@@ -653,6 +686,7 @@ export function calculateReportSlice(
   const isMultiCurrency = currenciesSet.size > 1;
 
   const groupsMap = new Map<string, Trade[]>();
+  const zoned = zonedDayAndHour(timeZone);
 
   closedTrades.forEach((trade) => {
     let keys: string[] = [];
@@ -665,42 +699,11 @@ export function calculateReportSlice(
         keys = [trade.session || "other"];
         break;
       case "dayOfWeek": {
-        const dateObj = new Date(trade.openedAt || trade.createdAt);
-        let tz = timeZone;
-        let dayIdx = 0;
-        try {
-          const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" }).formatToParts(dateObj);
-          void parts;
-        } catch {
-          tz = "UTC";
-        }
-        // weekday number: use a date constructed in tz
-        const dtf = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", weekday: "short", hourCycle: "h23" });
-        const parts = dtf.formatToParts(dateObj);
-        const weekday = parts.find((p) => p.type === "weekday")?.value;
-        const map: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-        dayIdx = weekday ? (map[weekday] ?? 0) : 0;
-        // fallback day via date if weekday not recognized
-        if (weekday === undefined) {
-          const local = new Date(dateObj.toLocaleString("en-US", { timeZone: tz }));
-          dayIdx = local.getDay();
-        }
-        keys = [String(dayIdx)];
+        keys = [zoned(trade.openedAt || trade.createdAt).day];
         break;
       }
       case "entryHour": {
-        const dateObj = new Date(trade.openedAt || trade.createdAt);
-        let tz = timeZone;
-        try {
-          new Intl.DateTimeFormat("en-US", { timeZone: tz }).format(dateObj);
-        } catch {
-          tz = "UTC";
-        }
-        const dtf = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "2-digit", hourCycle: "h23" });
-        const parts = dtf.formatToParts(dateObj);
-        const hourStr = parts.find((p) => p.type === "hour")?.value ?? "00";
-        const hour = parseInt(hourStr, 10);
-        keys = [`${String(hour).padStart(2, "0")}:00`];
+        keys = [zoned(trade.openedAt || trade.createdAt).hour];
         break;
       }
       case "direction":

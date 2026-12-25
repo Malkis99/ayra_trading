@@ -335,4 +335,14 @@ describe("stats curves/calendar/slices", () => {
     const a = calculateJournalAnalytics(trades, [acc]);
     expect(a.tradesPerDay).toBe(1.5);
   });
+
+  it("report slice: a broken date gives its own group and does not throw", () => {
+    const trades = [trade({ id: "a", openedAt: "garbage", createdAt: "garbage", rMultiple: 1, pnlMoney: 100, result: "win" })];
+    const day = calculateReportSlice("dayOfWeek", trades, [acc]);
+    expect(day).toHaveLength(1);
+    expect(day[0].key).toBe("NaN");
+    const hour = calculateReportSlice("entryHour", trades, [acc]);
+    expect(hour).toHaveLength(1);
+    expect(hour[0].key).toBe("NaN:00");
+  });
 });
