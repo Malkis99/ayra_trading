@@ -122,6 +122,18 @@ export interface ProcessOutcomeMatrix {
 }
 
 /**
+ * Compares two closed trades by close time, then open time.
+ */
+function compareClosedTrades(a: Trade, b: Trade): number {
+  const aClose = new Date(a.closedAt || a.openedAt || a.createdAt).getTime();
+  const bClose = new Date(b.closedAt || b.openedAt || b.createdAt).getTime();
+  if (aClose !== bClose) return aClose - bClose;
+  const aOpen = new Date(a.openedAt || a.createdAt).getTime();
+  const bOpen = new Date(b.openedAt || b.createdAt).getTime();
+  return aOpen - bOpen;
+}
+
+/**
  * Gets a YYYY-MM-DD date string in the specified timezone for an ISO date string or Date object.
  */
 export function getLocalDateString(dateInput: string | Date, timeZone: string = "UTC"): string {
@@ -154,8 +166,11 @@ export function calculateJournalAnalytics(
   // Filter only closed trades
   const closedTrades = trades.filter((t) => t.status === "closed");
 
-  // Sort trades by openedAt or createdAt ascending
-  const sortedTrades = [...closedTrades].sort(
+  // Sort trades by close time (closedAt -> openedAt -> createdAt) ascending
+  const sortedTrades = [...closedTrades].sort(compareClosedTrades);
+
+  // Separate order by open time for tradesPerDay (unchanged behavior)
+  const openedSortedTrades = [...closedTrades].sort(
     (a, b) => new Date(a.openedAt || a.createdAt).getTime() - new Date(b.openedAt || b.createdAt).getTime()
   );
 
@@ -319,8 +334,8 @@ export function calculateJournalAnalytics(
   // Trades per day across span or period
   let tradesPerDay = 0;
   if (totalTrades > 0) {
-    const firstTime = new Date(sortedTrades[0].openedAt || sortedTrades[0].createdAt).getTime();
-    const lastTime = new Date(sortedTrades[totalTrades - 1].closedAt || sortedTrades[totalTrades - 1].openedAt || sortedTrades[totalTrades - 1].createdAt).getTime();
+    const firstTime = new Date(openedSortedTrades[0].openedAt || openedSortedTrades[0].createdAt).getTime();
+    const lastTime = new Date(openedSortedTrades[totalTrades - 1].closedAt || openedSortedTrades[totalTrades - 1].openedAt || openedSortedTrades[totalTrades - 1].createdAt).getTime();
     const daysSpan = Math.max(1, Math.ceil((lastTime - firstTime) / (1000 * 60 * 60 * 24)));
     tradesPerDay = totalTrades / daysSpan;
   }
@@ -380,7 +395,7 @@ export function calculateEquityCurve(
   const timeZone = options.timeZone || "UTC";
   const closedTrades = trades
     .filter((t) => t.status === "closed")
-    .sort((a, b) => new Date(a.openedAt || a.createdAt).getTime() - new Date(b.openedAt || b.createdAt).getTime());
+    .sort(compareClosedTrades);
 
   if (closedTrades.length === 0) return [];
 
@@ -617,6 +632,36 @@ export type ReportSliceType =
   | "account";
 
 /**
+ * Returns a function that extracts the local day index and hour for an ISO date
+ * string in the given timezone, using a single cached formatter.
+ */
+function zonedDayAndHour(timeZone: string): (iso: string) => { day: string; hour: string } {
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "2-digit", hourCycle: "h23" });
+  } catch {
+    formatter = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", hour: "2-digit", hourCycle: "h23" });
+  }
+
+  const dayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+  return (iso: string): { day: string; hour: string } => {
+    const dateObj = new Date(iso);
+    if (isNaN(dateObj.getTime())) return { day: "NaN", hour: "NaN:00" };
+
+    const parts = formatter.formatToParts(dateObj);
+    const weekday = parts.find((p) => p.type === "weekday")?.value;
+    const dayIdx = weekday ? (dayMap[weekday] ?? 0) : 0;
+    const hourStr = parts.find((p) => p.type === "hour")?.value ?? "00";
+    const hour = parseInt(hourStr, 10);
+    return {
+      day: String(dayIdx),
+      hour: `${String(hour).padStart(2, "0")}:00`,
+    };
+  };
+}
+
+/**
  * Aggregates closed trades into a Report slice table.
  */
 export function calculateReportSlice(
@@ -641,6 +686,7 @@ export function calculateReportSlice(
   const isMultiCurrency = currenciesSet.size > 1;
 
   const groupsMap = new Map<string, Trade[]>();
+  const zoned = zonedDayAndHour(timeZone);
 
   closedTrades.forEach((trade) => {
     let keys: string[] = [];
@@ -653,15 +699,11 @@ export function calculateReportSlice(
         keys = [trade.session || "other"];
         break;
       case "dayOfWeek": {
-        const localDate = new Date(trade.openedAt || trade.createdAt);
-        const dayIdx = localDate.getDay(); // 0 = Sun
-        keys = [String(dayIdx)];
+        keys = [zoned(trade.openedAt || trade.createdAt).day];
         break;
       }
       case "entryHour": {
-        const dateObj = new Date(trade.openedAt || trade.createdAt);
-        const hour = dateObj.getHours();
-        keys = [`${String(hour).padStart(2, "0")}:00`];
+        keys = [zoned(trade.openedAt || trade.createdAt).hour];
         break;
       }
       case "direction":
