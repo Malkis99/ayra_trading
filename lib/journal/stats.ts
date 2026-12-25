@@ -124,6 +124,15 @@ export interface ProcessOutcomeMatrix {
 /**
  * Gets a YYYY-MM-DD date string in the specified timezone for an ISO date string or Date object.
  */
+function compareClosedTrades(a: Trade, b: Trade): number {
+  const aClose = new Date(a.closedAt || a.openedAt || a.createdAt).getTime();
+  const bClose = new Date(b.closedAt || b.openedAt || b.createdAt).getTime();
+  if (aClose !== bClose) return aClose - bClose;
+  const aOpen = new Date(a.openedAt || a.createdAt).getTime();
+  const bOpen = new Date(b.openedAt || b.createdAt).getTime();
+  return aOpen - bOpen;
+}
+
 export function getLocalDateString(dateInput: string | Date, timeZone: string = "UTC"): string {
   const dateObj = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
   if (isNaN(dateObj.getTime())) return "1970-01-01";
@@ -154,8 +163,11 @@ export function calculateJournalAnalytics(
   // Filter only closed trades
   const closedTrades = trades.filter((t) => t.status === "closed");
 
-  // Sort trades by openedAt or createdAt ascending
-  const sortedTrades = [...closedTrades].sort(
+  // Sort trades by close time (closedAt -> openedAt -> createdAt) ascending
+  const sortedTrades = [...closedTrades].sort(compareClosedTrades);
+
+  // Separate order by open time for tradesPerDay (unchanged behavior)
+  const openedSortedTrades = [...closedTrades].sort(
     (a, b) => new Date(a.openedAt || a.createdAt).getTime() - new Date(b.openedAt || b.createdAt).getTime()
   );
 
@@ -319,8 +331,8 @@ export function calculateJournalAnalytics(
   // Trades per day across span or period
   let tradesPerDay = 0;
   if (totalTrades > 0) {
-    const firstTime = new Date(sortedTrades[0].openedAt || sortedTrades[0].createdAt).getTime();
-    const lastTime = new Date(sortedTrades[totalTrades - 1].closedAt || sortedTrades[totalTrades - 1].openedAt || sortedTrades[totalTrades - 1].createdAt).getTime();
+    const firstTime = new Date(openedSortedTrades[0].openedAt || openedSortedTrades[0].createdAt).getTime();
+    const lastTime = new Date(openedSortedTrades[totalTrades - 1].closedAt || openedSortedTrades[totalTrades - 1].openedAt || openedSortedTrades[totalTrades - 1].createdAt).getTime();
     const daysSpan = Math.max(1, Math.ceil((lastTime - firstTime) / (1000 * 60 * 60 * 24)));
     tradesPerDay = totalTrades / daysSpan;
   }
@@ -380,7 +392,7 @@ export function calculateEquityCurve(
   const timeZone = options.timeZone || "UTC";
   const closedTrades = trades
     .filter((t) => t.status === "closed")
-    .sort((a, b) => new Date(a.openedAt || a.createdAt).getTime() - new Date(b.openedAt || b.createdAt).getTime());
+    .sort(compareClosedTrades);
 
   if (closedTrades.length === 0) return [];
 
@@ -653,14 +665,41 @@ export function calculateReportSlice(
         keys = [trade.session || "other"];
         break;
       case "dayOfWeek": {
-        const localDate = new Date(trade.openedAt || trade.createdAt);
-        const dayIdx = localDate.getDay(); // 0 = Sun
+        const dateObj = new Date(trade.openedAt || trade.createdAt);
+        let tz = timeZone;
+        let dayIdx = 0;
+        try {
+          const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" }).formatToParts(dateObj);
+          void parts;
+        } catch {
+          tz = "UTC";
+        }
+        // weekday number: use a date constructed in tz
+        const dtf = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", weekday: "short", hourCycle: "h23" });
+        const parts = dtf.formatToParts(dateObj);
+        const weekday = parts.find((p) => p.type === "weekday")?.value;
+        const map: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+        dayIdx = weekday ? (map[weekday] ?? 0) : 0;
+        // fallback day via date if weekday not recognized
+        if (weekday === undefined) {
+          const local = new Date(dateObj.toLocaleString("en-US", { timeZone: tz }));
+          dayIdx = local.getDay();
+        }
         keys = [String(dayIdx)];
         break;
       }
       case "entryHour": {
         const dateObj = new Date(trade.openedAt || trade.createdAt);
-        const hour = dateObj.getHours();
+        let tz = timeZone;
+        try {
+          new Intl.DateTimeFormat("en-US", { timeZone: tz }).format(dateObj);
+        } catch {
+          tz = "UTC";
+        }
+        const dtf = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "2-digit", hourCycle: "h23" });
+        const parts = dtf.formatToParts(dateObj);
+        const hourStr = parts.find((p) => p.type === "hour")?.value ?? "00";
+        const hour = parseInt(hourStr, 10);
         keys = [`${String(hour).padStart(2, "0")}:00`];
         break;
       }
