@@ -5,6 +5,7 @@ import { WORLDS } from './data.js';
 import { AVATARS } from './avatars.js';
 import { buildCandles, trend } from './candles.js';
 import { buildPlanet } from './planet.js';
+import { buildGate } from './gate.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c);
 const vio = C('#6E47D6'), lav = C('#A38AE6'), star = C('#EDE6FF'), deep = C('#4A2BA6');
@@ -116,20 +117,20 @@ const loopLine = (p, a, c, b) => { const m = flowLines(p, a, one, b, c, 1); m.ma
 
 const make = {
   trading(lite, renderer) {
-    const g = new T.Group(), sp = new T.Group(), axis = new T.Group(), core = buildPlanet(renderer, 1.38, lite); g.add(sp, axis); axis.add(core, halo(1.38)); axis.rotation.z = -.20; sp.rotation.set(.16, 0, -.13);
+    const g = new T.Group(), sp = new T.Group(), axis = new T.Group(), gate = buildGate(1.38, lite), core = buildPlanet(renderer, 1.38, lite, gate); g.add(sp, axis, gate.G); g.userData.gate = gate; axis.add(core, halo(1.38)); axis.rotation.z = -.20; sp.rotation.set(.16, 0, -.13);
     // график идёт по орбите: тренд вверх, вниз, снова вверх. Свечи стоят прямо и всегда смотрят на зрителя
     const N = 44, r = 2.85, pr = trend(N, 2), bars = [], y = v => v * .92 + .08, turn = { value: 0 };
     for (let k = 0; k < N; k++) {
       const o = y(pr[k]), e = y(pr[k + 1]), lo = Math.min(o, e) - .012, hi = Math.max(o, e) + .012;
       bars.push({ c: [-(k + .5) / N * 6.28318, 0, r], a: 0, w: .150, d: .150, lo, hi, L: lo - .06 - rnd() * .19, T: hi + .06 + rnd() * .19 });
     }
-    g.add(buildCandles(bars, { lite, bevel: .009, step: .07, face: true, uniforms: { turn }, place: 'uniform float turn;vec3 where(vec3 c,inout vec3 s,out float f){f=1.;float a=c.x+turn;vec3 p=vec3(cos(a)*c.z,c.y,sin(a)*c.z);p.y-=p.z*.16+p.x*.13;return p;}' }));
+    g.add(buildCandles(bars, { lite, bevel: .009, step: .07, face: true, uniforms: { turn, pull: gate.u.pull, pw: gate.u.pw }, place: 'uniform float turn,pull;uniform vec3 pw;vec3 where(vec3 c,inout vec3 s,out float f){f=1.;float a=c.x+turn;vec3 p=vec3(cos(a)*c.z,c.y,sin(a)*c.z);p.y-=p.z*.16+p.x*.13;if(pull>0.){float h=fract(sin(c.x*91.7)*43758.5),e=clamp(pull*2.1-h*1.1,0.,1.);e=e*e*(3.-2.*e);p=mix(p,pw*1.0,e)+cross(pw,p)*sin(e*3.1416)*.42+pw*sin(e*3.1416)*.55;s*=1.-.93*e;}return p;}' }));
     // тонкая линия орбиты
     const [op, oa] = ring(r, 260); for (let i = 0; i < op.length; i += 3) op[i + 1] = -(op[i + 2] * .16 + op[i] * .13); g.add(loopLine(op, oa, '#CFC0FF', .42));
     // пыльца вокруг орбиты
     const D = []; for (let i = 0; i < (lite ? 2600 : 7500); i++) { const r = 1.65 + Math.pow(rnd(), .8) * 3.1, e = rnd(); D.push({ p: [r, (rnd() + rnd() + rnd() - 1.5) * .20 * (r - .9), rnd() * 6.283], s: e > .985 ? .030 : .0115, c: (e < .5 ? vio : e < .85 ? lav : star).toArray() }); }
     sp.add(cloud(D, { move: '{float r=position.x,a=position.z+t*.16/r;p=vec3(cos(a)*r,position.y+.05*sin(a*5.+t*.3+r*3.),sin(a)*r);A=.35+.65*pow(.5+.5*sin(a*3.+r*4.-t*.12),2.);}' }));
-    g.userData.tick = t => { core.rotation.y = t * .09; turn.value = t * .075; }; return g; // планета вправо, свечи влево
+    let was = 0; g.userData.tick = t => { const dt = Math.min(.1, Math.max(0, t - was)); was = t; gate.calm += ((gate.G.visible ? 0 : 1) - gate.calm) * Math.min(1, dt * 3); core.rotation.y += dt * .09 * gate.calm; turn.value += dt * (.075 + .5 * gate.u.pull.value); core.userData.over.forEach(o => { o.visible = gate.u.po.value < .05; }); }; return g; // планета вправо, свечи влево
   },
   academy() {
     const g = new T.Group(); g.add(body(.95, { k: 1.4 }), cloud(skin(.98, 900, .028)));
