@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import type { JournalCloudRemote } from "../remote";
+import { JOURNAL_CLOUD_PAGE_SIZE } from "../config";
+import { JournalCloudError, type JournalCloudRemote } from "../remote";
 import type { JournalCloudReadRow, JournalCloudTable, JournalCloudWriteRow } from "../records";
 
 /**
@@ -11,7 +12,8 @@ import type { JournalCloudReadRow, JournalCloudTable, JournalCloudWriteRow } fro
  * - by default: PGlite (PostgreSQL in memory, one connection for everybody)
  * - with AYRA_TEST_DB_LOCAL_ONLY=1 and a loopback PGHOST: a throw-away database on that server, one connection per device
  *
- * Not covered: PostgREST and supabase-js. The statements below are the ones the Supabase client asks PostgREST for.
+ * Not covered here: PostgREST and supabase-js. The statements below are the ones the Supabase client asks PostgREST for,
+ * page by page, and errors arrive as the same JournalCloudError.
  */
 
 type Rows = Record<string, unknown>[];
@@ -30,6 +32,10 @@ export interface TestCloud {
   dump(table: JournalCloudTable): Promise<string>;
   /** Owner's switch of 0034 (only with `revisions`): refuse old clients' changes of existing records. */
   requireRevisions(userId: string, required: boolean): Promise<void>;
+  /** Owner's own statement, past RLS (what a support person or another program could do to a row). */
+  sql(statement: string, args?: unknown[]): Promise<Rows>;
+  /** Applies 0034, or rolls it back. */
+  migrate(up: boolean): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -45,47 +51,66 @@ export class PostgresJournalRemote implements JournalCloudRemote {
   constructor(private readonly db: Connection, private readonly userId: string) {}
 
   /** One request of the signed-in user: the role and the JWT claim are set for this transaction only. */
-  private request<T>(run: (query: Query) => Promise<T>): Promise<T> {
-    return this.db.tx(async (query) => {
-      await query("SET LOCAL ROLE authenticated");
-      await query("SELECT set_config('request.jwt.claim.sub', $1, true), set_config('TimeZone', 'UTC', true)", [this.userId]);
-      return run(query);
-    });
+  private async request<T>(op: string, run: (query: Query) => Promise<T>): Promise<T> {
+    try {
+      return await this.db.tx(async (query) => {
+        await query("SET LOCAL ROLE authenticated");
+        await query("SELECT set_config('request.jwt.claim.sub', $1, true), set_config('TimeZone', 'UTC', true)", [this.userId]);
+        return run(query);
+      });
+    } catch (e) {
+      throw new JournalCloudError(op, (e as { code?: string }).code, e instanceof Error ? e.message : String(e));
+    }
   }
-  private async read(sql: string, args: unknown[]): Promise<JournalCloudReadRow[]> {
+  private async read(op: string, sql: string, args: unknown[]): Promise<JournalCloudReadRow[]> {
     // to_jsonb gives the times as PostgREST does (ISO text with microseconds), not as a driver's Date
-    return (await this.request((q) => q(`SELECT to_jsonb(r) AS r FROM (${sql}) r`, args))).map((x) => x.r as JournalCloudReadRow);
+    return (await this.request(op, (q) => q(`SELECT to_jsonb(r) AS r FROM (${sql}) r`, args))).map((x) => x.r as JournalCloudReadRow);
   }
 
   async currentUserId() {
     return this.userId;
   }
   async isSyncEnabled(userId: string) {
-    const rows = await this.request((q) => q("SELECT cloud_sync FROM public.user_features WHERE user_id = $1", [userId]));
+    const rows = await this.request("isSyncEnabled", (q) => q("SELECT cloud_sync FROM public.user_features WHERE user_id = $1", [userId]));
     return rows[0]?.cloud_sync === true;
+  }
+  async hasRevisions(userId: string) {
+    const rows = await this.request("hasRevisions", (q) => q("SELECT * FROM public.user_features WHERE user_id = $1", [userId]));
+    return Boolean(rows[0] && "journal_revision_required" in rows[0]);
   }
   async upsert(table: JournalCloudTable, rows: JournalCloudWriteRow[]) {
     if (!rows.length) return { written: [] };
     await this.beforeUpsert?.();
-    const written = await this.request((q) =>
+    // PostgREST sets exactly the columns of the payload, in the INSERT and in DO UPDATE
+    const withRevision = rows.every((r) => r.expected_revision !== undefined);
+    const names = ["id", "data", "device_id", ...(withRevision ? ["expected_revision"] : [])];
+    const written = await this.request(`upsert:${table}`, (q) =>
       q(
-        `INSERT INTO public.${table} (id, data, device_id)
-         SELECT id, data, device_id FROM jsonb_to_recordset($1::jsonb) AS x(id text, data jsonb, device_id text)
-         ON CONFLICT (user_id, id) DO UPDATE SET id = EXCLUDED.id, data = EXCLUDED.data, device_id = EXCLUDED.device_id
-         RETURNING id`,
+        `INSERT INTO public.${table} (${names.join(", ")})
+         SELECT ${names.join(", ")} FROM jsonb_to_recordset($1::jsonb) AS x(id text, data jsonb, device_id text, expected_revision bigint)
+         ON CONFLICT (user_id, id) DO UPDATE SET ${names.map((n) => `${n} = EXCLUDED.${n}`).join(", ")}
+         RETURNING id${withRevision ? ", revision::float8 AS revision" : ""}`,
         [JSON.stringify(rows)]
       )
     );
-    return { written: written.map((r) => String(r.id)) };
+    const ids = written.map((r) => String(r.id));
+    return withRevision ? { written: ids, revisions: Object.fromEntries(written.map((r) => [String(r.id), Number(r.revision)])) } : { written: ids };
   }
-  async fetchByIds(table: JournalCloudTable, ids: string[]) {
-    return this.read(`SELECT id, data, updated_at FROM public.${table} WHERE id = ANY($1::text[])`, [ids]);
+  async fetchByIds(table: JournalCloudTable, ids: string[], withRevision?: boolean) {
+    return this.read(`fetchByIds:${table}`, `SELECT id, data, updated_at${withRevision ? ", revision" : ""} FROM public.${table} WHERE id = ANY($1::text[])`, [ids]);
   }
-  async fetchSince(table: JournalCloudTable, since: string | null) {
-    return this.read(
-      `SELECT id, data, updated_at FROM public.${table} WHERE $1::timestamptz IS NULL OR updated_at > $1::timestamptz ORDER BY updated_at, id`,
-      [since]
-    );
+  async fetchSince(table: JournalCloudTable, since: string | null, withRevision?: boolean) {
+    const out: JournalCloudReadRow[] = [];
+    for (let from = 0; ; from += JOURNAL_CLOUD_PAGE_SIZE) {
+      const page = await this.read(
+        `fetch:${table}`,
+        `SELECT id, data, updated_at${withRevision ? ", revision" : ""} FROM public.${table} WHERE $1::timestamptz IS NULL OR updated_at > $1::timestamptz
+         ORDER BY updated_at, id LIMIT ${JOURNAL_CLOUD_PAGE_SIZE} OFFSET ${from}`,
+        [since]
+      );
+      out.push(...page);
+      if (page.length < JOURNAL_CLOUD_PAGE_SIZE) return out;
+    }
   }
 }
 
@@ -102,6 +127,8 @@ async function install(db: Connection, users: string[], options: TestCloudOption
 }
 const ownerView = (db: Connection) => ({
   dump: async (table: JournalCloudTable) => (await db.tx((q) => q(`SELECT to_jsonb(t)::text AS r FROM public.${table} t`))).map((x) => String(x.r)).join("\n"),
+  sql: (statement: string, args: unknown[] = []) => db.tx((q) => q(statement, args)),
+  migrate: async (up: boolean) => void (await db.exec(readSql(`migrations/0034_journal_revisions${up ? "" : ".down"}`))),
   requireRevisions: async (userId: string, required: boolean) => void (await db.tx((q) => q("UPDATE public.user_features SET journal_revision_required = $2 WHERE user_id = $1", [userId, required]))),
 });
 

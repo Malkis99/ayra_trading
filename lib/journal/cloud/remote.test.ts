@@ -90,6 +90,43 @@ describe("T7b-3 Supabase journal remote", () => {
     expect(calls[1]).toContainEqual({ method: "in", args: ["id", ["tr_2"]] });
   });
 
+  it("revisions (0034): support is read from the row's columns, so a database without them gives no error", async () => {
+    const { client, calls } = mockClient([
+      { data: { user_id: "u1", cloud_sync: true } },
+      { data: { user_id: "u1", cloud_sync: true, journal_revision_required: false } },
+      { data: null },
+      { error: { code: "42501", message: "permission denied" } },
+    ]);
+    const remote = new SupabaseJournalRemote(() => client);
+    expect(await remote.hasRevisions("u1")).toBe(false);
+    expect(await remote.hasRevisions("u1")).toBe(true); // the switch being off does not matter
+    expect(await remote.hasRevisions("u1")).toBe(false);
+    await expect(remote.hasRevisions("u1")).rejects.toMatchObject({ name: "JournalCloudError", code: "42501" });
+    expect(calls[0]).toEqual([
+      { method: "from", args: ["user_features"] },
+      { method: "select", args: ["*"] },
+      { method: "eq", args: ["user_id", "u1"] },
+      { method: "maybeSingle", args: [] },
+    ]);
+  });
+
+  it("revisions (0034): the expected one is sent, the new one comes back; reads ask for it only when told to", async () => {
+    const { client, calls } = mockClient([{ data: [{ id: "tr_1", revision: 8 }] }, {}, {}, {}]);
+    const remote = new SupabaseJournalRemote(() => client);
+    const rows = [7, 0].map((expected_revision, i) => ({ id: `tr_${i + 1}`, data: {}, device_id: null, expected_revision }));
+    expect(await remote.upsert("journal_trades", rows)).toEqual({ written: ["tr_1"], revisions: { tr_1: 8 } });
+    expect(calls[0]).toContainEqual({ method: "upsert", args: [rows, { onConflict: "user_id,id" }] });
+    expect(calls[0]).toContainEqual({ method: "select", args: ["id, revision"] });
+    await remote.fetchByIds("journal_trades", ["tr_1"], true);
+    await remote.fetchSince("journal_trades", null, true);
+    await remote.fetchSince("journal_trades", null);
+    expect(calls.slice(1).map((c) => c.find((x) => x.method === "select")?.args[0])).toEqual([
+      "id, data, updated_at, revision",
+      "id, data, updated_at, revision",
+      "id, data, updated_at",
+    ]);
+  });
+
   it("fetchSince without a cursor reads everything", async () => {
     const { client, calls } = mockClient([{ data: [] }]);
     await new SupabaseJournalRemote(() => client).fetchSince("journal_notes", null);

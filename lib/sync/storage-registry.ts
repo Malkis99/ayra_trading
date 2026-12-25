@@ -32,7 +32,7 @@ export const STORAGE_CONTRACTS: Readonly<Record<string, StorageContract>> = Obje
   ayra_economy_mode: transport, ayra_migration_install: transport, ayra_migration_upload: transport,
   ayra_migration_snapshot: entry("legacy", "legacy-archive"),
   ayra_sync_mode: device, ayra_sync_state: transport, ayra_sync_outbox: transport,
-  ayra_sync_lease: transport, ayra_sync_base: transport, ayra_sync_conflicts: transport,
+  ayra_sync_lease: transport, ayra_sync_base: transport, ayra_sync_revisions: transport, ayra_sync_conflicts: transport,
   ayra_journal_cloud_cursor: transport, ayra_sync_device_id: transport,
   ayra_attachments_in_cloud: transport, ayra_attachments_paused: transport, ayra_attachments_cleanup_day: transport,
   ayra_market_watchlist: market, ayra_market_chart: entry("market", "split-by-field"),

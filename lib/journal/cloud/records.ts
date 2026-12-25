@@ -54,6 +54,8 @@ export interface JournalCloudWriteRow {
   id: string;
   data: AnyRecord;
   device_id: string | null;
+  /** 0034: the revision this change was made from, 0 = «no such record yet». Sent only when the server has revisions. */
+  expected_revision?: number;
 }
 
 /** What the client reads back. */
@@ -61,6 +63,8 @@ export interface JournalCloudReadRow {
   id: string;
   data: AnyRecord;
   updated_at: string;
+  /** 0034: only when it was asked for. */
+  revision?: number;
 }
 
 export type EncodeSkipReason = "tooLarge" | "fromFuture" | "missingUpdatedAt";
