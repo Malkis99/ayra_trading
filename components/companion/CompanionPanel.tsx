@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, CalendarDays, CandlestickChart, Footprints, MapPin, Pin, Pointer, Settings, Sun, Wrench, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/components/ui/cn";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { xpForNextLevel } from "@/lib/game";
 import { formatString } from "@/lib/i18n";
-import { ACCENTS, PAGES, TEXT_ZOOM, wearUnlocked, WINDOW_WIDTH, type CompanionMood, type Edge, type Page, type Ring } from "@/lib/companion/model";
+import { ACCENTS, PAGES, TEXT_ZOOM, wearUnlocked, WINDOW_HEIGHT, WINDOW_WIDTH, type CompanionMood, type Edge, type Page, type Ring } from "@/lib/companion/model";
 import { companionMessages } from "@/lib/companion/messages";
 import { spanText, windowMessages, type WindowMessages } from "@/lib/companion/window-messages";
 import type { Nudge, NudgeAction } from "@/lib/companion/nudges";
@@ -22,6 +22,7 @@ import { DayPage, type DayStage } from "./DayPage";
 import { Companion } from "./Companion";
 import { DiaryPage } from "./DiaryPage";
 import { WeekPage } from "./WeekPage";
+import { BreathTool, ReserveTool } from "./ExtraTools";
 import { GateTab } from "./GateTab";
 import { GuidePage } from "./GuidePage";
 import { MarketPage } from "./MarketPage";
@@ -103,6 +104,8 @@ interface PanelProps {
   onClose: () => void;
   onAction: (a: NudgeAction, n: Nudge) => void;
   onPlaces: (ids: PlaceId[] | "here") => void;
+  /** Something good has just happened. */
+  glad?: boolean;
   /** The person pressed the character: it says something. */
   onTalk?: () => void;
 }
@@ -111,7 +114,7 @@ interface PanelProps {
  * The companion's window: an island at the edge of the screen, as in AYRA Monitor. The page behind stays in use; the
  * person moves the window to any edge, pins it and chooses its colour, size and contents.
  */
-export function CompanionPanel({ store, day, stage, facts, tab, opening, onTab, onClose, onAction, onPlaces, onTalk }: PanelProps) {
+export function CompanionPanel({ store, day, stage, facts, tab, opening, onTab, onClose, onAction, onPlaces, glad, onTalk }: PanelProps) {
   const { lang, showToast } = useApp();
   const { gameState } = useGame();
   const t = companionMessages(lang), w = windowMessages(lang), { settings } = store, win = settings.win;
@@ -122,7 +125,17 @@ export function CompanionPanel({ store, day, stage, facts, tab, opening, onTab, 
   const [fits, setFits] = useState<boolean | null>(null);
   const [talking, setTalking] = useState(true);
   useEffect(() => { setTalking(true); const x = setTimeout(() => setTalking(false), 2600); return () => clearTimeout(x); }, [opening]);
-  useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [tab]);
+  // every page keeps its own place of reading while the window is open; a remark leads to the start of a page
+  const places = useRef(new Map<CompanionTab, number>()), [more, setMore] = useState(false);
+  const look = useCallback(() => { const el = body.current; if (el) setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 8); }, []);
+  useLayoutEffect(() => { if (body.current) body.current.scrollTop = stage ? 0 : places.current.get(tab) ?? 0; look(); }, [tab, stage, look]);
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined" || !body.current) return;
+    const watch = new ResizeObserver(look);
+    watch.observe(body.current);
+    if (body.current.firstElementChild) watch.observe(body.current.firstElementChild);
+    return () => watch.disconnect();
+  }, [look]);
 
   // the keyboard starts inside the window and goes back to where it came from
   useEffect(() => {
@@ -146,7 +159,7 @@ export function CompanionPanel({ store, day, stage, facts, tab, opening, onTab, 
 
   const leave = useCallback(() => { if (!pinned) close.current(); }, [pinned]);
   const hour = Math.floor(facts.minute / 60), hello = t.now.hello[hour < 5 ? 3 : hour < 12 ? 0 : hour < 18 ? 1 : 2];
-  const mood: CompanionMood = tab === "gate" ? (fits ? "done" : "think") : talking ? "talk" : "idle";
+  const mood: CompanionMood = glad ? "done" : tab === "gate" ? (fits ? "done" : "think") : talking ? "talk" : "idle";
   const pages = PAGES.filter((id) => !win.hide.includes(id)), page: Page | null = isTool(tab) ? "tools" : tab === "day" ? "now" : tab === "week" ? "diary" : isSetting(tab) ? null : tab;
   const props: PageProps = { t, w, store, facts, go: onTab, leave, show: (id) => onPlaces([id]) };
   const set = (ok: boolean) => { if (!ok) showToast(t.look.failed); };
@@ -160,7 +173,7 @@ export function CompanionPanel({ store, day, stage, facts, tab, opening, onTab, 
   };
   return (
     <div className={cn(styles.frame, styles[drag.edge])} data-testid="companion-frame" data-edge={drag.edge} data-companion>
-      <section ref={box} role="dialog" aria-labelledby="companion-window-name" tabIndex={-1} data-testid="companion-panel" style={{ ...accentStyle(win.accent), ...drag.style, width: phone ? "100%" : `min(100%, ${WINDOW_WIDTH[win.width]}px)`, maxHeight: phone ? "84dvh" : "min(760px, 100%)", ...(phone && { margin: "0 -14px", width: "100vw", flexShrink: 0 }) }}
+      <section ref={box} role="dialog" aria-labelledby="companion-window-name" tabIndex={-1} data-testid="companion-panel" style={{ ...accentStyle(win.accent), ...drag.style, width: phone ? "100%" : `min(calc(100vw - 28px), ${WINDOW_WIDTH[win.width]}px)`, height: phone ? "84dvh" : `min(${WINDOW_HEIGHT[win.height]}px, calc(100dvh - 28px))`, ...(phone && { margin: "0 -14px", width: "100vw", flexShrink: 0 }) }}
         className={cn(styles.island, styles.open, win.glass && styles.glass, drag.moving && styles.moving, "focus:outline-none")}>
         <span aria-hidden="true" className={styles.ear} />
         <header onPointerDown={(e) => { if (!(e.target as Element).closest("button")) drag.onPointerDown(e); }} title={phone ? undefined : w.head.move} className={cn("flex shrink-0 gap-3 px-3.5 pb-2 pt-3", !phone && styles.grab)} data-testid="companion-head">
@@ -176,7 +189,7 @@ export function CompanionPanel({ store, day, stage, facts, tab, opening, onTab, 
               {!phone && <IconButton label={w.head.pin} on={win.pin} onClick={() => set(store.updateWindow({ pin: !win.pin }))} data-testid="companion-pin"><Pin size={16} aria-hidden="true" /></IconButton>}
               <IconButton label={t.close} onClick={onClose}><X size={17} aria-hidden="true" /></IconButton>
             </div>
-            <p className="break-words font-semibold leading-snug" aria-live="polite">{tab === "look" ? t.about[settings.skin] : opening ?? formatString(hello, { name: gameState.name })}</p>
+            <p className="min-h-[2.75em] break-words font-semibold leading-snug" aria-live="polite">{tab === "look" ? t.about[settings.skin] : opening ?? formatString(hello, { name: gameState.name })}</p>
             {gauges.length > 0 && <ul className="mt-2 flex gap-3 md:gap-5" data-testid="companion-rings">{gauges.map((g) => <li key={g.id} className="w-[52px]" data-ring={g.id}><Gauge value={g.value} text={g.text} label={g.label} tone={g.tone} /></li>)}</ul>}
           </div>
         </header>
@@ -184,17 +197,18 @@ export function CompanionPanel({ store, day, stage, facts, tab, opening, onTab, 
           {pages.map((id) => {
             const Icon = ICONS[id], on = page === id;
             return (
-              <button key={id} type="button" role="tab" id={`companion-tab-${id}`} aria-selected={on} aria-controls={on ? `companion-panel-${id}` : undefined} aria-label={w.pages[id]} title={w.pages[id]} tabIndex={on || (!page && id === pages[0]) ? 0 : -1} onClick={() => onTab(id)}
+              <button key={id} type="button" role="tab" id={`companion-tab-${id}`} aria-selected={on} aria-controls={on ? `companion-panel-${id}` : undefined} aria-label={w.pages[id]} title={w.pages[id]} tabIndex={on || (!page && id === pages[0]) ? 0 : -1} onClick={() => (tab === id ? body.current?.scrollTo?.({ top: 0 }) : onTab(id))}
                 className={cn("flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-semibold transition-colors md:h-8", ring, on ? "bg-pri text-white" : "flex-1 bg-s1 text-mu hover:bg-s2 hover:text-tx md:max-w-[40px]")}>
                 <Icon size={16} className="shrink-0" aria-hidden="true" />{on && <span className="truncate">{w.pages[id]}</span>}
               </button>
             );
           })}
         </div>
-        <div ref={body} className={cn(styles.scroll, "min-h-0 flex-1 px-3 pb-3.5")}>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={body} onScroll={(e) => { places.current.set(tab, e.currentTarget.scrollTop); look(); }} data-testid="companion-body" className={cn(styles.scroll, "min-h-0 flex-1 pb-3.5 pl-3 pr-3 md:pr-1.5")}>
           <div role={page ? "tabpanel" : undefined} id={page ? `companion-panel-${page}` : undefined} aria-labelledby={page ? `companion-tab-${page}` : undefined} style={{ zoom: TEXT_ZOOM[win.text] }} data-tab={tab}>
             {(isTool(tab) || tab === "day" || tab === "week") && <button type="button" onClick={() => onTab(tab === "day" ? "now" : tab === "week" ? "diary" : "tools")} className={cn("mb-2 flex min-h-[44px] items-center gap-2 rounded-sm pr-2 font-semibold md:min-h-[30px]", ring)}><ArrowLeft size={16} className="text-mu" aria-label={w.head.back} />{tab === "day" ? dayMessages(lang).title : tab === "week" ? insightMessages(lang).title : w.tools.names[tab]}</button>}
-            {tab === "now" && <NowTab t={t} store={store} facts={facts} onAction={onAction} onClose={leave} day={day} onDay={() => onTab("day")} />}
+            {tab === "now" && <NowTab t={t} w={w} store={store} facts={facts} onAction={onAction} onClose={leave} day={day} onDay={() => onTab("day")} />}
             {tab === "day" && <DayPage key={`${store.owner}|${day.date}`} {...props} day={day} asked={stage} />}
             {tab === "market" && <MarketPage {...props} />}
             {tab === "diary" && <DiaryPage {...props} />}
@@ -208,8 +222,12 @@ export function CompanionPanel({ store, day, stage, facts, tab, opening, onTab, 
             {tab === "alarm" && <AlarmTool {...props} />}
             {tab === "focus" && <FocusTool {...props} />}
             {tab === "reminders" && <RemindersTab t={t} store={store} facts={facts} />}
+            {tab === "reserve" && <ReserveTool {...props} />}
+            {tab === "breath" && <BreathTool {...props} />}
             {isSetting(tab) && <SettingsPages {...props} tab={tab} />}
           </div>
+        </div>
+        <span aria-hidden="true" className={styles.more} style={{ opacity: more ? 1 : 0 }} data-testid="companion-more" data-on={more} />
         </div>
         <span aria-hidden="true" className={styles.ear} />
       </section>

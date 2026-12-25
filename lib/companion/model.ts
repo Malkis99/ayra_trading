@@ -39,6 +39,8 @@ export const ACCENTS = {
 export type Accent = keyof typeof ACCENTS;
 export const ACCENT_IDS = Object.keys(ACCENTS) as Accent[];
 export const WINDOW_WIDTH = { s: 380, m: 434, l: 500 } as const;
+/** The window keeps this height on every page; what does not fit is scrolled inside. */
+export const WINDOW_HEIGHT = { s: 540, m: 660, l: 780 } as const;
 export const TEXT_ZOOM = { s: 0.92, m: 1, l: 1.12 } as const;
 export type Step = keyof typeof WINDOW_WIDTH;
 export const STEPS = Object.keys(WINDOW_WIDTH) as Step[];
@@ -55,6 +57,7 @@ export interface CompanionWindow {
   /** Place along the edge: 0 is its start, 1 its end. */
   along: number;
   width: Step;
+  height: Step;
   text: Step;
   accent: Accent;
   glass: boolean;
@@ -64,7 +67,7 @@ export interface CompanionWindow {
   /** Pages and rings the person took away. */
   hide: (Page | Ring)[];
 }
-export const DEFAULT_WINDOW: CompanionWindow = { edge: "right", along: 1, width: "m", text: "m", accent: "violet", glass: false, pin: false, closed: "handle", hide: [] };
+export const DEFAULT_WINDOW: CompanionWindow = { edge: "right", along: 1, width: "m", height: "m", text: "m", accent: "violet", glass: false, pin: false, closed: "handle", hide: [] };
 
 export const REMINDER_LIMIT = 12;
 export const REMINDER_TEXT = 80;
@@ -140,7 +143,7 @@ export function normalizeWindow(raw: unknown): CompanionWindow {
   const known = [...PAGES, ...RINGS] as (Page | Ring)[];
   const hide = known.filter((id) => Array.isArray(v.hide) && v.hide.includes(id));
   return {
-    edge: oneOf(EDGES, v.edge, d.edge), along: share(v.along, d.along), width: oneOf(STEPS, v.width, d.width), text: oneOf(STEPS, v.text, d.text), accent: oneOf(ACCENT_IDS, v.accent, d.accent),
+    edge: oneOf(EDGES, v.edge, d.edge), along: share(v.along, d.along), width: oneOf(STEPS, v.width, d.width), height: oneOf(STEPS, v.height, d.height), text: oneOf(STEPS, v.text, d.text), accent: oneOf(ACCENT_IDS, v.accent, d.accent),
     glass: bool(v.glass, d.glass), pin: bool(v.pin, d.pin), closed: oneOf(CLOSED, v.closed, d.closed),
     // a window without a single page could not be used
     hide: PAGES.every((id) => hide.includes(id)) ? hide.filter((id) => id !== "now") : hide,

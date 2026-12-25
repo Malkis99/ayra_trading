@@ -12,6 +12,7 @@ import { changeEntry } from "@/lib/companion/desk";
 import { companionMessages } from "@/lib/companion/messages";
 import { isOwn, LATER_MS, markDone, markSaid, pickNudge, type Nudge, type NudgeAction } from "@/lib/companion/nudges";
 import { findPlace, isHere, partOf, PLACES, tourOf, type PlaceId } from "@/lib/companion/places";
+import { isBack, reactionTo, type Pulse } from "@/lib/companion/reactions";
 import { hush, speak } from "@/lib/companion/speech";
 import { useCompanion } from "@/lib/companion/use-companion";
 import { useCompanionFacts } from "@/lib/companion/use-facts";
@@ -27,11 +28,13 @@ import { accentStyle, ClosedEdge, CompanionPanel } from "./CompanionPanel";
 import { companionName, NudgeActions, nudgeText } from "./NudgeParts";
 import { chip, ChipButton } from "./parts";
 import { isPhone } from "./screen";
-import { onCompanionAsk, type CompanionTab } from "./ui-event";
+import { isOpenKeys, onCompanionAsk, type CompanionTab } from "./ui-event";
 import { Walker } from "./Walker";
 
 /** A page settles first; then the companion may say something. */
 const FIRST_WORD_MS = 5000;
+/** A form or a dialog closes first; then the companion answers to what was saved. */
+const ANSWER_MS = 700;
 const SOFT_BUBBLE_MS = 25_000, THOUGHT_MS = 9000;
 /** A page is looked at for a while before the companion offers to show it around. */
 const OFFER_MS = 45_000;
@@ -110,7 +113,13 @@ export function CompanionDock() {
   const busy = () => { const l = latest.current; return !!(l.bubble || l.guide || l.tab) || document.visibilityState === "hidden" || !!document.querySelector('[role="dialog"]'); };
   useEffect(() => {
     if (!awake || !facts || quiet || busy()) return;
-    const l = latest.current, next = pickNudge(l.settings, l.state, facts);
+    const l = latest.current;
+    // after days away a calm word comes first; it counts as said, so soft reminders wait for their usual gap
+    if (l.settings.on && l.settings.talks && !isPhone() && l.state.met && l.state.mute !== facts.day && isBack(l.state.last, facts.now) && updateState((s) => ({ ...s, last: facts.now }))) {
+      setThought({ text: formatString(windowMessages(l.lang).back, { name: l.name }) });
+      return react("talk", 3600);
+    }
+    const next = pickNudge(l.settings, l.state, facts);
     if (!next || !updateState((s) => markSaid(s, next, facts))) return; // unsaved memory would repeat the same words
     setThought(null);
     // on a phone a bubble covers the page: only what the person asked for, or a loss limit, opens one; the rest is a dot
@@ -131,6 +140,26 @@ export function CompanionDock() {
     const timer = setTimeout(() => setThought(null), thought.offer ? SOFT_BUBBLE_MS : THOUGHT_MS);
     return () => clearTimeout(timer);
   }, [thought, hovered]);
+
+  // it answers to what has really happened: a closed day, a whole checklist, a recorded trade
+  const seen = useRef<{ owner: string; pulse: Pulse } | null>(null), answer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(answer.current), []);
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = facts && { owner, pulse: facts.pulse };
+    if (!facts || !was || was.owner !== owner || !awake) return;
+    const id = reactionTo(was.pulse, facts.pulse, Date.now());
+    if (!id) return;
+    clearTimeout(answer.current);
+    answer.current = setTimeout(() => {
+      const l = latest.current, c = windowMessages(l.lang);
+      react("done", 3200);
+      if (!l.settings.talks || quiet || l.state.mute === facts.day || AppStorage.getActiveSpaceId() !== owner) return;
+      const text = [formatString(c.react[id][COMPANION_MANNERS.indexOf(l.settings.manner)], { level: facts.pulse.level }), id === "closed" && facts.pulse.planDays > 1 && `${formatString(c.planDays, { n: facts.pulse.planDays })}.`].filter(Boolean).join(" ");
+      if (l.tab) return setOpening(text);
+      if (l.settings.on && !busy() && !isPhone()) setThought({ text }); // on a phone the figure is glad without covering the page
+    }, ANSWER_MS);
+  }, [facts, owner, awake, quiet, react]);
 
   // its own words: an offer to show a new page once, and a thought now and then. Never over the page of a phone.
   const part = partOf(pathname), spoken = useRef(-1);
@@ -200,6 +229,20 @@ export function CompanionDock() {
     show(place ? [place] : []);
   };
 
+  const ready = !!facts;
+  useEffect(() => {
+    if (!ready) return;
+    const key = (e: KeyboardEvent) => {
+      const at = e.target as HTMLElement | null, l = latest.current;
+      // typing outside the window stays typing: on some keyboards these keys make a letter
+      if (!isOpenKeys(e) || e.defaultPrevented || (at?.closest?.("input,textarea,select,[contenteditable='true']") && !at.closest("[data-companion]")) || document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      if (l.tab) { setTab(null); setStage(null); } else { setOpening(null); open(lastTab.current); }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [ready, open]);
+
   if (!facts) return null;
   const mine = companionName(t, settings), wear = wearUnlocked(settings.wear, gameState.level) ? settings.wear : "none";
   const night = facts.minute >= 23 * 60 || facts.minute < 6 * 60;
@@ -246,7 +289,7 @@ export function CompanionDock() {
         )}
       </div>
       {settings.on && tab === null && <ClosedEdge store={store} facts={facts} onOpen={() => { setOpening(null); open(lastTab.current); }} />}
-      {tab && <CompanionPanel store={store} day={day} stage={stage} facts={facts} tab={tab} onTab={(next) => { setOpening(null); setStage(null); open(next); }} opening={typeof opening === "string" ? opening : opening && nudgeText(t, opening, settings, gameState.name)} onClose={() => { setTab(null); setStage(null); }} onAction={act} onPlaces={(ids) => (ids === "here" ? tour() : show(ids))} onTalk={() => setOpening(thoughtNow())} />}
+      {tab && <CompanionPanel store={store} day={day} stage={stage} facts={facts} tab={tab} onTab={(next) => { setOpening(null); setStage(null); open(next); }} opening={typeof opening === "string" ? opening : opening && nudgeText(t, opening, settings, gameState.name)} onClose={() => { setTab(null); setStage(null); }} onAction={act} onPlaces={(ids) => (ids === "here" ? tour() : show(ids))} glad={flash === "done"} onTalk={() => setOpening(thoughtNow())} />}
       <AlarmBell store={store} onDone={() => react("done", 2600)} />
     </>
   );

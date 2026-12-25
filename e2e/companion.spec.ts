@@ -252,6 +252,7 @@ for (const lang of ["ru", "en"] as const) for (const width of [360, 1440]) {
     // a place of another page: a real link, then the same finger there
     await page.getByTestId("companion-open").click();
     await panel.locator("#companion-tab-guide").click();
+    await panel.locator('[data-part="/journal"]').click();
     await panel.locator('[data-place="plan"]').click();
     await page.waitForURL("**/journal?tab=plan");
     await expect(async () => { await pass(page, 1500); await expect(bubble).toContainText(w.guide.places.plan[1], { timeout: 500 }); }).toPass({ timeout: 20_000 });
@@ -538,3 +539,100 @@ for (const [lang, width] of [["ru", 360], ["en", 1440]] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+// COMPANION-07: one window of one size, and the new helpers in it
+for (const [lang, width] of [["ru", 360], ["ru", 1440], ["en", 360], ["en", 1440]] as const) {
+  const w = lang === "ru" ? windowRu : windowEn;
+  test(`One window ${lang} ${width}: every page has the same size and scrolls inside`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await open(page, lang, width);
+    await page.getByTestId("companion-open").click();
+    const panel = page.getByTestId("companion-panel"), body = panel.getByTestId("companion-body");
+    await page.clock.runFor(1000);
+    const box = () => panel.evaluate((el) => { const r = el.getBoundingClientRect(), t = el.querySelector('[role="tablist"]')!.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, t.top].map(Math.round); });
+    const first = await box();
+    expect(first[1]).toBeGreaterThanOrEqual(0);
+    expect(first[1] + first[3]).toBeLessThanOrEqual((width < 768 ? 800 : 900) + 1);
+    for (const id of ["market", "diary", "calendar", "tools", "guide", "now"] as const) {
+      await panel.locator(`#companion-tab-${id}`).click();
+      expect(await box(), id).toEqual(first);
+      expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${id} is not wider`).toBe(true);
+    }
+    // what does not fit is reached by scrolling, and the place is kept while the window is open
+    const more = panel.getByTestId("companion-more");
+    await expect(more).toHaveAttribute("data-on", "true");
+    await body.hover();
+    await page.mouse.wheel(0, 150);
+    await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+    const at = await body.evaluate((el) => el.scrollTop);
+    await panel.locator("#companion-tab-guide").click();
+    expect(await body.evaluate((el) => el.scrollTop)).toBe(0);
+    await panel.locator("#companion-tab-now").click();
+    expect(await body.evaluate((el) => el.scrollTop)).toBe(at);
+    await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(more).toHaveAttribute("data-on", "false");
+    await panel.locator("#companion-tab-now").click();
+    expect(await body.evaluate((el) => el.scrollTop)).toBe(0);
+    // tools and settings are the same window too
+    for (const id of ["reserve", "breath", "list"] as const) {
+      await tool(panel, id);
+      expect(await box(), id).toEqual(first);
+      if (id === "reserve") {
+        await panel.getByTestId("companion-reserve-risk").fill("10");
+        await expect(panel.getByTestId("companion-reserve")).toContainText("27.1%"); // 1 − 0.9³
+      }
+      if (id === "breath") {
+        const breath = panel.getByTestId("companion-breath");
+        await panel.getByTestId("companion-breath-start").click();
+        await page.clock.runFor(1000);
+        await expect(breath).toHaveAttribute("data-state", "in");
+        await page.clock.runFor(4000);
+        await expect(breath).toHaveAttribute("data-state", "out");
+      }
+      await fits(page);
+      await shot(page, `one-${id}-${lang}-${width}`);
+      if (id === "breath") { await page.clock.runFor(56_000); await expect(panel.getByTestId("companion-breath")).toHaveAttribute("data-state", "over"); }
+    }
+    // the whole checklist is ticked: the companion notices
+    const list = panel.getByTestId("companion-checklist");
+    for (const item of await list.getByRole("checkbox").all()) { await item.click(); await expect(item).toBeChecked(); }
+    await page.clock.runFor(1500);
+    await expect(panel).toContainText(w.react.list[0]);
+    await panel.getByTestId("companion-settings-open").click();
+    expect(await box(), "settings").toEqual(first);
+    // a quick entry of today is the same entry in the calendar
+    await panel.locator("#companion-tab-now").click();
+    const quick = panel.getByTestId("companion-quick");
+    await quick.getByTestId("companion-entry-text").fill("DXY 1");
+    await quick.getByTestId("companion-entry-text").press("Enter");
+    await expect(quick.getByTestId("companion-entry")).toContainText("DXY 1");
+    await quick.scrollIntoViewIfNeeded();
+    await shot(page, `one-now-${lang}-${width}`);
+    await panel.locator("#companion-tab-calendar").click();
+    await expect(panel.getByTestId("companion-entry")).toContainText("DXY 1");
+    await panel.locator("#companion-tab-guide").click();
+    await panel.locator('[data-part="/journal"]').click();
+    await shot(page, `one-guide-${lang}-${width}`);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("One window: its height is a choice, and the keyboard opens and closes it", async ({ page }) => {
+  await open(page, "ru", 1440);
+  await expect(page.getByTestId("companion-open")).toBeVisible();
+  const panel = page.getByTestId("companion-panel");
+  await page.keyboard.press("Alt+KeyA");
+  await expect(panel).toBeVisible();
+  const height = () => panel.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  expect(await height()).toBe(660);
+  await panel.getByTestId("companion-settings-open").click();
+  await panel.locator('[data-section="window"]').click();
+  await panel.getByRole("group", { name: windowRu.settings.height }).or(panel.getByRole("radiogroup", { name: windowRu.settings.height })).getByText(windowRu.steps.l).click();
+  await expect.poll(height).toBe(780);
+  await shot(page, "one-window-setting");
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await expect.poll(height).toBe(572); // a low screen: the window still fits
+  await page.keyboard.press("Alt+KeyA");
+  await expect(panel).toHaveCount(0);
+});

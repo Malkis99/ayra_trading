@@ -187,6 +187,7 @@ export function DayPage({ w, facts, go, leave, day, asked }: PageProps & { day: 
     <>
       <section aria-label={m.stages.intra} className={cn(block, "space-y-2.5", words.length > 0 && "border-l-[3px] border-vi")}>
         <div role="status" className="space-y-1 text-sm" data-testid="companion-day-words">{(words.length ? words : [m.intra.calm]).map((x) => <p key={x}>{x}</p>)}</div>
+        {words.length > 0 && <ChipButton onClick={() => go("breath")} data-testid="companion-day-breath">{w.tools.names.breath}</ChipButton>}
         <dl className="space-y-1.5">
           {row(m.intra.trades, cap ? formatString(m.intra.used, { used: facts.tradesToday, max: cap }) : String(facts.tradesToday), !!cap && facts.tradesToday > cap)}
           {row(m.intra.loss, !loss ? m.intra.noLimit : loss.used === null ? m.intra.unknown : formatString(m.intra.used, { used: `${num(loss.used)}${unit}`, max: `${num(loss.limit.value)}${unit}` }), (loss?.pct ?? 0) >= 80)}

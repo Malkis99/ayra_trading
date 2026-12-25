@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { AlarmClock, BookOpen, Calculator, CalendarDays, CandlestickChart, Copy, Delete, ListChecks, MapPin, NotebookPen, PlusCircle, Repeat, Scale, Search, Settings, Timer, Trash2, type LucideIcon } from "lucide-react";
+import { AlarmClock, BookOpen, Calculator, CalendarDays, CandlestickChart, Copy, Delete, ListChecks, ListTodo, MapPin, NotebookPen, PlusCircle, Repeat, Scale, Search, Settings, ShieldHalf, Timer, Trash2, Wind, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Input, Toggle, toLocalDateTime } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -18,7 +18,7 @@ import { spanText } from "@/lib/companion/window-messages";
 import { block, cash, chip, ChipButton, Gauge, Head, IconButton, newId, Pick, ring, type PageProps } from "./parts";
 
 const TILES: [keyof PageProps["w"]["tools"]["names"], LucideIcon][] = [
-  ["gate", ListChecks], ["risk", Scale], ["calc", Calculator], ["alarm", AlarmClock], ["focus", Timer], ["reminders", Repeat], ["trade", PlusCircle], ["note", NotebookPen], ["diary", BookOpen], ["calendar", CalendarDays], ["market", CandlestickChart], ["settings", Settings],
+  ["gate", ListChecks], ["risk", Scale], ["reserve", ShieldHalf], ["list", ListTodo], ["calc", Calculator], ["alarm", AlarmClock], ["focus", Timer], ["breath", Wind], ["reminders", Repeat], ["trade", PlusCircle], ["note", NotebookPen], ["diary", BookOpen], ["calendar", CalendarDays], ["market", CandlestickChart], ["settings", Settings],
 ];
 const field = "min-h-[44px] w-full min-w-0 rounded-sm border border-edge bg-field px-3 text-base text-tx placeholder:text-mu focus:border-vi focus:outline-none md:min-h-[36px] md:text-[13px]";
 
@@ -31,7 +31,7 @@ export function ToolsPage({ w, store, go, leave, show }: PageProps) {
   const places = q ? PLACE_IDS.filter((id) => has(...w.guide.places[id])) : [];
   const open = (id: (typeof TILES)[number][0]) => {
     if (id === "trade" || id === "note") { leave(); return id === "trade" ? setAddTradeModalOpen(true) : setNoteModalOpen(true); }
-    go(id === "settings" ? "look" : id);
+    go(id === "settings" ? "look" : id === "list" ? "day" : id);
   };
   const timer = store.desk.timer;
   return (

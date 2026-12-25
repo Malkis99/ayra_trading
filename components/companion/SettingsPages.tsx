@@ -12,7 +12,7 @@ import { setMute } from "@/lib/companion/nudges";
 import { speak } from "@/lib/companion/speech";
 import { CompanionLook } from "./CompanionLook";
 import { block, ChipButton, Head, Pick, ring, type PageProps } from "./parts";
-import { SETTING_TABS, type SettingTab } from "./ui-event";
+import { OPEN_KEYS, SETTING_TABS, type SettingTab } from "./ui-event";
 import { reducedMotion } from "./screen";
 
 const NAMES = { look: "pet", settings: "talk", window: "window", data: "data" } as const satisfies Record<SettingTab, string>;
@@ -62,6 +62,8 @@ export function SettingsPages(props: PageProps & { tab: SettingTab }) {
           <div className={cn(block, "space-y-3")}>
             <div role="group" aria-label={n.accent}><p className="mb-1.5 text-xs font-semibold" aria-hidden="true">{n.accent}</p><div className="flex gap-2.5">{ACCENT_IDS.map((id) => <button key={id} type="button" aria-label={w.accents[id]} title={w.accents[id]} aria-pressed={win.accent === id} onClick={() => put({ accent: id })} data-accent={id} style={{ background: `rgb(${ACCENTS[id][0]})` }} className={cn("h-11 w-11 rounded-full border-[3px] md:h-9 md:w-9", ring, win.accent === id ? "border-tx" : "border-transparent")} />)}</div></div>
             <Segmented<Step> label={n.width} value={win.width} onChange={(width) => put({ width })} options={STEPS.map((value) => ({ value, label: w.steps[value], tone: "neutral" }))} />
+            <div className="max-md:hidden"><Segmented<Step> label={n.height} value={win.height} onChange={(height) => put({ height })} options={STEPS.map((value) => ({ value, label: w.steps[value], tone: "neutral" }))} /></div>
+            <p className="text-xs text-mu">{n.heightHint}</p>
             <Segmented<Step> label={n.text} value={win.text} onChange={(text) => put({ text })} options={STEPS.map((value) => ({ value, label: w.steps[value], tone: "neutral" }))} />
             <Toggle label={n.glass} checked={win.glass} onChange={(glass) => put({ glass })} />
           </div>
@@ -70,6 +72,7 @@ export function SettingsPages(props: PageProps & { tab: SettingTab }) {
             <div role="group" aria-label={n.pages}><Head>{n.pages}</Head><div className="mt-1 flex flex-wrap gap-1.5">{PAGES.map((id) => <Pick key={id} on={!win.hide.includes(id)} onClick={() => hide(id)} className={win.hide.includes(id) ? "bg-s2 text-mu" : ""}>{w.pages[id]}</Pick>)}</div></div>
             <div role="group" aria-label={n.rings}><Head>{n.rings}</Head><div className="mt-1 flex flex-wrap gap-1.5">{RINGS.map((id) => <Pick key={id} on={!win.hide.includes(id)} onClick={() => hide(id)} className={win.hide.includes(id) ? "bg-s2 text-mu" : ""}>{w.rings[id]}</Pick>)}</div></div>
           </div>
+          <p className="flex items-center justify-between gap-3 px-1 text-xs text-mu max-md:hidden">{n.keys}<kbd className="rounded-sm bg-s2 px-2 py-1 font-sans font-semibold text-tx">{OPEN_KEYS}</kbd></p>
           <ChipButton onClick={() => put(DEFAULT_WINDOW)}>{n.reset}</ChipButton>
         </div>
       )}
