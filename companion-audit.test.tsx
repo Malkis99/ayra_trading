@@ -39,6 +39,7 @@ const account = { id: "a1", name: "Main", type: "personal", currency: "USD", sta
 const facts = (p: Partial<CompanionFacts> = {}): CompanionFacts => ({
   now: NOW, day: "2026-12-23", zone: "UTC", minute: 720, weekday: 2, trading: true, rest: false, hasPlan: true, unreviewed: 0, questsOpen: 0, questsDone: 0, questsTotal: 3, limitPct: null, session: null, news: null, nearNews: null, newsStatus: "ready",
   tradesToday: 0, journalDay: "2026-12-23", planLoss: null, openSessions: [], sessionIds: [], ...p,
+  pulse: { day: "2026-12-23", status: null, listDone: false, trades: 0, made: 0, reviewed: 0, questsDone: 0, questsTotal: 3, level: 1, planDays: 0, ...p.pulse },
 });
 const reminder = { id: "r1", text: "Вода", at: "11:00", days: [] };
 const settings = (p: Partial<CompanionSettings> = {}): CompanionSettings => ({ ...DEFAULT_COMPANION, ...p });

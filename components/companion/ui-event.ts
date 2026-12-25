@@ -2,7 +2,7 @@ import type { PlaceId } from "@/lib/companion/places";
 import type { Page } from "@/lib/companion/model";
 
 /** Opens the companion's window from any place (the figure on the pages, the profile stage, the wardrobe). */
-export const TOOL_TABS = ["gate", "risk", "calc", "alarm", "focus", "reminders"] as const;
+export const TOOL_TABS = ["gate", "risk", "calc", "alarm", "focus", "reminders", "reserve", "breath"] as const;
 export type ToolTab = (typeof TOOL_TABS)[number];
 export const SETTING_TABS = ["look", "settings", "window", "data"] as const;
 export type SettingTab = (typeof SETTING_TABS)[number];
@@ -10,6 +10,10 @@ export type SettingTab = (typeof SETTING_TABS)[number];
 export type CompanionTab = Page | "day" | "week" | ToolTab | SettingTab;
 export const isTool = (tab: CompanionTab): tab is ToolTab => (TOOL_TABS as readonly string[]).includes(tab);
 export const isSetting = (tab: CompanionTab): tab is SettingTab => (SETTING_TABS as readonly string[]).includes(tab);
+
+/** Opens and closes the window, by the place of the key, so it is the same in every keyboard layout. */
+export const OPEN_KEYS = "Alt + A";
+export const isOpenKeys = (e: KeyboardEvent) => e.altKey && e.code === "KeyA" && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat;
 
 /** What is asked: a page of the window, or a place of the site to point at. */
 export type CompanionAsk = { tab: CompanionTab } | { places: PlaceId[] };
