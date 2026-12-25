@@ -13,6 +13,7 @@ import { AGENTS, WORLDS, STATS, titleFor, xpNext, EN, L } from './data.js';
 // Сцена живёт сама по себе или внутри сайта AYRA Trading (?host=1): тогда вход и персонаж приходят от сайта.
 // Пароль сцена не видит никогда: форму показывает сайт, сюда приходят только имя, уровень и характеристики.
 const HOST = new URLSearchParams(location.search).get('host') === '1' && window.parent !== window;
+const BACK = WORLDS.find(w => w.enter && w.key === new URLSearchParams(location.search).get('from')); // вернулись с сайта этого мира
 const tell = type => { if (HOST) window.parent.postMessage({ ayra: type }, location.origin); };
 
 const $ = i => document.getElementById(i), V = (x, y, z) => new T.Vector3(x, y, z);
@@ -95,7 +96,7 @@ function go(v) {
   if (v !== 'core' && S.open) toggleOpen();
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.v === v; b.setAttribute('aria-current', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm ? 'auto' : 'smooth' }); });
   if (v === 'me') passport(); else if (WORLDS.some(w => w.key === v)) worldPanel(v); else hide();
-  if (!calm && !tunnel && WORLDS.some(w => w.key === v && w.enter)) setTimeout(tube, first ? 600 : S.dur * 1000 + 200); // готовим тоннель заранее
+  if (!calm && !tunnel && WORLDS.some(w => w.key === v && w.enter)) setTimeout(tube, first ? (BACK ? 3600 : 600) : S.dur * 1000 + 200); // готовим тоннель заранее
   document.body.dataset.v = v; $('enter').classList.toggle('off', v !== 'core'); $('enter').textContent = enterText();
   $('open').style.display = $('grow').style.display = v === 'core' ? '' : 'none'; team(); chime(v);
 }
@@ -284,9 +285,13 @@ function warpFrame(dt) {
   if (q.go) { u.light.value = damp(u.light.value, 1, 1.6, dt); if (t - q.go > .7) { if (!q.out) { document.body.classList.add('through'); tell('opening'); if (!HOST) openSite(); } q.out += dt / 1.75; const e = q.out; last.uniforms.ex.value = .012 + 1.75 * (.12 * e + .88 * e ** 2.7); if (e >= 1) arrive(); } }
 }
 function arrive() { S.warp.done = true; document.body.classList.add('there'); tell('done'); }
+function comeBack(w) { // у самой планеты, затем плавно назад
+  if (calm) return; S.from = { p: w.v.clone().addScaledVector(S.fit.p.clone().sub(w.v).normalize(), 2.05), l: w.v.clone() }; S.k = 0; S.dur = 2.6; cam.position.copy(S.from.p);
+  $('panel').classList.remove('on'); setTimeout(() => S.view === w.key && !S.warp && $('panel').classList.add('on'), BACK ? 2400 : 1900);
+}
 function backHome() { // только в примере: вернуться во Вселенную
   S.warp?.g?.reset(); S.warp = null; bloom.strength = glow; warp.enabled = false; seen.enabled = clean.enabled = true; last.uniforms.ex.value = 0; warp.uniforms.mx.value = warp.uniforms.dash.value = warp.uniforms.light.value = 0; cam.fov = FOV; cam.updateProjectionMatrix();
-  document.body.classList.remove('warp', 'through', 'there'); $('site').hidden = true; S.view = ''; S.from = null; go('trading'); lastT = performance.now(); requestAnimationFrame(loop);
+  document.body.classList.remove('warp', 'through', 'there'); $('site').hidden = true; S.view = ''; S.from = null; go('trading'); comeBack(WORLDS.find(w => w.key === 'trading')); lastT = performance.now(); requestAnimationFrame(loop);
 }
 // Пример без сайта: в конце тоннеля раскрывается снимок настоящей страницы
 function prepareSite() {
@@ -331,8 +336,12 @@ function frame(dt) {
   labels(dt);
 }
 const tmpM = new T.Matrix4();
-size(); addEventListener('resize', size); go(tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
+size(); addEventListener('resize', size); go(BACK ? BACK.key : tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
 if (S.view === 'all') S.wake = 1;
+// возвращение с сайта: появляемся у самой планеты и плавно отлетаем от неё
+if (BACK) {
+  S.wake = S.ws = 1; comeBack(BACK);
+}
 
 let lastT = 0, slow = 0, cnt = 0;
 function loop(now) {
@@ -344,6 +353,6 @@ function loop(now) {
 window.__ayra = { enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
 // шейдеры готовятся в фоне, чтобы интерфейс не замирал
 renderer.setRenderTarget(comp.renderTarget1);
-renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { renderer.setRenderTarget(null); lastT = performance.now(); requestAnimationFrame(loop); });
+renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { renderer.setRenderTarget(null); lastT = performance.now(); requestAnimationFrame(loop); if (BACK) { document.body.classList.add('back'); } });
 tell('ready');
 $('home').onclick = backHome;

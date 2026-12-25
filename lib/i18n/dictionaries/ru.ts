@@ -96,6 +96,7 @@ export const ru = {
   },
   universe: {
     frameTitle: "Вселенная AYRA: трёхмерная сцена",
+    back: "Во Вселенную",
   },
   titles: {
     none: "—",

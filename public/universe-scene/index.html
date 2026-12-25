@@ -40,6 +40,7 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 #there{position:fixed;left:50%;bottom:20px;z-index:3;transform:translateX(-50%);display:none;width:min(560px,calc(100% - 24px));padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:rgba(9,6,20,.95);font-size:14px;gap:12px;flex-wrap:wrap;align-items:center}
 #there p{margin:0;flex:1 1 220px}#there a{display:inline-flex;align-items:center;text-decoration:none;height:40px;font-size:14px;padding:0 16px}
 header,#top,#lines,#tags,#panel,#enter,footer,#msg{z-index:2;transition:opacity .45s}
+.back #gl{animation:back 1s ease-out both}@keyframes back{from{opacity:0}}
 .warp :is(header,#top,#lines,#tags,#enter,footer,#msg){opacity:0!important;pointer-events:none;visibility:hidden;transition:opacity .45s,visibility .45s}
 .warp #gl{pointer-events:none}
 .through{background:transparent!important}html:has(.through){background:transparent}

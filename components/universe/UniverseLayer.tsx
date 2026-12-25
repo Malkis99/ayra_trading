@@ -8,7 +8,7 @@ import { useGame } from "@/lib/game-context";
 import { useJournal } from "@/lib/journal/context";
 import { TITLES_CATALOG } from "@/lib/titles";
 import { buildUniverseAccount, readSceneMessage } from "@/lib/universe-account";
-import { finishUniverse, leaveUniverse, useUniverseLayer } from "@/lib/universe-layer";
+import { finishUniverse, leaveUniverse, useUniverseLayer, type UniverseWorld } from "@/lib/universe-layer";
 import { findAppRoot, unfoldApp } from "@/components/universe/unfold";
 
 const SCENE_URL = "/universe-scene/index.html";
@@ -28,10 +28,10 @@ const FLIGHT_LIMIT_MS = 25000;
  */
 export function UniverseLayer() {
   const layer = useUniverseLayer();
-  return layer.mode === "off" ? null : <UniverseFrame key={layer.key} appear={layer.appear} leaving={layer.mode === "leaving"} />;
+  return layer.mode === "off" ? null : <UniverseFrame key={layer.key} appear={layer.appear} from={layer.from} leaving={layer.mode === "leaving"} />;
 }
 
-function UniverseFrame({ appear: enter, leaving }: { appear: boolean; leaving: boolean }) {
+function UniverseFrame({ appear: enter, from, leaving }: { appear: boolean; from: UniverseWorld | null; leaving: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const { dict, lang } = useApp();
@@ -114,7 +114,7 @@ function UniverseFrame({ appear: enter, leaving }: { appear: boolean; leaving: b
       ref={frameRef}
       // `ready` can be sent before this component listens: a finished load counts as ready too
       onLoad={() => setSceneReady(true)}
-      src={`${SCENE_URL}?host=1&lang=${lang}`}
+      src={`${SCENE_URL}?host=1&lang=${lang}${from ? `&from=${from}` : ""}`}
       title={dict.universe.frameTitle}
       // the same scheme as inside the scene: otherwise the browser paints the frame opaque and the site cannot show through
       style={{ colorScheme: "dark" }}

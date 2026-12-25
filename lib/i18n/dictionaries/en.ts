@@ -98,6 +98,7 @@ export const en: Dictionary = {
   },
   universe: {
     frameTitle: "AYRA Universe: three-dimensional scene",
+    back: "To the Universe",
   },
   titles: {
     none: "—",

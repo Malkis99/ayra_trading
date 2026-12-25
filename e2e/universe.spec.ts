@@ -72,4 +72,13 @@ test.describe("Universe", () => {
     await expect(page.locator("iframe[src^='/universe-scene/']")).toHaveCount(0);
     await expect(page.locator("[data-app-root]")).toBeVisible();
   });
+
+  test("the sidebar brings back to the Universe, next to the world of Trading", async ({ page }) => {
+    const scene = await open(page);
+    await scene.locator("#exit").click();
+    await page.waitForURL((u) => u.pathname === "/");
+    await page.locator("aside").getByTestId("return-to-universe").click();
+    await page.waitForURL("**/universe?from=trading");
+    await expect(page.locator("iframe[src*='from=trading']")).toBeVisible();
+  });
 });
