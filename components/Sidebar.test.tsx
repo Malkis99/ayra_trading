@@ -6,7 +6,7 @@ import { INITIAL_GAME_STATE } from "@/lib/game";
 import { Sidebar } from "./Sidebar";
 
 const nav = vi.hoisted(() => ({ pathname: "/journal" }));
-vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname }));
+vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname, useRouter: () => ({ push: vi.fn() }) }));
 const app = vi.hoisted(() => ({ lang: "ru" as "ru" | "en" }));
 vi.mock("@/lib/context", async () => {
   const { getDictionary: dictOf } = await import("@/lib/i18n");
@@ -32,6 +32,20 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const ru = getDictionary("ru");
+
+describe("the way back to the Universe", () => {
+  it("is a link of its own after the sections of the site, for visitors too", () => {
+    for (const isPublicVisitor of [false, true]) {
+      Object.assign(auth, { isPublicVisitor });
+      render(<Sidebar />);
+      const back = screen.getByRole("link", { name: ru.universe.back });
+      expect(back.getAttribute("href")).toBe("/universe?back=1");
+      expect(back.closest("nav")).toBeNull();
+      expect(screen.getByRole("link", { name: ru.nav.academy }).compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      cleanup();
+    }
+  });
+});
 
 describe("SETTINGS 2.0: «Sign out» at the bottom of the app sidebar (wide screens)", () => {
   it("signed in: the last item, below Settings and Help, under a thin line; one sign-out on a double click", async () => {

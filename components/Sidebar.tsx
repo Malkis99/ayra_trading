@@ -23,6 +23,7 @@ import { useSignOutOnce } from "@/lib/auth/use-sign-out-once";
 import { Character } from "@/components/Character";
 import { xpForNextLevel } from "@/lib/game";
 import { FRAMES, TITLES } from "@/lib/items";
+import { ReturnToUniverse, UniverseIcon } from "@/components/universe/ReturnToUniverse";
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -100,6 +101,16 @@ export function Sidebar() {
           );
         })}
       </nav>
+
+      {/* The way back to the 3D Universe: apart from the sections of the site */}
+      <div className="mt-2 border-t border-line pt-2">
+        <ReturnToUniverse className="group flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium text-tx transition-colors hover:bg-pri/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi">
+          <span className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-pri to-[#2a1766] text-white shadow-[0_0_14px_rgba(110,71,214,.45)] transition-shadow group-hover:shadow-[0_0_20px_rgba(163,138,230,.7)]">
+            <UniverseIcon size={17} />
+          </span>
+          <span>{dict.universe.back}</span>
+        </ReturnToUniverse>
+      </div>
 
       <div className="min-h-3 flex-1" />
 

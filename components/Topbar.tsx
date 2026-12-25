@@ -15,6 +15,7 @@ import { Character } from "@/components/Character";
 import { CoinsChip } from "@/components/CoinsChip";
 import { SyncBadge } from "@/components/SyncBadge";
 import { FRAMES } from "@/lib/items";
+import { ReturnToUniverse, UniverseIcon } from "@/components/universe/ReturnToUniverse";
 
 export function Topbar() {
   const pathname = usePathname();
@@ -185,6 +186,15 @@ export function Topbar() {
 
         {isProfileMenuOpen && (
           <div className="absolute right-0 top-11 z-30 min-w-[180px] rounded-xl border border-line bg-s1 p-1.5 shadow-xl">
+            {/* phones have no sidebar: the way back to the Universe is here */}
+            <ReturnToUniverse
+              onLeave={() => setProfileMenuOpen(false)}
+              className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-tx hover:bg-s2"
+            >
+              <UniverseIcon size={15} />
+              {dict.universe.back}
+            </ReturnToUniverse>
+            <hr className="my-1 border-line" />
             <Link
               href="/profile"
               onClick={() => setProfileMenuOpen(false)}

@@ -96,6 +96,10 @@ export const en: Dictionary = {
     reputation: "Reputation: Growing",
     notificationsToast: "Notifications (placeholder)",
   },
+  universe: {
+    frameTitle: "AYRA Universe: three-dimensional scene",
+    back: "To the Universe",
+  },
   titles: {
     none: "—",
     byId: {

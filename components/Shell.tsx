@@ -33,9 +33,14 @@ import { setLocalEraseRunning, useLocalEraseRunning } from "@/lib/auth/local-era
 import { useLazyModal as useModal, useModalWarmUp, useOpenedOnce } from "@/components/lazy-modals";
 import { MARKET_WARM_UP_DELAY_MS } from "@/components/lazy-load";
 import dynamic from "next/dynamic";
+import { useUniverseLayer } from "@/lib/universe-layer";
+import { APP_ROOT_ATTRIBUTE } from "@/components/universe/unfold";
 
 // The companion is not part of a page's first load (docs/companion-01.md)
 const CompanionDock = dynamic(() => import("@/components/companion/CompanionDock").then((m) => m.CompanionDock), { ssr: false });
+// The 3D Universe draws over the pages and outlives the change of page (lib/universe-layer.ts)
+const UniverseLayer = dynamic(() => import("@/components/universe/UniverseLayer").then((m) => m.UniverseLayer), { ssr: false });
+const UniverseHost = () => (useUniverseLayer().mode === "off" ? null : <UniverseLayer />);
 
 
 function ShellSkeleton() {
@@ -125,6 +130,8 @@ function ShellContent({ children }: { children: React.ReactNode }) {
   const isOnboardingPath = pathname === "/awakening" || pathname === "/profile-select";
   // Sign-in screens live in the "universe": no sidebar, top bar or bottom navigation, never the app skeleton.
   const isAuthScreen = pathname === "/login" || pathname === "/verify-email" || Boolean(pathname?.startsWith("/auth/"));
+  // The 3D Universe takes the whole screen. Visitors may look at it; it shows no personal data before sign-in.
+  const isUniverse = pathname === "/universe";
   // AUTH-PR2: someone who registered and has no session yet (Confirm email ON) does the onboarding into the draft
   const registering = useMemo(() => isGuest && pathname === "/awakening" && Boolean(readDraft()), [isGuest, pathname]);
   const mustUsePostLoginRouter =
@@ -148,8 +155,8 @@ function ShellContent({ children }: { children: React.ReactNode }) {
     }
 
     // 2. If Supabase IS configured, no session, and !guestDismissed, send to /login.
-    // Home stays open for such visitors and shows only public content.
-    if (isConfigured && isGuest && !guestDismissed && !isPublicPath && !registering && pathname !== "/") {
+    // Home and the Universe stay open for such visitors and show only public content.
+    if (isConfigured && isGuest && !guestDismissed && !isPublicPath && !registering && pathname !== "/" && !isUniverse) {
       const nextParam = pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
       router.replace(`/login${nextParam}`);
       return;
@@ -172,6 +179,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
     isGuest,
     guestDismissed,
     isPublicPath,
+    isUniverse,
     registering,
     pathname,
     user,
@@ -232,7 +240,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
         </div>
       );
     }
-    return isAuthScreen ? <UniverseLoader /> : <ShellSkeleton />;
+    return isAuthScreen || isUniverse ? <UniverseLoader /> : <ShellSkeleton />;
   }
 
   if (isAuthScreen) {
@@ -249,8 +257,18 @@ function ShellContent({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (isUniverse) {
+    return (
+      <>
+        {children}
+        <SpaceChangeBanner />
+        <Toast />
+      </>
+    );
+  }
+
   return (
-    <div className="flex h-screen overflow-hidden bg-ink text-tx">
+    <div {...{ [APP_ROOT_ATTRIBUTE]: "" }} className="flex h-screen overflow-hidden bg-ink text-tx">
       <SpaceChangeBanner />
       {/* Late Sign-In Notice Banner */}
       {lateSignInNotice && (
@@ -326,6 +344,7 @@ export function Shell({
           <JournalProvider>
             <CloudDownloadNotice />
             <ShellContent>{children}</ShellContent>
+            <UniverseHost />
             {/* Cloud sync windows (signed-in account with sync on only): opened by the Journal or the header badge */}
             <SyncConflictDialog />
             <GlobalInitialSyncDialog />
