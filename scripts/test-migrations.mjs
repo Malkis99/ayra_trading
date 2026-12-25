@@ -988,7 +988,7 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
       'public.account_deletion_guarded(oid,text)']) f`)).rows[0];
   fx.closed ? ok("Z: the four functions of 0027 are nobody's from the API (owner only)") : fail("Z: 0027 functions reachable from the API");
 
-  for (const t of ["account_deletion", "account_deletion_reauth", "age_group_rpc", "journal_sync_rls", "journal_attachments_rls", "notifications_rls", "sync_account_lifecycle", "sync_receipts_feed", "sync_changes"]) {
+  for (const t of ["account_deletion", "account_deletion_reauth", "age_group_rpc", "journal_sync_rls", "journal_attachments_rls", "journal_revisions", "notifications_rls", "sync_account_lifecycle", "sync_receipts_feed", "sync_changes"]) {
     try { await db.exec(read(`supabase/tests/${t}.sql`)); ok(`Z: tests/${t}.sql pass on the future Production chain`); }
     catch (e) { await db.exec("ROLLBACK").catch(() => {}); fail(`Z: ${t} on the future Production chain: ${e.message}`); }
   }
@@ -1121,6 +1121,76 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
   await full.close();
 }
 
+
+// AA. JOURNAL-02 — 0034 (journal revisions) on the chain Production has today (0026 applied, nothing pending) and with the
+//     economy applied after it: existing rows keep their data and times; the catalog changes exactly as planned; the rules on
+//     all ten tables; 0004/0005 tests still pass; rollback is refused while a switch is on, otherwise exact; after a rollback
+//     and a new application no remembered revision can match again.
+{
+  const db = await fresh();
+  await db.exec(SUPABASE_DEFAULTS);
+  for (const f of [...PRODUCTION_CHAIN, "migrations/0026_age_group_rpc_only"]) await db.exec(read(`supabase/${f}.sql`));
+  const T = ["accounts", "trades", "strategies", "no_trades", "day_plans", "week_plans", "notes", "import_batches", "settings", "attachments"].map((t) => `journal_${t}`);
+  const M = "supabase/migrations/0034_journal_revisions.sql", DOWN = "supabase/migrations/0034_journal_revisions.down.sql";
+  const U = "00000000-0000-0000-0000-0000000340d1";
+  await db.exec(`INSERT INTO auth.users (id, email) VALUES ('${U}', 'kept34@example.com');
+    INSERT INTO public.user_features (user_id, cloud_sync) VALUES ('${U}', TRUE) ON CONFLICT (user_id) DO UPDATE SET cloud_sync = TRUE;
+    INSERT INTO public.journal_notes (user_id, id, data) VALUES ('${U}', 'k1', '{"id":"k1","body":"kept","updatedAt":"2026-12-01T08:00:00Z"}');
+    INSERT INTO public.journal_trades (user_id, id, data) VALUES ('${U}', 'k1', '{"id":"k1","accountId":"a","instrument":"EURUSD","direction":"long","result":"win","openedAt":"2026-12-01T08:00:00Z","updatedAt":"2026-12-01T08:00:00Z","deletedAt":"2026-12-01T09:00:00Z"}');`);
+  const rows = async () => stable((await db.query(T.map((t) => `SELECT '${t}' AS t, to_jsonb(x) - 'revision' - 'expected_revision' AS r FROM public.${t} x`).join(" UNION ALL ") + " ORDER BY 1")).rows);
+  const status = async () => (await db.query(read("supabase/checks/0034_status.sql"))).rows[0];
+  const rev = async () => Number((await db.query("SELECT revision FROM public.journal_notes WHERE id = 'k1'")).rows[0].revision);
+  const before = await take(db), kept = await rows();
+  (await status()).revision_columns === 0 ? ok("AA: the status check also runs before 0034") : fail("AA: status before 0034");
+  await db.exec(read(M));
+  const first = await rev();
+  await db.exec(read(M));
+  const s = await status();
+  (await rows()) === kept && (await rev()) === first && first > 1.7e12
+    ? ok("AA: 0034 twice: existing records keep data and every time; they start at a clock revision that a second run does not move")
+    : fail(`AA: rows changed or revision ${first} → ${await rev()}`);
+  stable(s) === stable({ revision_columns: 20, revision_triggers: 10, client_revision_writes: 0, trigger_function: true, switch_column: true, accounts_required: 0 })
+    ? ok("AA: status check as described") : fail(`AA: status ${JSON.stringify(s)}`);
+  const changed = diff(before, await take(db));
+  const planned = ["functions:public.journal_row_revision()", ...T.map((t) => `triggers:public.${t}.tr_${t}_a_revision`)];
+  const other = changed.filter((c) => !planned.includes(c) && !/^(tables|column_privileges):public\.(journal_|user_features)/.test(c));
+  planned.every((p) => changed.includes(p)) && other.length === 0
+    ? ok("AA: the catalog changes only by the function, ten triggers and the new columns with their rights")
+    : fail(`AA: unplanned ${other.join(", ")}; missing ${planned.filter((p) => !changed.includes(p)).join(", ")}`);
+  for (const t of ["journal_revisions", "journal_sync_rls", "journal_attachments_rls"]) {
+    try { await db.exec(read(`supabase/tests/${t}.sql`)); ok(`AA: tests/${t}.sql pass on today's Production chain + 0034`); }
+    catch (e) { await db.exec("ROLLBACK").catch(() => {}); fail(`AA: ${t}: ${e.message}`); }
+  }
+  // rollback
+  await db.exec("UPDATE public.user_features SET journal_revision_required = TRUE");
+  let refused = "";
+  try { await db.exec(read(DOWN)); } catch (e) { refused = e.message; await db.exec("ROLLBACK").catch(() => {}); }
+  refused.includes("journal02_rollback_requires_switch_off") && (await status()).revision_columns === 20
+    ? ok("AA: rollback refused while a switch is on, nothing removed") : fail(`AA: rollback with the switch on: ${refused || "accepted"}`);
+  await db.exec("UPDATE public.user_features SET journal_revision_required = FALSE");
+  await db.exec("UPDATE public.journal_notes SET device_id = device_id WHERE id = 'k1'"); // one more revision before the rollback
+  const last = await rev(), keptLater = await rows();
+  await db.exec(read(DOWN)); await db.exec(read(DOWN));
+  const back = diff(before, await take(db));
+  back.length === 0 && (await rows()) === keptLater ? ok("AA: rollback (twice) returns the catalog exactly and keeps every record") : fail(`AA: after rollback: ${back.join(", ")}`);
+  await db.exec(read(M));
+  (await rev()) > last ? ok("AA: applied again: revisions start above every earlier one") : fail(`AA: revision ${await rev()} after ${last}`);
+  // the economy applied later (0016 adds its own trigger to five of the tables)
+  for (const f of ["0014_game_economy", "0015_game_days", "0016_game_day_api"]) await db.exec(read(`supabase/migrations/${f}.sql`));
+  for (const t of ["journal_revisions", "game_day_api"]) {
+    try { await db.exec(read(`supabase/tests/${t}.sql`)); ok(`AA: tests/${t}.sql pass with 0014–0016 applied after 0034`); }
+    catch (e) { await db.exec("ROLLBACK").catch(() => {}); fail(`AA: ${t} with 0014–0016 after 0034: ${e.message}`); }
+  }
+  await db.close();
+
+  const bare = await fresh();
+  for (const f of ["0001_init", "0002_profile_defaults", "0003_nickname_cooldown", "0004_journal_sync"]) await bare.exec(read(`supabase/migrations/${f}.sql`));
+  let stopped = "";
+  try { await bare.exec(read(M)); } catch (e) { stopped = e.message; await bare.exec("ROLLBACK").catch(() => {}); }
+  const left = (await bare.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE column_name = 'expected_revision'")).rows[0].n;
+  /journal02_requires_0004_0005/.test(stopped) && left === 0 ? ok("AA: without 0005 the migration stops and leaves nothing") : fail(`AA: without 0005: ${stopped || "applied"}, columns ${left}`);
+  await bare.close();
+}
 
 // S. Supabase compatibility (found on the official supabase/postgres image, Q4.5-2): «GRANT <role> TO CURRENT_USER»
 //    crashes the server process there (supautils, signal 11) — role grants must name the role (format(... %I, current_user))
