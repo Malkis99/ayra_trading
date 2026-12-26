@@ -2,7 +2,7 @@
 
 ## Project
 **AYRA** is the umbrella brand and one long-term ecosystem (digital products, AI agents, analytics, communities, content, learning, later virtual worlds). This repository is its **Trading** direction: trading journal, analytics, market center and economic calendar, plan and discipline, quests, XP and achievements, living RPG-style character with wardrobe, Academy; community is planned. Web is the main platform; a Telegram Mini App may reuse the same Next.js app later.
-- Do not call the company or ecosystem "AYRA Trading" or "AYRA Universe" in new docs. The in-app product name stays "AYRA Trading" until the owner decides otherwise.
+- The company organization is **AYRA UNIVERSE** (OWNER decision 2026-12-26); the umbrella brand is AYRA. The in-app Trading product remains "AYRA Trading".
 - Never rename technical names on your own: repo `ayra_trading`, package, API routes, domains, env variables, storage keys (`ayra_*`), DB identifiers.
 - Do not describe planned features as implemented. Use the status legend of `docs/ayra/README.md`; real readiness lives in `docs/ayra/roadmap.md`.
 
@@ -43,11 +43,13 @@ Next.js 14 (App Router) + TypeScript (strict) + Tailwind CSS + lucide-react; Sup
 - PR description (Russian): what changed, how to check (steps), screenshots if UI, open questions, placeholders used.
 - If anything is ambiguous, ask in the PR instead of guessing.
 
-## AI agents (owner decisions 2026-11-12, 2026-12-06)
-- Developers: **Claude Code** (own git worktree, branches `claude/*`) and **Codex** (main folder, branches `codex/*`). Google Jules is no longer used (`docs/archive/JULES_PROMPT.md`).
+## AI agents (owner decision 2026-12-26)
+- Read [AYRA UNIVERSE Organization V3](docs/AYRA_UNIVERSE_ORGANIZATION_V3.md) for the authoritative company roles and employee IDs.
+- OWNER retains final signature. AYRA CORE (AYRA-000, ChatGPT/Codex) oversees architecture, independent audit, company knowledge and financial review before OWNER signature. AYRA SENTINEL (AYRA-001, Claude) directs project development; AYRA CODING (AYRA-003, OpenCode) is its deputy. AYRA ORACLE (AYRA-002, Gemini) is company manager and independent reviewer. AYRA OPRATIONS (AYRA-004, OpenClaw) handles operations; AYRA Assistent (AYRA-005, Monitor) supports OWNER. Existing routing follows registry epoch 2 until coordinated migration.
+- Google Jules is no longer used (`docs/archive/JULES_PROMPT.md`).
 - Each agent works only in its own folder and branch from fresh `main`; never switch branches or edit files in another agent's folder. List planned files at the start; report overlaps in shared areas (i18n dictionaries, `lib/game-context.tsx`, Supabase migration numbers, navigation, Home) before touching them.
 - Draft PRs only. **The owner alone merges**, applies production migrations and changes Vercel/Supabase settings.
-- Independent review: for economy, money/financial accuracy, data deletion, RLS and auth, the other agent reviews before the owner decides. An author is never the final reviewer of their own change.
+- Independent review: for economy, money/financial accuracy, data deletion, RLS and auth, CORE reviews before the owner decides, using independent evidence and ORACLE review as appropriate. An author is never the final reviewer of their own change.
 - Needs owner approval first: merge; SQL/migrations/RLS; auth, economy and deletion logic; production; secrets; CI changes; new dependencies; new hooks, MCP servers, orchestrators or subagents; paid APIs; actions in external accounts (GitHub apps, tokens).
 - Installed skills/plugins are tools, not AYRA agents. Registry and limits: `docs/ayra/tool-registry.md`; agent model: `docs/ayra/agent-architecture.md`. Keep long tool descriptions out of always-loaded instructions.
 - Keep knowledge current: a PR that changes feature readiness updates `docs/ayra/roadmap.md`; a tool change updates `docs/ayra/tool-registry.md`.
