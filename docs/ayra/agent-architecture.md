@@ -13,7 +13,7 @@
 | AYRA SENTINEL (AYRA-001) | Claude | Директор и главный разработчик, руководитель проектных агентов |
 | AYRA ORACLE (AYRA-002) | Gemini | Менеджер компании, исследования и независимый контроль качества |
 | AYRA CODING (AYRA-003) | OpenCode | Заместитель SENTINEL, реализация и тестирование |
-| AYRA OPRATIONS (AYRA-004) | OpenClaw | Сервисы, операции и расписание |
+| AYRA OPERATIONS (AYRA-004) | OpenClaw | Сервисы, операции и расписание |
 | AYRA Assistent (AYRA-005) | AYRA Monitor | Ассистент Owner и мониторинг |
 | CI | GitHub Actions | Обязательные проверки каждого PR |
 
