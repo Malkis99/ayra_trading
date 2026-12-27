@@ -120,6 +120,8 @@ function UniverseFrame({ appear: enter, back, leaving }: { appear: boolean; back
       onLoad={() => setSceneReady(true)}
       src={`${SCENE_URL}?host=1&lang=${lang}${back ? "&back=1" : ""}`}
       title={dict.universe.frameTitle}
+      // the scene has sound: a tap already made on the site is enough for it to start
+      allow="autoplay"
       // the same scheme as inside the scene: otherwise the browser paints the frame opaque and the site cannot show through
       style={{ colorScheme: "dark" }}
       className={`fixed inset-0 h-full w-full border-0 ${leaving ? "z-[90]" : "z-40 bg-[#05030B]"}`}
