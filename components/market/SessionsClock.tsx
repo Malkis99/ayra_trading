@@ -23,9 +23,10 @@ import {
   currentOrNext,
   dayOffset,
   displayZoneOf,
+  forexClosure,
   gapBackToUsual,
   hoursOf,
-  isForexOpen,
+  isHolidayAt,
   killzoneDefs,
   londonNewYorkGapHours,
   londonNewYorkOverlap,
@@ -45,18 +46,20 @@ import {
   type WindowDef,
 } from "@/lib/market/sessions";
 
-type State = "open" | "closed" | "weekend";
+/** «holiday»: a day off in the session's own city, or of the whole market. */
+type State = "open" | "closed" | "weekend" | "holiday";
 
 /**
  * One status style everywhere: a dot and a word (the colour is never the only sign). The word is only for screen
- * readers in compact rows and at the weekend: the block says «Weekend» once at the top (PR 1.1d), the dot turns grey.
+ * readers in compact rows and while the whole market is closed (`quiet`): the block says «Weekend» or «Holiday» once at
+ * the top (PR 1.1d), the dot turns grey.
  */
-function Status({ state, testId, compact = false }: { state: State; testId: string; compact?: boolean }) {
+function Status({ state, testId, quiet, compact = false }: { state: State; testId: string; quiet: boolean; compact?: boolean }) {
   const { dict } = useApp();
-  const wordHidden = compact || state === "weekend";
+  const wordHidden = compact || quiet;
   return (
     <span className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold", state === "open" ? "text-tx" : "text-mu")} data-testid={testId}>
-      <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", state === "open" ? "bg-vi" : state === "weekend" ? "bg-mu/50" : "border border-mu/70")} />
+      <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", state === "open" ? "bg-vi" : state === "closed" ? "border border-mu/70" : "bg-mu/50")} />
       <span className={wordHidden ? "sr-only" : undefined}>{dict.market.sessions.status[state]}</span>
     </span>
   );
@@ -98,9 +101,17 @@ export function SessionsClock() {
     return <section className="card min-h-[320px]" data-testid="market-sessions" aria-busy="true" />;
   }
 
-  const weekend = !isForexOpen(now);
+  const closure = forexClosure(now);
   const listOf = (id: StatusId) => data.lists.get(id) ?? [];
-  const stateOf = (id: StatusId): State => (statusFromList(id, listOf(id), now).state === "open" ? "open" : weekend ? "weekend" : "closed");
+  const holidayIn = (id: StatusId): boolean => {
+    if (id === "overlap") return holidayIn("london") || holidayIn("newyork");
+    return isHolidayAt(id === "londonKz" ? kzDefs[0] : id === "newyorkKz" ? kzDefs[1] : defs[id], now);
+  };
+  const stateOf = (id: StatusId): State => {
+    if (statusFromList(id, listOf(id), now).state === "open") return "open";
+    if (closure) return closure === "weekend" ? "weekend" : "holiday";
+    return holidayIn(id) ? "holiday" : "closed";
+  };
   const nameOf = (id: StatusId) => t.names[id];
   const targetOf = (id: StatusId) => {
     const s = statusFromList(id, listOf(id), now);
@@ -193,7 +204,7 @@ export function SessionsClock() {
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h3 className="font-serif text-lg font-bold text-tx">{nameOf(id)}</h3>
-            <Status state={state} testId={`market-${id}-status`} />
+            <Status state={state} quiet={closure !== null} testId={`market-${id}-status`} />
           </div>
           {hint(id, sessionHint(id))}
         </div>
@@ -235,7 +246,7 @@ export function SessionsClock() {
             data-state={stateOf(kz.id)}
           >
             <span className="flex min-w-0 items-center gap-1.5">
-              <Status state={stateOf(kz.id)} testId={`market-${kz.id}-status`} compact />
+              <Status state={stateOf(kz.id)} quiet={closure !== null} testId={`market-${kz.id}-status`} compact />
               <span className="flex min-w-0 flex-col leading-tight">
                 <span className="whitespace-nowrap">
                   <span className="font-semibold text-tx">{t.killzone}</span>
@@ -296,7 +307,7 @@ export function SessionsClock() {
             <span aria-hidden="true" className={cn("mt-1 h-2 w-2 shrink-0 rounded-full", open ? "bg-long" : "bg-mu/50")} />
             <span className="min-w-0">
               <span className={open ? "font-semibold text-tx" : "font-semibold text-mu"} data-testid={`market-${id}-status`}>
-                {open ? t.status.open : t.status.closed}
+                {open ? t.status.open : !closure && stateOf(id) === "holiday" ? t.status.holiday : t.status.closed}
               </span>
               {target !== undefined && (
                 <span className="text-mu">
@@ -321,6 +332,8 @@ export function SessionsClock() {
   const gapHours = londonNewYorkGapHours(now);
   const gapUntil = gapBackToUsual(now);
   const active = ([...ALL_SESSIONS, "londonKz", "newyorkKz", "overlap"] as StatusId[]).filter((id) => stateOf(id) === "open").map(nameOf);
+  const resting = closure ? [] : ALL_SESSIONS.filter((id) => stateOf(id) === "holiday").map(nameOf);
+  const opensAt = closure ? nextForexOpen(now) : 0;
 
   return (
     <section className="card space-y-4" data-testid="market-sessions" aria-labelledby="market-sessions-title">
@@ -363,14 +376,19 @@ export function SessionsClock() {
         onChange={(display) => setSettings({ ...settings, display })}
       />
 
-      {weekend ? (
-        <p className="rounded-md bg-s2/50 px-3 py-2 text-sm text-tx" role="status" data-testid="market-weekend">
-          {formatString(t.weekendLine, { day: t.weekdayAt[wallAt(nextForexOpen(now), zone).wd], time: clockOf(nextForexOpen(now), zone) })}
+      {closure ? (
+        <p className="rounded-md bg-s2/50 px-3 py-2 text-sm text-tx" role="status" data-testid="market-weekend" data-reason={closure}>
+          {formatString(t.closedLine, { reason: t.closedReason[closure], day: t.weekdayAt[wallAt(opensAt, zone).wd], time: clockOf(opensAt, zone) })}
         </p>
       ) : (
-        <p className="text-sm text-tx" data-testid="market-active-now">
-          {active.length ? formatString(t.activeNow, { list: active.join(", ") }) : t.activeNone}
-        </p>
+        <div className="space-y-1 text-sm text-tx">
+          <p data-testid="market-active-now">{active.length ? formatString(t.activeNow, { list: active.join(", ") }) : t.activeNone}</p>
+          {resting.length > 0 && (
+            <p className="text-mu" data-testid="market-holidays">
+              {formatString(t.holidayToday, { list: resting.join(", ") })}
+            </p>
+          )}
+        </div>
       )}
 
       <ul className="grid gap-3 md:grid-cols-3">{MAIN_SESSIONS.map(card)}</ul>

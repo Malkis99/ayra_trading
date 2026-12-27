@@ -317,6 +317,27 @@ for (const engine of ["chromium", "webkit"] as const) {
     });
 
     for (const width of [1440, 360]) {
+      test(`${width}: Christmas — the whole market is closed; 28 December — only London, Sydney and Wellington rest`, async () => {
+        const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+        const christmas = await guestPage(browser, width, "2026-12-25T15:00:00Z"); // Friday, 10:00 in New York
+        await christmas.goto("/market");
+        await expect(el(christmas, "market-weekend")).toHaveText("Рождество: рынок закрыт, откроется в воскресенье 17:00");
+        for (const id of ["asia", "london", "newyork"]) await expect(el(christmas, `market-card-${id}`)).toHaveAttribute("data-state", "holiday");
+        await expect(el(christmas, "market-active-now")).toHaveCount(0);
+        expect(await noSideScroll(christmas)).toBe(true);
+        await christmas.screenshot({ path: `test-results/market-christmas-${engine}-${width}.png` });
+
+        const monday = await guestPage(browser, width, "2026-12-28T15:00:00Z");
+        await monday.goto("/market");
+        await expect(el(monday, "market-london-status")).toHaveText("Праздник");
+        await expect(el(monday, "market-newyork-status")).toHaveText("Открыта");
+        await expect(el(monday, "market-holidays")).toHaveText("Праздник, сессии нет: Лондон");
+        expect(await noSideScroll(monday)).toBe(true);
+        await monday.screenshot({ path: `test-results/market-holiday-london-${engine}-${width}.png` });
+      });
+    }
+
+    for (const width of [1440, 360]) {
       test(`${width}: the week when Europe is already on winter time and the USA not yet — 4 hours, a «?» hint`, async () => {
         // Wednesday 28 October 2026, 08:00 UTC = 04:00 in New York
         const page = await guestPage(browser, width, "2026-10-28T08:00:00Z");

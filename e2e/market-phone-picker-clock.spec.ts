@@ -126,7 +126,7 @@ for (const engine of ["chromium", "webkit"] as const) {
         expect(card.y).toBeLessThan(panel.y);
         expect(card.x).toBeGreaterThanOrEqual(0);
         expect(card.x + card.width).toBeLessThanOrEqual(width);
-        await expect(el(page, "market-chart-clock-note")).toHaveText("по расписанию NYSE, без учёта праздников");
+        await expect(el(page, "market-chart-clock-note")).toHaveText("по расписанию NYSE с учётом праздников");
         // the status dots are round dots, not thin bars
         const dots = await el(page, "market-chart-clock").locator("[aria-hidden=true].rounded-full").evaluateAll((ds) => ds.map((d) => d.getBoundingClientRect()).map((r) => [Math.round(r.width), Math.round(r.height)]));
         expect(dots).toEqual([

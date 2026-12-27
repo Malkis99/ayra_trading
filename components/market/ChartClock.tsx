@@ -6,7 +6,7 @@ import { formatString } from "@/lib/i18n";
 import { timeZoneLabel } from "@/lib/timezones";
 import { cn } from "@/components/ui";
 import { useClock } from "@/lib/market/live-clock";
-import { MAIN_SESSIONS, isForexOpen, occurrences, statusFromList, wallAt, type MainSessionId, type WindowDef } from "@/lib/market/sessions";
+import { MAIN_SESSIONS, forexClosure, occurrences, statusFromList, wallAt, type MainSessionId, type WindowDef } from "@/lib/market/sessions";
 import { marketKindOf, marketState } from "@/lib/market/market-hours";
 import type { InstrumentId } from "@/lib/market/instruments";
 import { Countdown } from "./LiveTimer";
@@ -66,16 +66,18 @@ export function ChartClock({
 
   if (!now || !sessions) return null;
 
-  const weekend = !isForexOpen(now);
+  const closure = forexClosure(now);
   const kind = marketKindOf(instrument);
   const market = marketState(kind, now);
-  const sessionOn = !weekend && sessions.open.length > 0;
-  const sessionText = weekend
-    ? t.weekend
+  const sessionOn = !closure && sessions.open.length > 0;
+  const sessionText = closure
+    ? closure === "weekend"
+      ? t.weekend
+      : t.holiday
     : sessions.open.length
       ? formatString(t.session, { name: sessions.open.map((id) => names[id]).join(" + ") })
       : t.between;
-  const nextSession = !weekend && !sessions.open.length && sessions.next && (
+  const nextSession = !closure && !sessions.open.length && sessions.next && (
     <span>
       {" · "}
       {formatString(t.next, { name: names[sessions.next.id] })} <Countdown to={sessions.next.at} format="human" />

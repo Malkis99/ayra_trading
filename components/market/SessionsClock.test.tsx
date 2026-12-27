@@ -131,6 +131,34 @@ describe("Sessions: live cards in the display time (New York by default)", () =>
     expect(screen.getByTestId("market-asia-timer").getAttribute("data-long")).toBe("true");
   });
 
+  it("Christmas on a Friday: the block says once that the market is closed, nothing is open", () => {
+    at("2026-12-25T15:00:00.000Z"); // 10:00 in New York, a usual working hour
+    render(<SessionsClock />);
+    expect(text("market-weekend")).toBe("Рождество: рынок закрыт, откроется в воскресенье 17:00");
+    for (const id of ["asia", "london", "newyork"]) {
+      expect(text(`market-${id}-status`)).toBe("Праздник");
+      expect(screen.getByTestId(`market-${id}-status`).querySelector(".sr-only")).not.toBeNull();
+    }
+    for (const id of ["overlap", "sydney", "frankfurt", "chicago"]) expect(text(`market-${id}-status`)).toBe("Закрыта");
+    expect(screen.queryByTestId("market-active-now")).toBeNull();
+    expect(screen.queryByTestId("market-holidays")).toBeNull();
+    expect(screen.getAllByTestId("market-next-item")[0].textContent).toMatch(/^18:00.*Открывается Азия/);
+  });
+
+  it("a holiday in London only: its card and the overlap say so, the others work", () => {
+    at("2026-12-28T15:00:00.000Z"); // Monday, 10:00 in New York
+    render(<SessionsClock />);
+    expect(screen.queryByTestId("market-weekend")).toBeNull();
+    expect(text("market-london-status")).toBe("Праздник");
+    expect(screen.getByTestId("market-london-status").querySelector(".sr-only")).toBeNull();
+    expect(screen.getByTestId("market-card-londonKz").getAttribute("data-state")).toBe("holiday");
+    expect(text("market-london-hours")).toBe("Завтра · 03:00–12:00");
+    expect(text("market-overlap-row-status")).toMatch(/^Праздник · откроется через \d/);
+    expect(text("market-newyork-status")).toBe("Открыта");
+    expect(text("market-active-now")).toBe("Сейчас активно: Нью-Йорк, Франкфурт, Чикаго");
+    expect(text("market-holidays")).toBe("Праздник, сессии нет: Лондон");
+  });
+
   it("a background tab: nothing ticks; on return the countdown is right at once", () => {
     at(MONDAY);
     render(<SessionsClock />);
