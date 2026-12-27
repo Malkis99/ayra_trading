@@ -1,11 +1,14 @@
 import { AppStorage } from "./index";
 import { normalizeCompanion, normalizeState, type CompanionSettings, type CompanionState } from "@/lib/companion/model";
 import { normalizeDesk, type CompanionDesk } from "@/lib/companion/desk";
+import type { Records } from "@/lib/companion/sync-merge";
 
 /** Companion settings and state of one account space on this device. Not game state, cloud data or reward evidence. */
 export const COMPANION_KEY = "ayra_companion_v1";
 export const COMPANION_STATE_KEY = "ayra_companion_state_v1";
 export const COMPANION_DESK_KEY = "ayra_companion_desk_v1";
+/** What this device and the cloud both had last (lib/companion/cloud-sync.ts): transport only, never shown or exported. */
+export const COMPANION_SYNC_KEY = "ayra_companion_sync_v1";
 export const COMPANION_EVENT = "ayra:companion";
 
 function parse(raw: string | null): unknown {
@@ -40,6 +43,14 @@ export function saveTradeDraft(owner: string, draft: object): "saved" | "kept" |
 }
 
 export const companionStorage = {
+  readSync: (owner: string): { rows?: unknown } | null => parse(read(owner, COMPANION_SYNC_KEY)) as { rows?: unknown } | null,
+  writeSync: (owner: string, rows: object) => writeVerified(owner, COMPANION_SYNC_KEY, JSON.stringify({ version: 1, rows })),
+  readAll: (owner: string): Records => ({ settings: parseCompanion(read(owner, COMPANION_KEY)), state: parseCompanionState(read(owner, COMPANION_STATE_KEY)), desk: parseCompanionDesk(read(owner, COMPANION_DESK_KEY)) }),
+  /** Records merged with the cloud: only what differs is written. False: something did not fit into the memory. */
+  writeAll: (owner: string, next: Records): boolean => {
+    const now = companionStorage.readAll(owner), differs = (k: keyof Records) => JSON.stringify(now[k]) !== JSON.stringify(next[k]);
+    return (!differs("settings") || write(owner, COMPANION_KEY, next.settings)) && (!differs("state") || write(owner, COMPANION_STATE_KEY, next.state)) && (!differs("desk") || write(owner, COMPANION_DESK_KEY, next.desk));
+  },
   readSettings: (owner: string) => read(owner, COMPANION_KEY),
   readState: (owner: string) => read(owner, COMPANION_STATE_KEY),
   readDesk: (owner: string) => read(owner, COMPANION_DESK_KEY),

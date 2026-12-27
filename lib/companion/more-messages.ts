@@ -5,8 +5,13 @@ export const moreRu = {
     button: "Выключить помощника", sure: "Точно выключить?", hint: "Включить снова можно в настройках сайта, раздел «Интерфейс», или в профиле.", done: "Помощник выключен. Вернуть его можно в настройках, раздел «Интерфейс».", back: "Помощник снова с тобой", open: "Открыть помощника", wake: "Включить помощника", home: "Настройки сайта",
   },
   sheet: "Потяни вниз, чтобы закрыть",
+  sync: {
+    title: "Записи помощника",
+    on: "Напоминания, календарь, будильники и облик помощника общие на всех твоих устройствах. Удаление тоже действует везде.", guest: "Записи помощника хранятся в этом браузере. Войди в аккаунт, чтобы они были на всех устройствах.", waiting: "Записи помощника синхронизируются.",
+    flagOff: "Синхронизация аккаунта выключена, записи помощника хранятся в этом браузере.", noTable: "Записи помощника хранятся в этом браузере, отдельно для каждого аккаунта.", offline: "Нет связи, записи помощника отправятся позже.", refused: "Записи помощника не синхронизировались. Они сохранены в этом браузере.",
+  },
   mine: {
-    title: "Всё моё в AYRA", hint: "Здесь то же, что на сайте. Помощник читает эти данные и ничего не хранит отдельно.", open: "Открыть", soon: "Строится", worlds: "Миры AYRA",
+    title: "Всё моё в AYRA", hint: "Здесь то же, что на сайте. Помощник читает данные сайта и не делает копий.", open: "Открыть", soon: "Строится", worlds: "Миры AYRA",
     categories: { person: "Профиль", quests: "Задания на сегодня", journal: "Журнал", market: "Рынок", academy: "Академия" },
     level: "Уровень", coins: "Монеты", streak: "Дней подряд", unread: "Новых уведомлений", rest: "Сегодня день отдыха", noQuests: "Заданий на сегодня нет",
     accounts: "Счета", noAccounts: "Счетов пока нет", trades: "Сделок всего", openTrades: "Открытых", strategies: "Стратегий", notes: "Заметок", plans: "Планов дня", lastNote: "Последняя заметка",
@@ -30,8 +35,13 @@ export const moreEn: typeof moreRu = {
     button: "Turn the companion off", sure: "Turn it off?", hint: "You can turn it on again in the site settings, section Interface, or in your profile.", done: "The companion is off. Turn it on again in the settings, section Interface.", back: "The companion is with you again", open: "Open the companion", wake: "Turn the companion on", home: "Site settings",
   },
   sheet: "Pull down to close",
+  sync: {
+    title: "Entries of the companion",
+    on: "Reminders, calendar, alarms and the look of the companion are the same on all your devices. Deleting works everywhere too.", guest: "The entries of the companion are kept in this browser. Sign in to have them on all your devices.", waiting: "The entries of the companion are syncing.",
+    flagOff: "Account sync is off, the entries of the companion are kept in this browser.", noTable: "The entries of the companion are kept in this browser, separately for each account.", offline: "No connection, the entries of the companion will be sent later.", refused: "The entries of the companion did not sync. They are saved in this browser.",
+  },
   mine: {
-    title: "All my AYRA", hint: "The same as on the site. The companion reads this data and keeps no copy of it.", open: "Open", soon: "Being built", worlds: "Worlds of AYRA",
+    title: "All my AYRA", hint: "The same as on the site. The companion reads the data of the site and makes no copies.", open: "Open", soon: "Being built", worlds: "Worlds of AYRA",
     categories: { person: "Profile", quests: "Today's quests", journal: "Journal", market: "Market", academy: "Academy" },
     level: "Level", coins: "Coins", streak: "Days in a row", unread: "New notifications", rest: "Today is a rest day", noQuests: "No quests for today",
     accounts: "Accounts", noAccounts: "No accounts yet", trades: "Trades in all", openTrades: "Open", strategies: "Strategies", notes: "Notes", plans: "Day plans", lastNote: "Last note",

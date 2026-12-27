@@ -111,3 +111,61 @@ test("The trading day on two devices: started offline on one, seen and closed on
   await a.close();
   await b.close();
 });
+
+// COMPANION-09: the companion's own records are the account's, on every device
+test("The companion's records on two devices: entries, work without the network, the switch; without the table all stays here", async ({ browser, request }) => {
+  test.setTimeout(120_000); // two sign-ins, work without the network and the pauses of the sync
+  const email = `companion3_${Date.now()}@example.com`, q = encodeURIComponent(email);
+  const panel = (p: Page) => p.getByTestId("companion-panel");
+  const rows = async () => (await (await request.get(`${FAKE_SUPABASE}/__test/companion-rows?email=${q}`)).json()) as { id: string; data: Record<string, unknown> }[];
+  const cloud = async () => JSON.stringify(await rows());
+  const status = async (p: Page) => { await p.getByTestId("companion-open").click(); await panel(p).locator("#companion-tab-now").click(); await panel(p).getByTestId("companion-mine-open").click(); return p.getByTestId("companion-sync"); };
+  const write = async (p: Page, text: string) => { await p.getByTestId("companion-open").click(); await panel(p).locator("#companion-tab-now").click(); await panel(p).getByTestId("companion-entry-text").fill(text); await panel(p).getByTestId("companion-entry-text").press("Enter"); await p.keyboard.press("Escape"); };
+  try {
+    // migration not applied: works here, says so, sends nothing
+    await request.get(`${FAKE_SUPABASE}/__test/companion-table?present=0`);
+    const a = await browser.newContext(), A = await a.newPage();
+    await signIn(A, email);
+    await completeOnboarding(A, `Dv${Date.now() % 100000}`);
+    await request.get(`${FAKE_SUPABASE}/__test/cloud-flag?email=${q}&on=1`);
+    await A.goto("/quests");
+    await expect(await status(A)).toHaveAttribute("data-state", "noTable");
+    await A.keyboard.press("Escape");
+    await write(A, "14:30 Entry of A");
+    // applied later: what was written before goes to the account
+    await request.get(`${FAKE_SUPABASE}/__test/companion-table?present=1`);
+    await A.reload();
+    await expect.poll(cloud, { timeout: 20_000 }).toContain("Entry of A");
+    await expect(await status(A)).toHaveAttribute("data-state", "on");
+    await A.keyboard.press("Escape");
+
+    const b = await browser.newContext(), B = await b.newPage();
+    await signIn(B, email);
+    await B.waitForURL((url) => !url.pathname.startsWith("/login"));
+    await B.goto("/quests");
+    await expect.poll(() => B.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith("ayra_companion_desk_v1") && localStorage.getItem(k)!.includes("Entry of A"))), { timeout: 20_000 }).toBe(true);
+    // both change something without the network
+    await a.setOffline(true);
+    await write(A, "15:00 Offline of A");
+    await write(B, "16:00 Entry of B");
+    await expect.poll(cloud, { timeout: 20_000 }).toContain("Entry of B");
+    await a.setOffline(false);
+    await expect.poll(cloud, { timeout: 40_000 }).toContain("Offline of A");
+    expect(await cloud()).toContain("Entry of B");
+    await expect.poll(() => A.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith("ayra_companion_desk_v1") && localStorage.getItem(k)!.includes("Entry of B"))), { timeout: 20_000 }).toBe(true);
+    // turned off on one device, gone on the other
+    await B.getByTestId("companion-open").click();
+    await panel(B).getByTestId("companion-settings-open").click();
+    const off = panel(B).getByTestId("companion-off").getByRole("button");
+    await off.click();
+    await off.click();
+    await expect(B.getByTestId("companion-open")).toHaveCount(0);
+    await expect.poll(cloud, { timeout: 20_000 }).toContain('"s.on":false');
+    await A.reload();
+    await expect(A.getByTestId("companion-open")).toHaveCount(0, { timeout: 20_000 });
+    await a.close();
+    await b.close();
+  } finally {
+    await request.get(`${FAKE_SUPABASE}/__test/companion-table?present=1`);
+  }
+});
