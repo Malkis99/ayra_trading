@@ -6,10 +6,12 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { U, H, buildCrystal, buildOrbit, anchorOf, noise3D } from './crystal.js';
 import { bakeSky, buildSpace, buildNerves, buildWorlds, buildAvatar, buildSpark } from './worlds.js';
+import { buildGalaxy } from './galaxy.js';
+import { buildHole } from './hole.js';
 import { buildWarp } from './warp.js';
 import { buildTunnel } from './tunnel.js';
 import { createSound } from './sound.js';
-import { AGENTS, WORLDS, STATS, titleFor, xpNext, EN, L } from './data.js';
+import { AGENTS, WORLDS, HOLE, STATS, titleFor, xpNext, EN, L } from './data.js';
 
 // Сцена живёт сама по себе или внутри сайта AYRA Trading (?host=1): тогда вход и персонаж приходят от сайта.
 // Пароль сцена не видит никогда: форму показывает сайт, сюда приходят только имя, уровень и характеристики.
@@ -45,7 +47,9 @@ scene.add(bakeSky(renderer, lite));
 const space = buildSpace(lite), cry = buildCrystal(lite), cu = cry.userData.u, orbit = buildOrbit(lite);
 const wake2 = { value: 0 }, nerves = buildNerves(lite, wake2), worlds = buildWorlds(lite, renderer), hero = buildAvatar(), spark = buildSpark();
 hero.position.set(0, -2.85, 6.4);
-scene.add(space, cry, orbit, nerves, ...worlds, hero, spark);
+// пол-галактика и чёрная дыра: далеко за планетами, её диск не достаёт ни до одной орбиты
+const galaxy = buildGalaxy(lite), hole = buildHole(lite, HOLE.v = tall ? V(4.4, 8, -34) : V(37, 8, -66), tall ? 1.1 : 2.0, .30), PLACES = [...WORLDS, HOLE];
+scene.add(space, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
 
 const comp = new EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }));
 const bloom = new UnrealBloomPass(new T.Vector2(4, 4), tall ? .22 : .26, .72, .34);
@@ -80,8 +84,9 @@ const tanH = Math.tan(FOV * Math.PI / 360);
 function pose(v) {
   const a = W / Hh, fitD = (w, h) => Math.max(h / tanH, w / (tanH * a));
   if (v === 'core') return { l: V(0, -.42, 0), p: V(0, .3, fitD(tall ? 3.15 : 2.45, 4.0)) };
-  if (v === 'all') { const d = fitD(tall ? 10.8 : 20.5, tall ? 15 : 12); return { l: V(0, -2.6, tall ? -2.6 : -.8), p: V(0, d * (tall ? .60 : .44), d * (tall ? .8 : .90)) }; }
+  if (v === 'all') { const d = fitD(tall ? 10.8 : 20.5, tall ? 15 : 12); return tall ? { l: V(0, -.6, -2.6), p: V(0, d * .52, d * .84) } : { l: V(0, .7, -.8), p: V(0, d * .37, d * 1.01) }; }
   if (v === 'me') { const d = small() ? 8 : 5.2; return { l: V(0, small() ? -1.75 : -1.5, 6.4), p: V(0, -1.62, 6.4 + d) }; }
+  if (v === 'horizon') { const d = fitD(hole.userData.R * (tall ? 5.2 : 8.6), hole.userData.R * 4.6), o = V(-HOLE.v.x, 0, -HOLE.v.z).normalize().applyAxisAngle(V(0, 1, 0), tall ? .1 : .32); return { l: HOLE.v.clone().add(V(0, hole.userData.R * .35, 0)), p: HOLE.v.clone().addScaledVector(o, d).add(V(0, d * .03, 0)) }; }
   const w = WORLDS.find(w => w.key === v), o = V(w.v.x, 0, w.v.z).normalize().applyAxisAngle(V(0, 1, 0), .42), d = fitD(3.3, 4.6);
   return { l: w.v.clone().add(V(0, .62, 0)), p: w.v.clone().addScaledVector(o, d * 1.02).add(V(0, d * .13, 0)) };
 }
@@ -97,14 +102,14 @@ function go(v) {
   S.yaw0 = S.yaw; S.pit0 = S.pit; S.zoom0 = S.zoom; S.vy = S.vp = 0; S.hi = -1;
   if (v !== 'core' && S.open) toggleOpen();
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.v === v; b.setAttribute('aria-current', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm ? 'auto' : 'smooth' }); });
-  if (v === 'me') passport(); else if (WORLDS.some(w => w.key === v)) worldPanel(v); else hide();
+  if (v === 'me') passport(); else if (PLACES.some(w => w.key === v)) worldPanel(v); else hide();
   if (!calm && !tunnel && WORLDS.some(w => w.key === v && w.enter)) setTimeout(tube, first ? 600 : S.dur * 1000 + 200); // готовим тоннель заранее
   document.body.dataset.v = v; $('enter').classList.toggle('off', v !== 'core'); $('enter').textContent = enterText();
-  $('open').style.display = $('grow').style.display = v === 'core' ? '' : 'none'; team(); chime(v);
+  document.body.classList.toggle('far', v === 'horizon'); $('open').style.display = $('grow').style.display = v === 'core' ? '' : 'none'; team(); chime(v);
 }
 
 // ---------- интерфейс
-const tabs = [['core', 'AYRA'], ['all', L('Вселенная', 'Universe')], ...WORLDS.map(w => [w.key, w.name]), ['me', L('Персонаж', 'Character')]];
+const tabs = [['core', 'AYRA'], ['all', L('Вселенная', 'Universe')], ...PLACES.map(w => [w.key, w.name]), ['me', L('Персонаж', 'Character')]];
 $('tabs').innerHTML = tabs.map(([v, n]) => `<button data-v="${v}">${n}</button>`).join('');
 $('places').innerHTML = tabs.map(([, n]) => `<option value="${n}">`).join('');
 $('team').innerHTML = AGENTS.map((a, i) => `<li><button data-a="${i}" aria-pressed="false"><i style="background:${a.tone};box-shadow:0 0 8px ${a.tone}"></i>${a.name}<span>${a.id.slice(5)}</span></button></li>`).join('');
@@ -121,8 +126,8 @@ function agent(i) {
   $('enter').classList.add('off');
 }
 function worldPanel(k) {
-  const i = WORLDS.findIndex(w => w.key === k), w = WORLDS[i], n = WORLDS[(i + 1) % WORLDS.length];
-  show(`<h1>${w.key === 'home' ? w.name : 'AYRA ' + w.name}</h1><div class="sub"><span>${w.title}</span><span class="st ${w.live ? 'live' : ''}">${w.status}</span></div><p>${w.text}</p>${w.enter ? `<div class="row in"><button class="main" data-in="${w.key}">${L('Войти', 'Enter')}</button></div>` : ''}<h2>${L('Что здесь делает житель', 'What a resident does here')}</h2><ul>${w.does.map(d => `<li>${d}</li>`).join('')}</ul><h2>${L('Что растёт у персонажа', 'What grows in the character')}</h2><p style="margin:0">${w.grows}</p><div class="row"><button class="btn" data-v="${n.key}">${L('Дальше', 'Next')}: ${n.name}</button><button class="btn" data-v="all">${L('Ко всем мирам', 'All worlds')}</button></div>`);
+  const i = PLACES.findIndex(w => w.key === k), w = PLACES[i], n = PLACES[(i + 1) % PLACES.length];
+  show(`<h1>${w.key === 'home' || w === HOLE ? w.name : 'AYRA ' + w.name}</h1><div class="sub"><span>${w.title}</span><span class="st ${w.live ? 'live' : ''}">${w.status}</span></div><p>${w.text}</p>${w.enter ? `<div class="row in"><button class="main" data-in="${w.key}">${L('Войти', 'Enter')}</button></div>` : ''}${w === HOLE ? `<form id="let"><input id="lt" maxlength="60" autocomplete="off" placeholder="${L('Что отпускаешь?', 'What do you let go?')}" aria-label="${L('Что отпускаешь?', 'What do you let go?')}"><button class="main">${L('Отпустить', 'Let go')}</button></form><p class="demo" id="ltm" role="status">${L('Слова нигде не сохраняются и никому не видны.', 'The words are not saved anywhere and nobody sees them.')}</p>` : ''}<h2>${L('Что здесь делает житель', 'What a resident does here')}</h2><ul>${w.does.map(d => `<li>${d}</li>`).join('')}</ul><h2>${L('Что растёт у персонажа', 'What grows in the character')}</h2><p style="margin:0">${w.grows}</p><div class="row"><button class="btn" data-v="${n.key}">${L('Дальше', 'Next')}: ${n.name}</button><button class="btn" data-v="all">${L('Ко всем мирам', 'All worlds')}</button></div>`);
 }
 const stat = (i, l) => Math.min(99, Math.round(8 + l * 2.6 + [9, 14, 5, 7, 2, 11, 4, 8][i] * Math.min(1, l / 6)));
 function enterText() { return HOST && !S.acc ? L('Войти с аккаунтом AYRA', 'Sign in with AYRA') : S.entered ? L('К персонажу', 'To the character') : L('Войти персонажем', 'Enter as a character'); }
@@ -173,12 +178,19 @@ document.addEventListener('click', e => {
   else { save.body = b.dataset.b; keep(); hero.userData.show(save.body); hero.userData.u.k.value = .02; document.querySelectorAll('[data-b]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
 });
 document.addEventListener('input', e => { if (e.target.id === 'nm') { save.name = e.target.value; keep(); } if (e.target.id === 'lvl') { save.lvl = +e.target.value; keep(); level(); } });
+// отпустить: слова улетают в дыру и исчезают. Их не сохраняем и никуда не отправляем
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'let') return; e.preventDefault(); const f = $('lt'), q = f.value.trim(); if (!q || hole.userData.go.value < 1) return; f.value = ''; f.blur();
+  const b = f.getBoundingClientRect(), [x, y] = scr(HOLE.v), w = document.createElement('div'); w.className = 'gone'; w.textContent = q; w.setAttribute('aria-hidden', 'true'); document.body.append(w); const r = w.getBoundingClientRect(), X = b.left + 14, Y = b.top + 8;
+  w.animate([{ transform: `translate(${X}px,${Y}px)`, opacity: 1 }, { transform: `translate(${(X + x - r.width / 2) / 2}px,${Math.min(Y, y) - 40}px) scale(.8)`, opacity: .95, offset: .45 }, { transform: `translate(${x - r.width / 2}px,${y - r.height / 2}px) scale(0) rotate(38deg)`, opacity: 0 }], { duration: calm ? 1 : 3600, easing: 'cubic-bezier(.45,0,.75,.6)' }).onfinish = () => w.remove();
+  if (!calm) hole.userData.give(cam.position); sound.fall(); $('ltm').textContent = L('Отпускаем…', 'Letting go…'); setTimeout(() => { if ($('ltm')) $('ltm').textContent = L('Ушло за горизонт. Урок остаётся с тобой.', 'Gone beyond the horizon. The lesson stays with you.'); }, calm ? 0 : 5600);
+});
 $('logo').onclick = () => go('core'); $('enter').onclick = () => (HOST && !S.acc ? tell('login') : go('me')); $('open').onclick = toggleOpen;
 $('grow').onclick = () => { S.grow = 0; };
 $('x').onclick = () => { hide(); if (S.view === 'core') { S.hi = -1; team(); $('enter').classList.remove('off'); } else if (S.view === 'me') go('core'); };
 $('f').onsubmit = e => {
   e.preventDefault(); const q = $('go').value.trim().toLowerCase(); if (!q) return;
-  const key = { 'рын': 'trading', 'трейд': 'trading', 'журнал': 'trading', 'акад': 'academy', 'знан': 'academy', 'уч': 'academy', 'люд': 'community', 'сообщ': 'community', 'гильд': 'community', 'истор': 'media', 'меди': 'media', 'дом': 'home', 'мой': 'home', 'перс': 'me', 'вселен': 'all', 'крист': 'core', 'айра': 'core', 'market': 'trading', 'learn': 'academy', 'people': 'community', 'guild': 'community', 'stor': 'media' };
+  const key = { 'рын': 'trading', 'трейд': 'trading', 'журнал': 'trading', 'акад': 'academy', 'знан': 'academy', 'уч': 'academy', 'люд': 'community', 'сообщ': 'community', 'гильд': 'community', 'истор': 'media', 'меди': 'media', 'дом': 'home', 'мой': 'home', 'перс': 'me', 'дыр': 'horizon', 'отпус': 'horizon', 'hole': 'horizon', 'let go': 'horizon', 'вселен': 'all', 'крист': 'core', 'айра': 'core', 'market': 'trading', 'learn': 'academy', 'people': 'community', 'guild': 'community', 'stor': 'media' };
   const t = tabs.find(([v, n]) => n.toLowerCase().startsWith(q) || v === q), a = AGENTS.findIndex(a => a.name.toLowerCase().startsWith(q)), k = Object.keys(key).find(k => q.includes(k));
   if (t) go(t[0]); else if (a >= 0) agent(a); else if (k) go(key[k]);
   $('msg').textContent = t || a >= 0 || k ? '' : L('Такого места пока нет. Попробуй название мира или сотрудника.', 'No such place yet. Try the name of a world or an agent.'); if (t || a >= 0 || k) $('go').value = '';
@@ -206,13 +218,13 @@ const scr = (p, o = V(0, 0, 0)) => { o.copy(p).project(cam); return [(o.x * .5 +
 function pick(x, y) {
   let best = null, m = 1e9; const test = (v, p, r) => { const [a, b, z] = scr(p), d = Math.hypot(a - x, b - y); if (z < 1 && d < r && d < m) { m = d; best = v; } };
   if (S.view === 'core' || S.view === 'me' || S.warp) return;
-  test('core', V(0, 0, 0), 60); for (const w of WORLDS) if (w.key !== S.view) test(w.key, w.v, 70); if (best) go(best);
+  test('core', V(0, 0, 0), 60); for (const w of WORLDS) if (w.key !== S.view) test(w.key, w.v, 70); if (S.view !== 'horizon') test('horizon', HOLE.v, 60); if (best) go(best);
 }
 
 // ---------- подписи
 const mk = (h, c, at) => { const b = document.createElement('button'); b.className = 'tag ' + c; b.innerHTML = h; for (const k in at) b.dataset[k] = at[k]; $('tags').append(b); return { el: b, a: 0, x: 0, y: 0, init: 0 }; };
 const aT = AGENTS.map((a, i) => { const t = mk(`<b>${a.name}</b><em>${a.id}</em>`, 'a', { a: i }); t.path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); t.dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); t.dot.setAttribute('r', 5); t.dot.dataset.a = i; t.el.title = a.role; t.m = 1; t.s = a.at[0] < 0 ? 'l' : 'r'; $('lines').append(t.path, t.dot); return t; });
-const wT = WORLDS.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone().add(V(0, w.key === 'trading' ? 4.3 : 3.7, 0)); return t; });
+const wT = PLACES.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone().add(V(0, w === HOLE ? -hole.userData.R * (tall ? 5 : 3.2) : w.key === 'trading' ? 4.3 : 3.7, 0)); return t; });
 const cT = mk('<b>AYRA</b>', 'w', { v: 'core' }), mT = mk('<b></b>', 'w me', { v: 'me' });
 const anchor = AGENTS.map(a => anchorOf(a).multiplyScalar(1.02));
 const place = (t, x, y, a, dt) => { if (t.el.classList.contains('w')) x = Math.max(6, Math.min(W - t.el.offsetWidth - 6, x)); t.a = damp(t.a, a, 6, dt); if (!t.init) { t.x = x; t.y = y; t.init = 1; } t.el.style.opacity = t.a.toFixed(3); t.el.classList.toggle('on', t.a > .04); t.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
@@ -314,7 +326,7 @@ function frame(dt) {
   cu.open.value = damp(cu.open.value, S.open, 2.6, dt); cu.hi.value = S.hi >= 0 ? S.hi : cu.hi.value; cu.hia.value = damp(cu.hia.value, S.hi >= 0 ? 1 : 0, 5, dt);
   cu.dim.value = damp(cu.dim.value, S.view === 'me' ? .5 : 1, 2, dt); { const h = (time * .92) % 1; U.beat.value = calm ? .2 : Math.exp(-((h - .12) ** 2) * 160) + .55 * Math.exp(-((h - .34) ** 2) * 140); } cry.userData.gem.visible = cu.open.value < .23; cry.userData.shards.visible = cry.userData.free.visible = cu.open.value > .004;
   if (S.grow >= 0) { S.grow = Math.min(1, S.grow + dt / 8); const g = S.grow ** 2.2; cu.grow.value = g; note(Math.max(1, Math.round(g * total))); if (S.grow >= 1) { S.grow = -1; setTimeout(() => S.grow < 0 && note(), 1800); } }
-  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = space.userData.gal.userData.u.k; g.value = damp(g.value, S.view === 'all' ? 2.1 : S.view === 'me' ? .45 : 1, 2, dt); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
+  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = galaxy.userData.k, h = hole.userData.k; g.value = damp(g.value, S.view === 'all' ? .95 : S.view === 'me' ? .4 : S.view === 'horizon' ? .8 : 1, 2, dt); h.value = damp(h.value, (S.view === 'horizon' ? 1 : S.view === 'me' ? .35 : .85) * wk, 2, dt); hole.userData.tick(dt); hole.visible = h.value > .01 && fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(reach); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
   S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' || S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); } w.userData.tick(time); });
   hero.userData.u.k.value = damp(hero.userData.u.k.value, S.view === 'me' ? 1 : 0, S.view === 'me' ? 1.5 : 5, dt); hero.userData.tick(time, cam.position);
   // искра: кружит вокруг души, после входа летит за жителем
@@ -323,7 +335,7 @@ function frame(dt) {
   const h = su.head; S.entered ? h.lerp(tmp, 1 - Math.exp(-1.7 * dt)) : h.copy(tmp); su.step(h); su.u.k.value = damp(su.u.k.value, S.view === 'me' || S.warp?.t > .9 ? 0 : S.entered ? 1 : .55 * wk, 3, dt);
   labels(dt);
 }
-const tmpM = new T.Matrix4();
+const tmpM = new T.Matrix4(), fr = new T.Frustum(), reach = new T.Sphere(HOLE.v, hole.userData.R * 12);
 size(); addEventListener('resize', size); go(tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
 if (S.view === 'all') S.wake = 1;
 if (BACK) kindle();
