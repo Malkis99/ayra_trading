@@ -264,7 +264,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
         {children}
         <SpaceChangeBanner />
         {/* the same companion in the whole Universe, for people who are inside; a visitor only looks at the scene */}
-        {universe.mode === "on" && (!isConfigured || !isGuest || guestDismissed) && <div className="relative z-[45]"><CompanionDock still /></div>}
+        {universe.mode === "on" && (!isConfigured || !isGuest || guestDismissed) && <div className="relative z-[45] [[data-universe-card]_&]:invisible"><CompanionDock still /></div>}
         <Toast />
       </>
     );
