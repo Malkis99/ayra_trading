@@ -8,6 +8,7 @@ import { U, H, buildCrystal, buildOrbit, anchorOf, noise3D } from './crystal.js'
 import { bakeSky, buildSpace, buildNerves, buildWorlds, buildAvatar, buildSpark } from './worlds.js';
 import { buildGalaxy } from './galaxy.js';
 import { buildSky, dirOf } from './sky.js';
+import { buildBase } from './base.js';
 import { buildHole } from './hole.js';
 import { buildWarp } from './warp.js';
 import { buildTunnel } from './tunnel.js';
@@ -49,12 +50,13 @@ const space = buildSpace(lite), cry = buildCrystal(lite), cu = cry.userData.u, o
 const wake2 = { value: 0 }, nerves = buildNerves(lite, wake2), worlds = buildWorlds(lite, renderer), hero = buildAvatar(), spark = buildSpark();
 hero.position.set(0, -2.85, 6.4);
 // пол-галактика и чёрная дыра: далеко за планетами, её диск не достаёт ни до одной орбиты
-const SKY = { az: -80, el: tall ? 25 : 17.5, p: V(-20, 4.6, -4) }, sky = buildSky(lite, tall, SKY.az), galaxy = buildGalaxy(lite, sky.userData.sun), hole = buildHole(lite, HOLE.v = tall ? V(4.4, 8, -34) : V(37, 8, -66), tall ? 1.1 : 2.0, .30), PLACES = [...WORLDS, HOLE];
-scene.add(sky, space, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
+const SK = { az: 0, el: 0, z: 1, zt: 1, va: 0, ve: 0, to: null, idle: 0, x: 0, y: 0 }; // взгляд на небо
+const SKY = { az: -80, el: tall ? 25 : 17.5, p: V(-20, 4.6, -4) }, sky = buildSky(lite, tall, SKY.az), base = buildBase(lite, tall, sky.userData.sun), galaxy = buildGalaxy(lite, sky.userData.sun, new T.Vector2(base.userData.rx, base.userData.rz)), hole = buildHole(lite, HOLE.v = tall ? V(4.4, 8, -34) : V(37, 8, -66), tall ? 1.1 : 2.0, .30), PLACES = [...WORLDS, HOLE];
+scene.add(sky, space, base, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
 
 const comp = new EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }));
 const bloom = new UnrealBloomPass(new T.Vector2(4, 4), tall ? .22 : .26, .72, .34);
-bloom.bloomTintColors = [[.95, .88, 1], [.8, .68, 1], [.62, .46, 1], [.5, .32, 1], [.42, .25, 1]].map(c => new T.Vector3(...c));
+bloom.bloomTintColors = [[.96, .92, 1], [.87, .81, 1], [.76, .68, 1], [.69, .59, 1], [.64, .54, 1]].map(c => new T.Vector3(...c));
 const last = new ShaderPass({ uniforms: { tDiffuse: { value: null }, t: U.t, as: { value: 1 }, py: { value: .001 }, ex: { value: 0 }, rv: { value: 9 }, rc: { value: [.5, .5] }, nt: { value: noise3D() } },
   vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform float t,as,py,ex,rv;uniform vec2 rc;uniform highp sampler3D nt;void main(){vec2 q=v-.5;float r=dot(q,q);
@@ -85,7 +87,7 @@ const tanH = Math.tan(FOV * Math.PI / 360);
 function pose(v) {
   const a = W / Hh, fitD = (w, h) => Math.max(h / tanH, w / (tanH * a));
   if (v === 'core') return { l: V(0, -.42, 0), p: V(0, .3, fitD(tall ? 3.15 : 2.45, 4.0)) };
-  if (v === 'all') { const d = fitD(tall ? 10.8 : 20.5, tall ? 15 : 12); return tall ? { l: V(0, -.6, -2.6), p: V(0, d * .52, d * .84) } : { l: V(0, .7, -.8), p: V(0, d * .37, d * 1.01) }; }
+  if (v === 'all') { const d = fitD(tall ? 13.6 : 28, 19); return tall ? { l: V(0, -8.5, 0), p: V(0, d * .40, d * .90) } : { l: V(0, -9, 0), p: V(0, d * .215, d * .98) }; }
   if (v === 'me') { const d = small() ? 8 : 5.2; return { l: V(0, small() ? -1.75 : -1.5, 6.4), p: V(0, -1.62, 6.4 + d) }; }
   if (v === 'sky') return { p: SKY.p.clone(), l: SKY.p.clone().addScaledVector(dirOf(SKY.az, SKY.el), 20) };
   if (v === 'horizon') { const d = fitD(hole.userData.R * (tall ? 5.2 : 8.6), hole.userData.R * 4.6), o = V(-HOLE.v.x, 0, -HOLE.v.z).normalize().applyAxisAngle(V(0, 1, 0), tall ? .1 : .32); return { l: HOLE.v.clone().add(V(0, hole.userData.R * .35, 0)), p: HOLE.v.clone().addScaledVector(o, d).add(V(0, d * .03, 0)) }; }
@@ -99,7 +101,7 @@ function shift() { // сдвиг кадра, чтобы панель не зак
 function go(v) {
   if (v === S.view || S.warp) return;
   if (v === 'me' && HOST && !S.acc) return tell('login');
-  S.from = { p: cam.position.clone(), l: S.look ? S.look.clone() : V(0, 0, 0), f: cam.fov }; const first = !S.view; S.turn = v === 'sky' || S.view === 'sky'; if (v === 'sky') S.was = S.view;
+  S.from = { p: cam.position.clone(), l: S.look ? S.look.clone() : V(0, 0, 0), f: cam.fov }; const first = !S.view; S.turn = v === 'sky' || S.view === 'sky'; if (v === 'sky') { S.was = S.view; Object.assign(SK, { az: SKY.az, el: SKY.el, z: 1, zt: 1, va: 0, ve: 0, to: null, idle: 0 }); }
   S.view = v; S.fit = pose(v); S.k = first || calm ? 1 : 0; S.dur = S.from.p.distanceTo(S.fit.p) > 14 ? 3 : 2.3;
   S.vy = S.vp = 0; S.hi = -1;
   if (v !== 'core' && S.open) toggleOpen();
@@ -119,7 +121,8 @@ $('team').innerHTML = AGENTS.map((a, i) => `<li><button data-a="${i}" aria-press
 const fmt = n => n.toLocaleString(EN ? 'en-US' : 'ru-RU').replace(/,/g, ' '), total = cry.userData.count;
 const note = n => { $('note').innerHTML = n == null ? L('Внутри живёт душа AYRA. Огоньки вокруг неё — жители. <b>Золотой — твой.</b>', 'The soul of AYRA lives inside. The lights around it are residents. <b>The gold one is you.</b>') : L(`Жителей: ${fmt(n)}<br>Так душа AYRA разгорается с каждым новым человеком.`, `Residents: ${fmt(n)}<br>The soul of AYRA grows brighter with every new person.`); };
 note();
-const show = h => { $('body').innerHTML = h; $('panel').scrollTop = 0; $('panel').classList.add('on'); }, hide = () => $('panel').classList.remove('on');
+const unread = () => { if (S.sign) S.sign.f.hold = false; S.sign = null; };
+const show = h => { unread(); $('body').innerHTML = h; $('panel').scrollTop = 0; $('panel').classList.add('on'); tell('card'); }, hide = () => { $('panel').classList.remove('on'); unread(); tell('nocard'); };
 function team() { document.querySelectorAll('#team button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.hi)); }
 function agent(i) {
   if (S.view !== 'core') go('core'); if (S.hi === i) { S.hi = -1; hide(); return team(); }
@@ -202,39 +205,60 @@ $('f').onsubmit = e => {
 addEventListener('keydown', e => { if (S.warp) return; if (e.key === 'Escape') S.view === 'sky' ? $('sky').click() : $('x').click(); if (document.activeElement !== $('gl')) return; const i = tabs.findIndex(t => t[0] === S.view); if (e.key === 'ArrowRight') go(tabs[(i + 1) % tabs.length][0]); if (e.key === 'ArrowLeft') go(tabs[(i + tabs.length - 1) % tabs.length][0]); });
 
 // ---------- вращение и масштаб
-const pts = new Map(); let pinch = 0, moved = 0;
+const pts = new Map(); let pinch = null, moved = 0, two = false;
 const cv = $('gl');
-cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; pinch = 0; });
-cv.addEventListener('pointermove', e => {
+// палец, который лёг на подпись, тоже участвует в жесте; если это было движение, а не нажатие, подпись не открывается
+const HAND = '#gl,.tag,.con,#lines circle', onHand = e => e.target instanceof Element && e.target.closest(HAND);
+addEventListener('pointerdown', e => {
+  if (!onHand(e)) return; if (e.target === cv) cv.setPointerCapture(e.pointerId); if (e.isPrimary) pts.clear(); if (!pts.size) { moved = 0; two = false; } pts.set(e.pointerId, [e.clientX, e.clientY]);
+  S.vy = S.vp = SK.va = SK.ve = 0; SK.to = null; SK.zt = SK.z; if (pts.size > 1) { two = true; pinch = span(); } // второй палец останавливает вращение: дальше только масштаб
+});
+const span = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; };
+addEventListener('pointermove', e => {
   const o = pts.get(e.pointerId); if (!o) return; const dx = e.clientX - o[0], dy = e.clientY - o[1]; pts.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy);
-  if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom(pinch / d); pinch = d; return; }
+  if (pts.size === 2) { const n = span(); if (S.view === 'sky') skyGrab(pinch.x, pinch.y, n.x, n.y, SK.z * pinch.d / n.d); else zoom(pinch.d / n.d); pinch = n; return; }
+  if (two || pts.size > 1) return; // после щипка оставшийся палец ничего не крутит
+  if (S.view === 'sky') { const a = SK.az, b = SK.el, dt = Math.max(.008, (e.timeStamp - (SK.ts || 0)) / 1000); skyGrab(o[0], o[1], e.clientX, e.clientY, SK.z); SK.ts = e.timeStamp; if (dt < .1) { SK.va += ((SK.az - a) / dt - SK.va) * .35; SK.ve += ((SK.el - b) / dt - SK.ve) * .35; } return; }
   S.vy = -dx * .0052; S.vp = dy * .0038; S.yaw += S.vy; S.pit += S.vp; S.aim = null;
 });
-const up = e => { if (!pts.delete(e.pointerId)) return; if (moved < 7 && !pts.size && e.type === 'pointerup') pick(e.clientX, e.clientY); };
-cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * .0011)); }, { passive: false });
+const up = e => { if (!pts.delete(e.pointerId)) return; if (two || e.timeStamp - (SK.ts || 0) > 90) SK.va = SK.ve = 0; if (two) S.vy = S.vp = 0; if (moved < 7 && !two && !pts.size && e.type === 'pointerup' && e.target === cv) pick(e.clientX, e.clientY); };
+addEventListener('pointerup', up); addEventListener('pointercancel', up);
+addEventListener('click', e => { if (e.detail && onHand(e) && (moved >= 7 || two)) { e.stopPropagation(); e.preventDefault(); } }, true);
+cv.addEventListener('wheel', e => { e.preventDefault(); const f = Math.exp(e.deltaY * .0011); if (S.view === 'sky') { if (S.k >= 1) { SK.zt = zlim(SK.zt * f); SK.x = e.clientX; SK.y = e.clientY; SK.to = null; } } else zoom(f); }, { passive: false });
 function zoom(f) {
-  if (S.k < 1 || S.warp) return; S.zoom *= f; if (S.view === 'sky') { S.zoom = Math.max(.35, Math.min(1.3, S.zoom)); return; }
+  if (S.k < 1 || S.warp) return; S.zoom *= f;
   if (S.view === 'core' && S.zoom > 1.7) { S.zoom = 1.7; go('all'); } else if (S.view === 'all' && S.zoom < .55) go(S.near || 'core');
   S.zoom = Math.max(.5, Math.min(1.75, S.zoom));
+}
+// Небо держится за палец: точка под пальцем или под курсором остаётся на месте и при повороте, и при приближении
+const zlim = z => Math.max(.22, Math.min(1.2, z)), wrap = a => ((a + 540) % 360 + 360) % 360 - 180, ry = V(0, 0, 0);
+function skyRay(x, y) { // направление на небо в точке экрана: [азимут, высота] в градусах
+  cam.fov = skyFov() * SK.z; cam.updateProjectionMatrix(); ry.set(x / W * 2 - 1, 1 - y / Hh * 2, .5).applyMatrix4(cam.projectionMatrixInverse).normalize();
+  const f = dirOf(SK.az, SK.el), a = f.clone().cross(tmp.set(0, 1, 0)).normalize(), b = a.clone().cross(f), d = f.multiplyScalar(-ry.z).addScaledVector(a, ry.x).addScaledVector(b, ry.y).normalize();
+  return [Math.atan2(d.x, -d.z) * 57.29578, Math.asin(d.y) * 57.29578];
+}
+function skyGrab(x0, y0, x1, y1, z) {
+  if (S.k < 1 || S.warp) return; const [ta, te] = skyRay(x0, y0); SK.z = SK.zt = zlim(z); SK.idle = 0;
+  for (let i = 0; i < 5; i++) { const [a, e] = skyRay(x1, y1); SK.az += Math.max(-25, Math.min(25, wrap(ta - a))); SK.el = Math.max(-8, Math.min(78, SK.el + te - e)); }
 }
 const scr = (p, o = V(0, 0, 0)) => { o.copy(p).project(cam); return [(o.x * .5 + .5) * W, (-o.y * .5 + .5) * Hh, o.z]; };
 function pick(x, y) {
   let best = null, m = 1e9; const test = (v, p, r) => { const [a, b, z] = scr(p), d = Math.hypot(a - x, b - y); if (z < 1 && d < r && d < m) { m = d; best = v; } };
-  if (S.view === 'core' || S.view === 'me' || S.view === 'sky' || S.warp) return;
+  if (S.view === 'sky') { for (const c of cons) if (c.f.shown > .4) test(c, q1.copy(cam.position).addScaledVector(c.f.D, 100), Hh * Math.tan(c.f.size * 1.1 * Math.PI / 180) / (2 * Math.tan(cam.fov * Math.PI / 360))); if (best) read(best); return; }
+  if (S.view === 'core' || S.view === 'me' || S.warp) return;
   test('core', V(0, 0, 0), 60); for (const w of WORLDS) if (w.key !== S.view) test(w.key, w.v, 70); if (S.view !== 'horizon') test('horizon', HOLE.v, 60); if (best) go(best);
 }
 
 // ---------- подписи
 const mk = (h, c, at) => { const b = document.createElement('button'); b.className = 'tag ' + c; b.innerHTML = h; for (const k in at) b.dataset[k] = at[k]; $('tags').append(b); return { el: b, a: 0, x: 0, y: 0, init: 0 }; };
-const aT = AGENTS.map((a, i) => { const t = mk(`<b>${a.name}</b><em>${a.id}</em>`, 'a', { a: i }); t.path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); t.dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); t.dot.setAttribute('r', 5); t.dot.dataset.a = i; t.el.title = a.role; t.m = 1; t.s = a.at[0] < 0 ? 'l' : 'r'; $('lines').append(t.path, t.dot); return t; });
+const aT = AGENTS.map((a, i) => { const t = mk(`<b><i>AYRA<u> · ${a.id.slice(5)}</u></i> ${a.name.slice(5)}</b><em>${a.id}</em>`, 'a', { a: i }); t.path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); t.dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); t.dot.setAttribute('r', 5); t.dot.dataset.a = i; t.el.title = a.role; t.m = 1; t.s = a.at[0] < 0 ? 'l' : 'r'; $('lines').append(t.path, t.dot); return t; });
 const wT = PLACES.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone().add(V(0, w === HOLE ? -hole.userData.R * (tall ? 5 : 3.2) : w.key === 'trading' ? 4.3 : 3.7, 0)); return t; });
-const cT = mk('<b>AYRA</b>', 'w', { v: 'core' }), mT = mk('<b></b>', 'w me', { v: 'me' });
+const cT = mk('<b>AYRA</b>', 'w', { v: 'core' }); cT.p = V(0, H + .3, 0); const mT = mk('<b></b>', 'w me', { v: 'me' });
 const anchor = AGENTS.map(a => anchorOf(a).multiplyScalar(1.02));
 const place = (t, x, y, a, dt) => { if (t.el.classList.contains('w')) x = Math.max(6, Math.min(W - t.el.offsetWidth - 6, x)); t.a = damp(t.a, a, 6, dt); if (!t.init) { t.x = x; t.y = y; t.init = 1; } t.el.style.opacity = t.a.toFixed(3); t.el.classList.toggle('on', t.a > .04); t.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
 const tmp = V(0, 0, 0), q1 = V(0, 0, 0);
 function labels(dt) {
-  const core = S.view === 'core' && S.k > .8 && S.wake > .8 && !S.open, sm = small(), tw = sm ? 116 : 142;
+  const core = S.view === 'core' && S.k > .8 && S.wake > .8 && !S.open, sm = small(), tw = sm ? 92 : 142;
   const [cx, cy] = scr(q1.set(0, 0, 0)), hw = Math.abs(scr(q1.set(0, H, 0))[1] - cy), eye = q1.copy(cam.position).setY(0).normalize().clone();
   // у каждого агента две одинаковые зоны на противоположных гранях: подпись держится за ту, что смотрит на зрителя, поэтому видна с любой стороны
   aT.forEach((t, i) => {
@@ -244,28 +268,40 @@ function labels(dt) {
   // три подписи слева, три справа; сторону меняем только с запасом, чтобы ничего не мигало
   [...aT].sort((a, b) => a.nx + (a.s === 'l' ? -34 : 34) - b.nx - (b.s === 'l' ? -34 : 34)).forEach((t, n) => { t.ns = n < 3 ? 'l' : 'r'; });
   aT.forEach((t, i) => { const move = t.nm !== t.m || t.ns !== t.s; if (move && t.a < .05) { t.m = t.nm; t.s = t.ns; t.init = 0; } t.vis = core && !move && (S.hi < 0 || S.hi === i) ? 1 : 0; });
-  const top = sm ? 128 : 70, low = Hh - (sm ? 190 : 170), left = !sm && S.hi < 0 && W > 1100 ? 286 : 12;
-  for (const s of ['l', 'r']) { const L = aT.filter(t => t.s === s).sort((a, b) => a.ay - b.ay), gap = sm ? 70 : 78; let py = top - gap; L.forEach(t => { t.ty = Math.max(cy + (t.ay - cy) * 1.45 - 24, py + gap); py = t.ty; }); py = low + gap; L.reverse().forEach(t => { t.ty = Math.min(t.ty, py - gap); py = t.ty; }); }
+  // подписи стоят ровно: три общих ряда, слева и справа на одной высоте, и не качаются вместе с камнем
+  const lh = sm ? 37 : 24, top = sm ? 120 : 66, low = Hh - (sm ? 178 : 166), left = !sm && S.hi < 0 && W > 1100 ? 286 : 12, mid = Math.max(top + lh + 74, Math.min(low - 74, cy)), step = Math.max(74, Math.min(hw * .47, mid - lh - top, low - mid));
+  for (const s of ['l', 'r']) aT.filter(t => t.s === s).sort((a, b) => a.ay - b.ay).forEach((t, n) => { t.ty = Math.round(S.hi >= 0 ? Math.max(top, t.ay - lh) : mid + (n - 1) * step - lh); });
   aT.forEach(t => {
-    const sg = t.s === 'l' ? -1 : 1, tx = sm ? (sg < 0 ? 12 : W - 12 - tw) : Math.max(left, Math.min(W - 12 - tw - (S.hi >= 0 ? Math.min(372, W * .42) + 24 : 0), cx + sg * (hw * .72 + 26) - (sg < 0 ? tw : 0)));
-    if (!t.init) { t.x = tx; t.y = t.ty; } t.x = damp(t.x, tx, 7, dt); t.y = damp(t.y, t.ty, 7, dt); t.el.classList.toggle('l', sg < 0); place(t, t.x, t.y, t.vis, dt);
-    const ly = t.y + 24, near = sg < 0 ? t.x + tw : t.x, far = sg < 0 ? t.x : t.x + tw; const dx = t.ax - near, dy = t.ay - ly, L = Math.hypot(dx, dy) || 1;
-    t.path.setAttribute('d', `M${far} ${ly}H${near}L${t.ax - dx / L * 5} ${t.ay - dy / L * 5}`); t.path.style.opacity = t.a * .65; t.dot.setAttribute('cx', t.ax); t.dot.setAttribute('cy', t.ay); t.dot.style.opacity = t.a * .8;
+    const sg = t.s === 'l' ? -1 : 1, tx = Math.round(sm ? (sg < 0 ? 12 : W - 12 - tw) : Math.max(left, Math.min(W - 12 - tw - (S.hi >= 0 ? Math.min(372, W * .42) + 24 : 0), cx + sg * (hw * .72 + 26) - (sg < 0 ? tw : 0))));
+    if (!t.init) { t.x = tx; t.y = t.ty; } t.x = damp(t.x, tx, 7, dt); t.y = damp(t.y, t.ty, 7, dt); if (Math.abs(t.x - tx) < .6) t.x = tx; if (Math.abs(t.y - t.ty) < .6) t.y = t.ty; t.el.classList.toggle('l', sg < 0); place(t, t.x, t.y, t.vis, dt);
+    // выноска: ровная черта под именем и один излом под 45° прямо к точке на камне
+    const ly = Math.round(t.y + lh) + .5, near = sg < 0 ? t.x + tw : t.x, far = sg < 0 ? t.x : t.x + tw, dx = t.ax - near, dy = t.ay - ly, dr = Math.sign(dx) || 1, bx = t.ax - dr * Math.min(Math.abs(dx), Math.abs(dy)), vx = t.ax - bx, L = Math.hypot(vx, dy) || 1, R = sm ? 3.5 : 4.5;
+    t.path.setAttribute('d', `M${far} ${ly}H${near}` + (Math.abs(dy) < 1 ? `H${t.ax - dr * R}` : `H${bx}L${t.ax - vx / L * R} ${t.ay - dy / L * R}`)); t.path.style.opacity = t.a * .65; t.dot.setAttribute('r', R); t.dot.setAttribute('cx', t.ax); t.dot.setAttribute('cy', t.ay); t.dot.style.opacity = t.a * .85;
   });
   const all = S.view === 'all' && S.k > .7;
-  wT.forEach(t => { const [x, y] = scr(t.p); place(t, x - t.el.offsetWidth / 2, y - 46, all ? 1 : 0, dt); });
-  { const [x, y] = scr(q1.set(0, H + .3, 0)); place(cT, x - cT.el.offsetWidth / 2, y - 34, all ? 1 : 0, dt); }
+  // подписи миров не ложатся друг на друга: если место занято, подпись отходит в сторону, и только потом прячется
+  if (all) { const taken = [[W - 70, 0, W, small() ? 108 : 66]]; [...wT, cT].map(t => ({ t, d: cam.position.distanceTo(t.p) - (t.free ? 5 : 0) })).sort((a, b) => a.d - b.d).forEach(({ t }) => {
+    const [x, y] = scr(t.p), w = t.el.offsetWidth / 2, h = t.el.offsetHeight, side = small() ? 40 : 46, c = [[0, 0], [-w - side, 34], [w + side, 34], [-w * .8, -12], [w * .8, -12], [0, 122]], at = k => { const X = Math.max(6, Math.min(W - 2 * w - 6, x - w + c[k][0])), Y = y - (t === cT ? 34 : 46) + c[k][1]; return [X - 3, Y, X + 2 * w + 3, Y + h - 2]; }, ok = k => { const b = at(k); return !taken.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]); };
+    const n = ok(0) ? 0 : t.c && ok(t.c) ? t.c : t === cT ? -1 : [1, 2, 3, 4, 5].findIndex(ok) + 1 || -1; t.free = n >= 0; if (t.free) { t.c = n; [t.gx, t.gy] = c[n]; taken.push(at(n)); } }); }
+  [...wT, cT].forEach(t => { const [x, y] = scr(t.p); if (t.a < .05) { t.ox = t.gx || 0; t.oy = t.gy || 0; } t.ox = damp(t.ox || 0, t.gx || 0, 6, dt); t.oy = damp(t.oy || 0, t.gy || 0, 6, dt); place(t, x - t.el.offsetWidth / 2 + t.ox, y - (t === cT ? 34 : 46) + t.oy, all && t.free ? 1 : 0, dt); });
   const mine = all && S.entered; if (mine) mT.el.firstChild.textContent = (S.acc ? S.acc.name : save.name) || L('Ты', 'You');
   { const [x, y] = scr(spark.userData.head); place(mT, x - mT.el.offsetWidth / 2, y + 8, mine ? 1 : 0, dt); }
 }
 
 // имена созвездий видны только когда смотришь на небо
-const cons = sky.userData.figs.map(f => { const b = document.createElement('div'); b.className = 'con'; b.innerHTML = '<b></b><em></em>'; $('tags').append(b); return { f: f.userData, el: b, n: null }; });
+const cons = sky.userData.figs.map(f => { const b = document.createElement('button'); b.className = 'con'; b.innerHTML = '<b></b><em></em>'; $('tags').append(b); const c = { f: f.userData, el: b, n: null }; b.onclick = () => read(c); return c; });
+// история созвездия: оно остаётся на небе, пока о нём читают
+function read(c) {
+  const [name, sense, , , tale, lesson] = c.f.name;
+  show(`<h1>${name}</h1><div class="sub"><span>${L('Созвездие AYRA', 'Constellation of AYRA')}</span><span class="st live">${sense}</span></div><p>${tale}</p><h2>${L('О чём напоминает', 'What it reminds you of')}</h2><p>${lesson}</p><div class="row"><button class="btn" id="nextsign">${L('Другое созвездие', 'Another constellation')}</button></div>`);
+  c.f.hold = true; S.sign = c; SK.va = SK.ve = 0; const d = c.f.D; SK.to = [Math.atan2(d.x, -d.z) * 57.29578, Math.asin(d.y) * 57.29578 - 1, Math.min(1, SK.z)]; if (W / Hh < .8) SK.to[2] = Math.max(.72, SK.to[2]);
+  $('nextsign').onclick = () => { const i = cons.indexOf(c), n = [1, 2, 3, 4].map(k => cons[(i + k) % cons.length]).find(x => x.f.shown > .4); if (n) read(n); };
+}
 function names() {
   const on = S.view === 'sky' && S.k > .75;
-  cons.forEach(c => { const u = c.f, o = on ? u.shown : 0; if (o < .01) { if (c.o !== 0) c.el.style.opacity = c.o = 0; return; }
+  cons.forEach(c => { const u = c.f, o = on && S.sign !== c ? u.shown : 0; if (o < .01) { if (c.o !== 0) { c.el.style.opacity = c.o = 0; c.el.style.visibility = 'hidden'; } return; }
     if (c.n !== u.name) { c.n = u.name; c.el.firstChild.textContent = c.n[0]; c.el.lastChild.textContent = c.n[1]; }
-    const [x, y, z] = scr(q1.copy(cam.position).addScaledVector(tmp.copy(u.D).applyAxisAngle(dA.set(-u.D.z, 0, u.D.x).normalize(), -(u.size * 1.18) * Math.PI / 180), 100)); c.o = z < 1 ? o : 0; c.el.style.opacity = c.o; c.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translateX(-50%)`; });
+    const [x, y, z] = scr(q1.copy(cam.position).addScaledVector(tmp.copy(u.D).applyAxisAngle(dA.set(-u.D.z, 0, u.D.x).normalize(), -(u.size * 1.18) * Math.PI / 180), 100)); c.o = z < 1 ? o : 0; c.el.style.opacity = c.o; c.el.style.visibility = c.o > .3 ? 'visible' : 'hidden'; c.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translateX(-50%)`; });
 }
 
 // ---------- звук: включён всегда, значок выключает (sound.js)
@@ -324,14 +360,21 @@ S.look = V(0, 0, 0); let time = 0;
 // Небо: камера стоит на месте и поворачивается, как взгляд. Перелёт туда и обратно поворачивает её плавно, без рывка через себя
 const q2 = new T.Quaternion(), dA = V(0, 0, 0), dB = V(0, 0, 0), skyFov = () => (W / Hh < .8 ? 66 : 58);
 function skyward(e, dt) {
-  const on = S.view === 'sky', f = on ? skyFov() * S.zoom : FOV;
+  const on = S.view === 'sky', f = on ? skyFov() * SK.z : FOV;
   if (S.turn) {
-    if (on) { S.pit = Math.max((-9 - SKY.el) * Math.PI / 180, Math.min((80 - SKY.el) * Math.PI / 180, S.pit)); const z = S.zoom * .8, sway = calm ? 0 : Math.sin(time * .045) * 4; dB.copy(dirOf(SKY.az + S.yaw * 57.3 * z + sway, Math.max(-9, Math.min(80, SKY.el + S.pit * 57.3)))); cam.position.copy(S.k < 1 ? tmp.copy(S.from.p).lerp(S.fit.p, e) : S.fit.p); if (S.k < 1) cam.position.y += Math.sin(e * Math.PI) * 1.6; }
+    if (on) {
+      SK.idle += dt; if (pts.size) SK.idle = 0;
+      if (S.k >= 1) {
+        if (SK.to) { SK.az += wrap(SK.to[0] - SK.az) * (1 - Math.exp(-2.6 * dt)); SK.el = damp(SK.el, SK.to[1], 2.6, dt); SK.z = SK.zt = damp(SK.z, SK.to[2], 2.6, dt); }
+        else { if (!pts.size) { SK.az += SK.va * dt; SK.el = Math.max(-8, Math.min(78, SK.el + SK.ve * dt)); SK.va *= Math.exp(-5.5 * dt); SK.ve *= Math.exp(-5.5 * dt); } if (Math.abs(SK.zt - SK.z) > 1e-4) { const t = SK.zt; skyGrab(SK.x, SK.y, SK.x, SK.y, damp(SK.z, t, 11, dt)); SK.zt = t; } if (SK.idle > 5 && !calm) SK.az += dt * .22 * Math.min(1, (SK.idle - 5) / 4) * SK.z; } // если не трогать, небо само медленно плывёт
+      }
+      dB.copy(dirOf(SK.az, SK.el)); cam.position.copy(S.k < 1 ? tmp.copy(S.from.p).lerp(S.fit.p, e) : S.fit.p); if (S.k < 1) cam.position.y += Math.sin(e * Math.PI) * 1.6;
+    }
     else dB.copy(S.look).sub(cam.position).normalize();
     if (S.k < 1) { dA.copy(S.from.l).sub(S.from.p).normalize(); q2.setFromUnitVectors(dA, dB); dA.applyQuaternion(new T.Quaternion().slerp(q2, e)); } else { dA.copy(dB); if (!on) S.turn = false; }
     const far = on ? 20 : S.look.distanceTo(cam.position); S.look.copy(cam.position).addScaledVector(dA, far); cam.lookAt(S.look);
   }
-  if (!S.warp) { const w = S.k < 1 ? S.from.f + (f - S.from.f) * e : on ? damp(cam.fov, f, 8, dt) : FOV; if (Math.abs(w - cam.fov) > 1e-4) { cam.fov = w; U.px.value = Hh * dpr / (2 * Math.tan(w * Math.PI / 360)); } }
+  if (!S.warp) { const w = S.k < 1 ? S.from.f + (f - S.from.f) * e : on ? f : FOV; sky.userData.zoom.value = on ? (Math.tan(f * Math.PI / 360) / Math.tan(skyFov() * Math.PI / 360)) ** .62 : 1; if (Math.abs(w - cam.fov) > 1e-4 || S.px !== w) { S.px = cam.fov = w; U.px.value = Hh * dpr / (2 * Math.tan(w * Math.PI / 360)); } }
 }
 function frame(dt) {
   time += calm ? dt * .15 : dt; U.t.value = time;
@@ -351,8 +394,8 @@ function frame(dt) {
   cu.open.value = damp(cu.open.value, S.open, 2.6, dt); cu.hi.value = S.hi >= 0 ? S.hi : cu.hi.value; cu.hia.value = damp(cu.hia.value, S.hi >= 0 ? 1 : 0, 5, dt);
   cu.dim.value = damp(cu.dim.value, S.view === 'me' ? .5 : 1, 2, dt); { const h = (time * .92) % 1; U.beat.value = calm ? .2 : Math.exp(-((h - .12) ** 2) * 160) + .55 * Math.exp(-((h - .34) ** 2) * 140); } cry.userData.gem.visible = cu.open.value < .23; cry.userData.shards.visible = cry.userData.free.visible = cu.open.value > .004;
   if (S.grow >= 0) { S.grow = Math.min(1, S.grow + dt / 8); const g = S.grow ** 2.2; cu.grow.value = g; note(Math.max(1, Math.round(g * total))); if (S.grow >= 1) { S.grow = -1; setTimeout(() => S.grow < 0 && note(), 1800); } }
-  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = galaxy.userData.k, h = hole.userData.k; g.value = damp(g.value, S.view === 'all' ? .95 : S.view === 'me' ? .4 : S.view === 'horizon' ? .8 : S.view === 'sky' ? 1.7 : 1, 2, dt); h.value = damp(h.value, (S.view === 'horizon' ? 1 : S.view === 'me' ? .35 : .85) * wk, 2, dt); hole.userData.tick(dt); space.userData.eye.copy(cam.position); sky.userData.tick(calm ? dt * .15 : dt, dA2.copy(S.look).sub(cam.position).normalize(), S.view === 'sky'); hole.visible = h.value > .01 && fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(reach); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
-  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' || S.view === 'sky' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' || S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); } w.userData.tick(time); });
+  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = galaxy.userData.k, h = hole.userData.k; g.value = damp(g.value, S.view === 'all' ? .95 : S.view === 'me' ? .4 : S.view === 'horizon' ? .8 : S.view === 'sky' ? 1.2 : 1, 2, dt); h.value = damp(h.value, (S.view === 'horizon' ? 1 : S.view === 'me' ? .35 : .85) * wk, 2, dt); hole.userData.tick(dt); space.userData.eye.copy(cam.position); sky.userData.tick(calm ? dt * .15 : dt, dA2.copy(S.look).sub(cam.position).normalize(), S.view === 'sky'); hole.visible = h.value > .01 && fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(reach); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
+  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' || S.view === 'sky' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' ? (tall ? 1.12 : 1.3) : S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); } w.userData.tick(time); });
   hero.userData.u.k.value = damp(hero.userData.u.k.value, S.view === 'me' ? 1 : 0, S.view === 'me' ? 1.5 : 5, dt); hero.userData.tick(time, cam.position);
   // искра: кружит вокруг души, после входа летит за жителем
   const su = spark.userData, w = WORLDS.find(w => w.key === S.view);
