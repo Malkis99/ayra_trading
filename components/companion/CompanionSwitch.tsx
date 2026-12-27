@@ -1,9 +1,11 @@
 "use client";
 
 import React from "react";
-import { Bot } from "lucide-react";
+import { Bot, Cloud } from "lucide-react";
 import { Button } from "@/components/ui";
 import { Toggle } from "@/components/ui/forms/choice";
+import { cn } from "@/components/ui/cn";
+import { useCompanionSyncStatus } from "@/lib/companion/cloud-sync";
 import { useApp } from "@/lib/context";
 import { companionMessages } from "@/lib/companion/messages";
 import { moreMessages } from "@/lib/companion/more-messages";
@@ -16,6 +18,13 @@ export function CompanionSwitch() {
   const { settings, update } = useCompanion();
   const m = moreMessages(lang).off;
   return <div data-testid="companion-switch"><Toggle label={m.label} description={settings.on ? m.on : m.off} checked={settings.on} onChange={(on) => { if (!update({ on })) showToast(companionMessages(lang).look.failed); else if (on) showToast(m.back); }} /></div>;
+}
+
+/** Where the companion's own records are now: on every device or only here. */
+export function CompanionSyncLine() {
+  const { lang } = useApp();
+  const kind = useCompanionSyncStatus();
+  return <p className={cn("flex items-start gap-1.5 text-xs", kind === "on" ? "text-success" : "text-mu")} data-testid="companion-sync" data-state={kind}><Cloud size={14} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{moreMessages(lang).sync[kind]}</span></p>;
 }
 
 /** The card in the settings of the site: the way back when the companion is off. */

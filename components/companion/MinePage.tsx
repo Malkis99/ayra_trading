@@ -22,6 +22,7 @@ import { instrumentName } from "@/lib/market/instruments";
 import { useChartNotes, useWatchlist } from "@/lib/market/watchlist-store";
 import { useUnreadCount } from "@/lib/notifications/use-notifications";
 import { todaysQuests } from "@/lib/quests-view";
+import { CompanionSyncLine } from "./CompanionSwitch";
 import { block, cash, chip, ring, type PageProps } from "./parts";
 
 const CATALOG = { materials: PUBLISHED_MATERIAL_VERSIONS, practice: PRACTICE_CATALOG };
@@ -75,6 +76,7 @@ export function MinePage({ facts, leave }: PageProps) {
   return (
     <div className="space-y-4" data-testid="companion-mine">
       <p className="px-1 text-xs text-mu">{m.hint}</p>
+      <div className={cn(block, "space-y-1.5")}><h3 className="font-semibold">{moreMessages(lang).sync.title}</h3><CompanionSyncLine /></div>
       {WORLDS.map((world) => world.categories.length > 0 && (
         <section key={world.id} aria-labelledby={`companion-world-${world.id}`} className="space-y-2" data-world={world.id}>
           <h3 id={`companion-world-${world.id}`} className="px-1 font-serif text-base font-bold">AYRA {world.name}</h3>

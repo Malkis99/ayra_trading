@@ -82,6 +82,8 @@ export function createFakeSupabase() {
   let marketEventsFail = false;
   let marketNews = [];
   let marketTableMissing = false; // the Market table of 0008 is not in the project (migration not applied)
+  let companionTableMissing = false; // 0035 not applied
+  const companionRows = new Map(); // `${userId}:${id}` -> { user_id, id, data, revision }
   let journalWriteDelayMs = 0; // every journal write waits this long (slow network: lets a test cancel mid-upload)
   let journalClock = Date.now();
   const JOURNAL_ID_KEY = { journal_day_plans: "date", journal_week_plans: "weekStartDate" };
@@ -251,6 +253,14 @@ export function createFakeSupabase() {
     if (path === "/__test/market-table") {
       marketTableMissing = url.searchParams.get("present") === "0";
       return send(200, { present: !marketTableMissing });
+    }
+    if (path === "/__test/companion-table") {
+      companionTableMissing = url.searchParams.get("present") === "0";
+      return send(200, { present: !companionTableMissing });
+    }
+    if (path === "/__test/companion-rows") {
+      const user = usersByEmail.get(url.searchParams.get("email"));
+      return send(200, [...companionRows.values()].filter((r) => r.user_id === user?.id).map(({ id, revision, data }) => ({ id, revision, data })));
     }
     if (path === "/__test/journal-revisions") {
       const user = usersByEmail.get(url.searchParams.get("email"));
@@ -714,6 +724,32 @@ export function createFakeSupabase() {
         .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))
         .slice(0, limit);
       return send(200, rows);
+    }
+    // the companion's records (0035): own rows, a change only from the revision that was read, no DELETE
+    if (path === "/rest/v1/companion_records") {
+      if (companionTableMissing) return send(404, { code: "PGRST205", message: "Could not find the table 'public.companion_records' in the schema cache" });
+      const user = userFromAuthHeader(req);
+      if (!user) return send(401, { code: "PGRST301", message: "JWT required" });
+      const own = [...companionRows.values()].filter((r) => r.user_id === user.id && url.searchParams.get("user_id") === `eq.${user.id}`).sort((a, b) => a.id.localeCompare(b.id));
+      const pick = (r) => Object.fromEntries((url.searchParams.get("select") || "id,revision,data").split(",").map((k) => [k.trim(), r[k.trim()]]));
+      if (req.method === "GET") {
+        const inIds = /^in\.\((.*)\)$/.exec(url.searchParams.get("id") || ""), ids = inIds && new Set(inIds[1].split(",").map((x) => x.replace(/^"|"$/g, "")));
+        return send(200, own.filter((r) => !ids || ids.has(r.id)).map(pick));
+      }
+      if (req.method !== "POST" && req.method !== "PATCH") return send(403, { code: "42501", message: "permission denied" });
+      const body = await readBody(req), row = Array.isArray(body) ? body[0] : body, insert = req.method === "POST";
+      if (!cloudFlags.get(user.id) || Object.keys(row).some((k) => !(insert ? ["user_id", "id", "data"] : ["data"]).includes(k)) || (insert && row.user_id !== user.id)) return send(403, { code: "42501", message: "new row violates row-level security policy" });
+      if (typeof row.data !== "object" || Array.isArray(row.data) || JSON.stringify(row.data).length > 512 * 1024) return send(400, { code: "23514", message: "data check" });
+      if (insert) {
+        if (!/^(main|days-20[2-9]\d-(0[1-9]|1[0-2]))$/.test(row.id)) return send(400, { code: "23514", message: "id check" });
+        const key = `${user.id}:${row.id}`;
+        if (companionRows.has(key)) return send(409, { code: "23505", message: "duplicate key value" });
+        companionRows.set(key, { user_id: user.id, id: row.id, data: row.data, revision: Date.now() });
+        return send(201, [pick(companionRows.get(key))]);
+      }
+      const hit = own.filter((r) => url.searchParams.get("id") === `eq.${r.id}` && url.searchParams.get("revision") === `eq.${r.revision}`);
+      for (const r of hit) { r.data = row.data; r.revision++; }
+      return send(200, hit.map(pick));
     }
     // the journal tables (0004, 0005) and the Market data (0008) share the same rules here
     // like PostgREST when 0008 is not applied
