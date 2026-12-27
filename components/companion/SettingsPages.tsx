@@ -12,6 +12,7 @@ import { moreMessages } from "@/lib/companion/more-messages";
 import { setMute } from "@/lib/companion/nudges";
 import { speak } from "@/lib/companion/speech";
 import { CompanionLook } from "./CompanionLook";
+import { CompanionSyncLine } from "./CompanionSwitch";
 import { block, ChipButton, Head, Pick, ring, type PageProps } from "./parts";
 import { OPEN_KEYS, SETTING_TABS, type SettingTab } from "./ui-event";
 import { reducedMotion } from "./screen";
@@ -78,6 +79,7 @@ export function SettingsPages(props: PageProps & { tab: SettingTab }) {
       )}
       {tab === "data" && (
         <div className={cn(block, "space-y-3")}>
+          <CompanionSyncLine />
           <p>{n.stored}</p>
           <ChipButton onClick={() => { if (!sure) return setSure(true); setSure(false); if (check(updateDesk(() => EMPTY_DESK))) showToast(n.wiped); }} className={sure ? "text-danger" : ""}>{sure ? n.wipeSure : n.wipe}</ChipButton>
         </div>

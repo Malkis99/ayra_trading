@@ -1192,6 +1192,41 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
   await bare.close();
 }
 
+// AB. COMPANION-09 — 0035 (the companion's records) on the chain Production has today, with and without the account deletion
+//     applied before it: applied twice, its tests, the status check, the deletion guard, an exact rollback.
+{
+  const M = "supabase/migrations/0035_companion_records.sql", DOWN = "supabase/migrations/0035_companion_records.down.sql";
+  for (const [name, later] of [["today", []], ["with 0023, 0024, 0027", ["0023_account_deletion", "0024_account_deletion_reauth", "0027_account_deletion_coverage"]]]) {
+    const db = await fresh();
+    await db.exec(SUPABASE_DEFAULTS);
+    for (const f of [...PRODUCTION_CHAIN, "migrations/0026_age_group_rpc_only", ...later.map((f) => `migrations/${f}`)]) await db.exec(read(`supabase/${f}.sql`));
+    const status = async () => (await db.query(read("supabase/checks/0035_status.sql"))).rows[0];
+    const before = await take(db);
+    (await status()).records_table === false ? ok(`AB (${name}): the status check also runs before 0035`) : fail(`AB (${name}): status before 0035`);
+    try {
+      await db.exec(read(M)); await db.exec(read(M));
+      stable(await status()) === stable({ records_table: true, rls_enabled: true, write_trigger: true, policies: 3, client_forbidden_grants: 0 })
+        ? ok(`AB (${name}): applied twice, status as described`) : fail(`AB (${name}): status ${JSON.stringify(await status())}`);
+      await db.exec(read("supabase/tests/companion_records.sql")); ok(`AB (${name}): tests/companion_records.sql passed`);
+      if (later.length) {
+        const gaps = (await db.query("SELECT * FROM public.account_deletion_coverage()")).rows.filter((r) => JSON.stringify(r).includes("companion_records"));
+        gaps.length === 0 ? ok(`AB (${name}): the records are covered by the account deletion`) : fail(`AB (${name}): ${JSON.stringify(gaps)}`);
+      }
+      const foreign = diff(before, await take(db)).filter((c) => !/companion_record/.test(c));
+      foreign.length === 0 ? ok(`AB (${name}): nothing else in the catalog changes`) : fail(`AB (${name}): changed ${foreign.join(", ")}`);
+      await db.exec(read(DOWN)); await db.exec(read(DOWN));
+      const back = diff(before, await take(db));
+      back.length === 0 ? ok(`AB (${name}): rollback returns the catalog exactly`) : fail(`AB (${name}): after rollback ${back.join(", ")}`);
+    } catch (e) { await db.exec("ROLLBACK").catch(() => {}); fail(`AB (${name}): ${e.message}`); }
+    await db.close();
+  }
+  const bare = await fresh();
+  let stopped = "";
+  try { await bare.exec(read(M)); } catch (e) { stopped = e.message; await bare.exec("ROLLBACK").catch(() => {}); }
+  /companion09_requires_0004/.test(stopped) ? ok("AB: without 0004 the migration stops") : fail(`AB: without 0004: ${stopped || "applied"}`);
+  await bare.close();
+}
+
 // S. Supabase compatibility (found on the official supabase/postgres image, Q4.5-2): «GRANT <role> TO CURRENT_USER»
 //    crashes the server process there (supautils, signal 11) — role grants must name the role (format(... %I, current_user))
 {

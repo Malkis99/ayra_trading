@@ -70,7 +70,7 @@ export const windowRu = {
   settings: {
     sections: { pet: "Персонаж", talk: "Характер", window: "Окно", data: "Данные" }, walk: "Гуляет по страницам", walkHint: "Не мешает нажимать: обходит кнопки и поля", walkOff: "Сейчас движение выключено в настройках твоего устройства", lively: "Как гуляет", chat: "Говорит о разном", chatHint: "Мысли о торговле и шутки, изредка", spot: "Вернуть в угол",
     edge: "Где стоит окно", along: "Место у края", width: "Ширина окна", height: "Высота окна", heightHint: "Окно одного размера на всех вкладках. Что не поместилось, прокручивается внутри.", keys: "Открыть и закрыть с клавиатуры", text: "Размер текста", accent: "Цвет", glass: "Прозрачный фон", pin: "Не закрывать, когда работаю со страницей", closed: "Когда окно закрыто", pages: "Какие разделы показывать", rings: "Какие кольца показывать", reset: "Вернуть окно как было",
-    phone: "На телефоне окно открывается снизу или сверху.", stored: "Напоминания, записи календаря, будильники и вид хранятся в этом браузере, отдельно для каждого аккаунта. На другом устройстве их пока не будет.", wipe: "Удалить записи календаря и будильники", wipeSure: "Точно удалить? Вернуть не получится", wiped: "Удалено",
+    phone: "На телефоне окно открывается снизу или сверху.", stored: "Таймер, вычисления, голос, размер и место окна у каждого устройства свои.", wipe: "Удалить записи календаря и будильники", wipeSure: "Точно удалить? Вернуть не получится", wiped: "Удалено",
   },
   lively: { calm: "Спокойно", normal: "Обычно", lively: "Непоседа" } satisfies Record<CompanionLively, string>,
   edges: { right: "Справа", left: "Слева", bottom: "Снизу", top: "Сверху" } satisfies Record<Edge, string>,
@@ -149,7 +149,7 @@ export const windowEn: typeof windowRu = {
   settings: {
     sections: { pet: "Character", talk: "Manner", window: "Window", data: "Data" }, walk: "Walks over the pages", walkHint: "Never in the way: it goes around buttons and fields", walkOff: "Motion is turned off in your device settings", lively: "How it walks", chat: "Talks about things", chatHint: "Thoughts on trading and jokes, now and then", spot: "Back to the corner",
     edge: "Where the window stands", along: "Place along the edge", width: "Window width", height: "Window height", heightHint: "The window keeps one size on every tab. What does not fit is scrolled inside.", keys: "Open and close from the keyboard", text: "Text size", accent: "Colour", glass: "See-through background", pin: "Stay open while I work with the page", closed: "While the window is closed", pages: "Sections to show", rings: "Rings to show", reset: "Reset the window",
-    phone: "On a phone the window opens from the bottom or the top.", stored: "Reminders, calendar entries, alarms and the look are kept in this browser, separately for each account. Another device does not have them yet.", wipe: "Delete calendar entries and alarms", wipeSure: "Delete for sure? This cannot be undone", wiped: "Deleted",
+    phone: "On a phone the window opens from the bottom or the top.", stored: "The timer, the sums, the voice, the size and place of the window are set on each device.", wipe: "Delete calendar entries and alarms", wipeSure: "Delete for sure? This cannot be undone", wiped: "Deleted",
   },
   lively: { calm: "Calm", normal: "Normal", lively: "Restless" },
   edges: { right: "Right", left: "Left", bottom: "Bottom", top: "Top" },

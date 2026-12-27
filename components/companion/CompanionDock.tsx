@@ -16,6 +16,7 @@ import { isOwn, LATER_MS, markDone, markSaid, pickNudge, type Nudge, type NudgeA
 import { findPlace, isHere, partOf, PLACES, tourOf, type PlaceId } from "@/lib/companion/places";
 import { isBack, reactionTo, type Pulse } from "@/lib/companion/reactions";
 import { hush, speak } from "@/lib/companion/speech";
+import { useCompanionCloudSync } from "@/lib/companion/cloud-sync";
 import { useCompanion } from "@/lib/companion/use-companion";
 import { useCompanionFacts } from "@/lib/companion/use-facts";
 import { GAIT } from "@/lib/companion/walk";
@@ -55,6 +56,7 @@ export function CompanionDock({ still = false }: { /** A page with a scene of it
   const { lang, focusMode, showToast } = useApp();
   const { gameState } = useGame();
   const pathname = usePathname() ?? "/";
+  useCompanionCloudSync();
   const store = useCompanion();
   const { settings, state, desk, updateState, updateDesk, owner } = store;
   const [tab, setTab] = useState<CompanionTab | null>(null);
