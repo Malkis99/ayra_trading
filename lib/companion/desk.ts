@@ -1,4 +1,4 @@
-import { isDayKey } from "@/lib/day-key";
+import { addDaysToKey, isDayKey } from "@/lib/day-key";
 import { clean, HHMM } from "./model";
 
 /**
@@ -68,6 +68,19 @@ export const addEntry = (desk: CompanionDesk, day: string, e: DeskEntry): Compan
 export const changeEntry = (desk: CompanionDesk, day: string, id: string, patch: Partial<DeskEntry> | null): CompanionDesk => ({
   ...desk, days: { ...desk.days, [day]: (desk.days[day] ?? []).flatMap((e) => (e.id !== id ? [e] : patch ? [{ ...e, ...patch }] : [])) },
 });
+
+/** Moves an unfinished entry to another day; null when it is gone or that day is full. */
+export function moveEntry(desk: CompanionDesk, from: string, id: string, to: string): CompanionDesk | null {
+  const e = desk.days[from]?.find((x) => x.id === id);
+  if (!e || from === to || (desk.days[to]?.length ?? 0) >= ENTRIES_A_DAY) return null;
+  return addEntry(changeEntry(desk, from, id, null), to, { ...e, done: false });
+}
+const open = (e: DeskEntry) => !e.done && e.kind !== "note";
+export const unfinished = (desk: CompanionDesk | undefined, day: string): DeskEntry[] => (desk?.days[day] ?? []).filter(open);
+/** What stayed open on the last days before `day`, the newest day first. */
+export function leftOver(desk: CompanionDesk | undefined, day: string, back = 7): { day: string; back: number; entry: DeskEntry }[] {
+  return Array.from({ length: back }, (_, i) => i + 1).flatMap((n) => { const key = addDaysToKey(day, -n); return unfinished(desk, key).map((entry) => ({ day: key, back: n, entry })); });
+}
 
 // ---- alarms and the timer ----
 /** A page in the background is woken once a minute, so a little later still counts as in time. */

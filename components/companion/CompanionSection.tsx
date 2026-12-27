@@ -6,6 +6,7 @@ import { Button } from "@/components/ui";
 import { useApp } from "@/lib/context";
 import { companionMessages } from "@/lib/companion/messages";
 import { CompanionLook } from "./CompanionLook";
+import { CompanionSwitch } from "./CompanionSwitch";
 import { openCompanion } from "./ui-event";
 
 /** The companion on the profile's Wardrobe tab, under the look of the person's own character. */
@@ -21,6 +22,7 @@ export function CompanionSection() {
         </div>
         <Button variant="secondary" onClick={() => openCompanion("settings")}><SlidersHorizontal size={15} aria-hidden="true" />{t.look.more}</Button>
       </div>
+      <div className="rounded-xl border border-line bg-s2/40 px-3.5 py-2"><CompanionSwitch /></div>
       <CompanionLook />
     </section>
   );

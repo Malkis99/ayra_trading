@@ -7,6 +7,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { U, H, buildCrystal, buildOrbit, anchorOf, noise3D } from './crystal.js';
 import { bakeSky, buildSpace, buildNerves, buildWorlds, buildAvatar, buildSpark } from './worlds.js';
 import { buildGalaxy } from './galaxy.js';
+import { buildSky, dirOf } from './sky.js';
 import { buildHole } from './hole.js';
 import { buildWarp } from './warp.js';
 import { buildTunnel } from './tunnel.js';
@@ -43,13 +44,13 @@ const FOV = 40, scene = new T.Scene(), cam = new T.PerspectiveCamera(FOV, 1, .1,
 const tall = innerWidth / innerHeight < .8;
 for (const w of WORLDS) w.v = V(w.pos[0] * (tall ? .56 : 1), -3.1, w.pos[1] * (tall ? 1.25 : 1));
 
-scene.add(bakeSky(renderer, lite));
+bakeSky(renderer, lite);
 const space = buildSpace(lite), cry = buildCrystal(lite), cu = cry.userData.u, orbit = buildOrbit(lite);
 const wake2 = { value: 0 }, nerves = buildNerves(lite, wake2), worlds = buildWorlds(lite, renderer), hero = buildAvatar(), spark = buildSpark();
 hero.position.set(0, -2.85, 6.4);
 // пол-галактика и чёрная дыра: далеко за планетами, её диск не достаёт ни до одной орбиты
-const galaxy = buildGalaxy(lite), hole = buildHole(lite, HOLE.v = tall ? V(4.4, 8, -34) : V(37, 8, -66), tall ? 1.1 : 2.0, .30), PLACES = [...WORLDS, HOLE];
-scene.add(space, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
+const SKY = { az: -80, el: tall ? 25 : 17.5, p: V(-20, 4.6, -4) }, sky = buildSky(lite, tall, SKY.az), galaxy = buildGalaxy(lite, sky.userData.sun), hole = buildHole(lite, HOLE.v = tall ? V(4.4, 8, -34) : V(37, 8, -66), tall ? 1.1 : 2.0, .30), PLACES = [...WORLDS, HOLE];
+scene.add(sky, space, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
 
 const comp = new EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }));
 const bloom = new UnrealBloomPass(new T.Vector2(4, 4), tall ? .22 : .26, .72, .34);
@@ -86,6 +87,7 @@ function pose(v) {
   if (v === 'core') return { l: V(0, -.42, 0), p: V(0, .3, fitD(tall ? 3.15 : 2.45, 4.0)) };
   if (v === 'all') { const d = fitD(tall ? 10.8 : 20.5, tall ? 15 : 12); return tall ? { l: V(0, -.6, -2.6), p: V(0, d * .52, d * .84) } : { l: V(0, .7, -.8), p: V(0, d * .37, d * 1.01) }; }
   if (v === 'me') { const d = small() ? 8 : 5.2; return { l: V(0, small() ? -1.75 : -1.5, 6.4), p: V(0, -1.62, 6.4 + d) }; }
+  if (v === 'sky') return { p: SKY.p.clone(), l: SKY.p.clone().addScaledVector(dirOf(SKY.az, SKY.el), 20) };
   if (v === 'horizon') { const d = fitD(hole.userData.R * (tall ? 5.2 : 8.6), hole.userData.R * 4.6), o = V(-HOLE.v.x, 0, -HOLE.v.z).normalize().applyAxisAngle(V(0, 1, 0), tall ? .1 : .32); return { l: HOLE.v.clone().add(V(0, hole.userData.R * .35, 0)), p: HOLE.v.clone().addScaledVector(o, d).add(V(0, d * .03, 0)) }; }
   const w = WORLDS.find(w => w.key === v), o = V(w.v.x, 0, w.v.z).normalize().applyAxisAngle(V(0, 1, 0), .42), d = fitD(3.3, 4.6);
   return { l: w.v.clone().add(V(0, .62, 0)), p: w.v.clone().addScaledVector(o, d * 1.02).add(V(0, d * .13, 0)) };
@@ -97,15 +99,16 @@ function shift() { // сдвиг кадра, чтобы панель не зак
 function go(v) {
   if (v === S.view || S.warp) return;
   if (v === 'me' && HOST && !S.acc) return tell('login');
-  S.from = { p: cam.position.clone(), l: S.look ? S.look.clone() : V(0, 0, 0) }; const first = !S.view;
+  S.from = { p: cam.position.clone(), l: S.look ? S.look.clone() : V(0, 0, 0), f: cam.fov }; const first = !S.view; S.turn = v === 'sky' || S.view === 'sky'; if (v === 'sky') S.was = S.view;
   S.view = v; S.fit = pose(v); S.k = first || calm ? 1 : 0; S.dur = S.from.p.distanceTo(S.fit.p) > 14 ? 3 : 2.3;
-  S.yaw0 = S.yaw; S.pit0 = S.pit; S.zoom0 = S.zoom; S.vy = S.vp = 0; S.hi = -1;
+  S.vy = S.vp = 0; S.hi = -1;
   if (v !== 'core' && S.open) toggleOpen();
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.v === v; b.setAttribute('aria-current', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm ? 'auto' : 'smooth' }); });
   if (v === 'me') passport(); else if (PLACES.some(w => w.key === v)) worldPanel(v); else hide();
   if (!calm && !tunnel && WORLDS.some(w => w.key === v && w.enter)) setTimeout(tube, first ? 600 : S.dur * 1000 + 200); // готовим тоннель заранее
   document.body.dataset.v = v; $('enter').classList.toggle('off', v !== 'core'); $('enter').textContent = enterText();
   document.body.classList.toggle('far', v === 'horizon'); $('open').style.display = $('grow').style.display = v === 'core' ? '' : 'none'; team(); chime(v);
+  document.body.classList.toggle('sky', v === 'sky'); $('sky').setAttribute('aria-pressed', v === 'sky'); $('sky').setAttribute('aria-label', v === 'sky' ? L('Вернуться с неба', 'Back from the sky') : L('Смотреть на небо', 'Look at the sky')); $('sky').title = $('sky').ariaLabel;
 }
 
 // ---------- интерфейс
@@ -186,16 +189,17 @@ document.addEventListener('submit', e => {
   if (!calm) hole.userData.give(cam.position); sound.fall(); $('ltm').textContent = L('Отпускаем…', 'Letting go…'); setTimeout(() => { if ($('ltm')) $('ltm').textContent = L('Ушло за горизонт. Урок остаётся с тобой.', 'Gone beyond the horizon. The lesson stays with you.'); }, calm ? 0 : 5600);
 });
 $('logo').onclick = () => go('core'); $('enter').onclick = () => (HOST && !S.acc ? tell('login') : go('me')); $('open').onclick = toggleOpen;
+$('sky').onclick = () => go(S.view === 'sky' ? S.was || 'core' : 'sky');
 $('grow').onclick = () => { S.grow = 0; };
 $('x').onclick = () => { hide(); if (S.view === 'core') { S.hi = -1; team(); $('enter').classList.remove('off'); } else if (S.view === 'me') go('core'); };
 $('f').onsubmit = e => {
   e.preventDefault(); const q = $('go').value.trim().toLowerCase(); if (!q) return;
-  const key = { 'рын': 'trading', 'трейд': 'trading', 'журнал': 'trading', 'акад': 'academy', 'знан': 'academy', 'уч': 'academy', 'люд': 'community', 'сообщ': 'community', 'гильд': 'community', 'истор': 'media', 'меди': 'media', 'дом': 'home', 'мой': 'home', 'перс': 'me', 'дыр': 'horizon', 'отпус': 'horizon', 'hole': 'horizon', 'let go': 'horizon', 'вселен': 'all', 'крист': 'core', 'айра': 'core', 'market': 'trading', 'learn': 'academy', 'people': 'community', 'guild': 'community', 'stor': 'media' };
+  const key = { 'рын': 'trading', 'трейд': 'trading', 'журнал': 'trading', 'акад': 'academy', 'знан': 'academy', 'уч': 'academy', 'люд': 'community', 'сообщ': 'community', 'гильд': 'community', 'истор': 'media', 'меди': 'media', 'дом': 'home', 'мой': 'home', 'перс': 'me', 'неб': 'sky', 'звезд': 'sky', 'звёзд': 'sky', 'созвезд': 'sky', 'солнц': 'sky', 'sky': 'sky', 'star': 'sky', 'дыр': 'horizon', 'отпус': 'horizon', 'hole': 'horizon', 'let go': 'horizon', 'вселен': 'all', 'крист': 'core', 'айра': 'core', 'market': 'trading', 'learn': 'academy', 'people': 'community', 'guild': 'community', 'stor': 'media' };
   const t = tabs.find(([v, n]) => n.toLowerCase().startsWith(q) || v === q), a = AGENTS.findIndex(a => a.name.toLowerCase().startsWith(q)), k = Object.keys(key).find(k => q.includes(k));
   if (t) go(t[0]); else if (a >= 0) agent(a); else if (k) go(key[k]);
   $('msg').textContent = t || a >= 0 || k ? '' : L('Такого места пока нет. Попробуй название мира или сотрудника.', 'No such place yet. Try the name of a world or an agent.'); if (t || a >= 0 || k) $('go').value = '';
 };
-addEventListener('keydown', e => { if (S.warp) return; if (e.key === 'Escape') $('x').click(); if (document.activeElement !== $('gl')) return; const i = tabs.findIndex(t => t[0] === S.view); if (e.key === 'ArrowRight') go(tabs[(i + 1) % tabs.length][0]); if (e.key === 'ArrowLeft') go(tabs[(i + tabs.length - 1) % tabs.length][0]); });
+addEventListener('keydown', e => { if (S.warp) return; if (e.key === 'Escape') S.view === 'sky' ? $('sky').click() : $('x').click(); if (document.activeElement !== $('gl')) return; const i = tabs.findIndex(t => t[0] === S.view); if (e.key === 'ArrowRight') go(tabs[(i + 1) % tabs.length][0]); if (e.key === 'ArrowLeft') go(tabs[(i + tabs.length - 1) % tabs.length][0]); });
 
 // ---------- вращение и масштаб
 const pts = new Map(); let pinch = 0, moved = 0;
@@ -210,14 +214,14 @@ const up = e => { if (!pts.delete(e.pointerId)) return; if (moved < 7 && !pts.si
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * .0011)); }, { passive: false });
 function zoom(f) {
-  if (S.k < 1 || S.warp) return; S.zoom *= f;
+  if (S.k < 1 || S.warp) return; S.zoom *= f; if (S.view === 'sky') { S.zoom = Math.max(.35, Math.min(1.3, S.zoom)); return; }
   if (S.view === 'core' && S.zoom > 1.7) { S.zoom = 1.7; go('all'); } else if (S.view === 'all' && S.zoom < .55) go(S.near || 'core');
   S.zoom = Math.max(.5, Math.min(1.75, S.zoom));
 }
 const scr = (p, o = V(0, 0, 0)) => { o.copy(p).project(cam); return [(o.x * .5 + .5) * W, (-o.y * .5 + .5) * Hh, o.z]; };
 function pick(x, y) {
   let best = null, m = 1e9; const test = (v, p, r) => { const [a, b, z] = scr(p), d = Math.hypot(a - x, b - y); if (z < 1 && d < r && d < m) { m = d; best = v; } };
-  if (S.view === 'core' || S.view === 'me' || S.warp) return;
+  if (S.view === 'core' || S.view === 'me' || S.view === 'sky' || S.warp) return;
   test('core', V(0, 0, 0), 60); for (const w of WORLDS) if (w.key !== S.view) test(w.key, w.v, 70); if (S.view !== 'horizon') test('horizon', HOLE.v, 60); if (best) go(best);
 }
 
@@ -253,6 +257,15 @@ function labels(dt) {
   { const [x, y] = scr(q1.set(0, H + .3, 0)); place(cT, x - cT.el.offsetWidth / 2, y - 34, all ? 1 : 0, dt); }
   const mine = all && S.entered; if (mine) mT.el.firstChild.textContent = (S.acc ? S.acc.name : save.name) || L('Ты', 'You');
   { const [x, y] = scr(spark.userData.head); place(mT, x - mT.el.offsetWidth / 2, y + 8, mine ? 1 : 0, dt); }
+}
+
+// имена созвездий видны только когда смотришь на небо
+const cons = sky.userData.figs.map(f => { const b = document.createElement('div'); b.className = 'con'; b.innerHTML = '<b></b><em></em>'; $('tags').append(b); return { f: f.userData, el: b, n: null }; });
+function names() {
+  const on = S.view === 'sky' && S.k > .75;
+  cons.forEach(c => { const u = c.f, o = on ? u.shown : 0; if (o < .01) { if (c.o !== 0) c.el.style.opacity = c.o = 0; return; }
+    if (c.n !== u.name) { c.n = u.name; c.el.firstChild.textContent = c.n[0]; c.el.lastChild.textContent = c.n[1]; }
+    const [x, y, z] = scr(q1.copy(cam.position).addScaledVector(tmp.copy(u.D).applyAxisAngle(dA.set(-u.D.z, 0, u.D.x).normalize(), -(u.size * 1.18) * Math.PI / 180), 100)); c.o = z < 1 ? o : 0; c.el.style.opacity = c.o; c.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translateX(-50%)`; });
 }
 
 // ---------- звук: включён всегда, значок выключает (sound.js)
@@ -308,17 +321,29 @@ function prepareSite() {
 function openSite() { $('site').hidden = false; }
 // ---------- кадр
 S.look = V(0, 0, 0); let time = 0;
+// Небо: камера стоит на месте и поворачивается, как взгляд. Перелёт туда и обратно поворачивает её плавно, без рывка через себя
+const q2 = new T.Quaternion(), dA = V(0, 0, 0), dB = V(0, 0, 0), skyFov = () => (W / Hh < .8 ? 66 : 58);
+function skyward(e, dt) {
+  const on = S.view === 'sky', f = on ? skyFov() * S.zoom : FOV;
+  if (S.turn) {
+    if (on) { S.pit = Math.max((-9 - SKY.el) * Math.PI / 180, Math.min((80 - SKY.el) * Math.PI / 180, S.pit)); const z = S.zoom * .8, sway = calm ? 0 : Math.sin(time * .045) * 4; dB.copy(dirOf(SKY.az + S.yaw * 57.3 * z + sway, Math.max(-9, Math.min(80, SKY.el + S.pit * 57.3)))); cam.position.copy(S.k < 1 ? tmp.copy(S.from.p).lerp(S.fit.p, e) : S.fit.p); if (S.k < 1) cam.position.y += Math.sin(e * Math.PI) * 1.6; }
+    else dB.copy(S.look).sub(cam.position).normalize();
+    if (S.k < 1) { dA.copy(S.from.l).sub(S.from.p).normalize(); q2.setFromUnitVectors(dA, dB); dA.applyQuaternion(new T.Quaternion().slerp(q2, e)); } else { dA.copy(dB); if (!on) S.turn = false; }
+    const far = on ? 20 : S.look.distanceTo(cam.position); S.look.copy(cam.position).addScaledVector(dA, far); cam.lookAt(S.look);
+  }
+  if (!S.warp) { const w = S.k < 1 ? S.from.f + (f - S.from.f) * e : on ? damp(cam.fov, f, 8, dt) : FOV; if (Math.abs(w - cam.fov) > 1e-4) { cam.fov = w; U.px.value = Hh * dpr / (2 * Math.tan(w * Math.PI / 360)); } }
+}
 function frame(dt) {
   time += calm ? dt * .15 : dt; U.t.value = time;
   S.wake = calm ? 1 : Math.min(1, S.wake + dt / (S.rv == null ? 3.4 : 2.2)); if (S.rv != null) { S.rv = Math.min(1, S.rv + dt / 1.7); const k = 1 - (1 - S.rv) ** 2.2, [x, y] = scr(V(0, 0, 0)); last.uniforms.rc.value = [x / W, 1 - y / Hh]; last.uniforms.rv.value = S.rv < 1 ? .015 + 1.75 * k * k : 9; if (S.rv >= 1) S.rv = null; } const wk = ease(S.wake); cu.wake.value = wk; orbit.userData.u.wake.value = Math.max(0, wk * 1.6 - .6); wake2.value = Math.max(0, wk * 1.8 - .8) * (S.view === 'me' ? .5 : 1);
-  if (S.k < 1) { S.k = Math.min(1, S.k + dt / S.dur); const e = ease(S.k); S.yaw = S.yaw0 * (1 - e); S.pit = S.pit0 * (1 - e); S.zoom = S.zoom0 + (1 - S.zoom0) * e; }
+  if (S.k < 1) { S.k = Math.min(1, S.k + dt / S.dur); S.yaw = S.pit = 0; S.zoom = 1; } // поворот и масштаб уже учтены в точке вылета S.from
   else if (!pts.size) { S.yaw += S.vy; S.pit += S.vp; S.vy *= Math.exp(-3.5 * dt); S.vp *= Math.exp(-3.5 * dt); }
-  S.pit = Math.max(-.42, Math.min(S.view === 'all' ? .55 : .8, S.pit)); if (S.view === 'me') { S.pit = Math.max(-.06, Math.min(.25, S.pit)); }
+  if (S.view !== 'sky') S.pit = Math.max(-.42, Math.min(S.view === 'all' ? .55 : .8, S.pit)); if (S.view === 'me') { S.pit = Math.max(-.06, Math.min(.25, S.pit)); }
   const e = ease(S.k), F = S.fit, l = S.k < 1 ? S.from.l.clone().lerp(F.l, e) : F.l.clone(), p = S.k < 1 ? S.from.p.clone().lerp(F.p, e) : F.p.clone();
   if (S.k < 1) p.y += Math.sin(e * Math.PI) * Math.min(5, S.from.p.distanceTo(F.p) * .16);
-  const d = p.sub(l), len = d.length() * S.zoom, sph = new T.Spherical().setFromVector3(d), drift = calm ? 0 : Math.sin(time * .16) * (S.view === 'me' ? .05 : .1);
+  const d = p.sub(l), len = d.length() * S.zoom, sph = new T.Spherical().setFromVector3(d), drift = calm ? 0 : Math.sin(time * .16) * (S.view === 'me' ? .05 : .1) * (S.k < 1 ? e : 1);
   const hr = S.view === 'me' ? 1 : 0; hero.rotation.y = damp(hero.rotation.y, hr ? -S.yaw : 0, 9, dt); // персонажа вращаем, а не камеру
-  sph.theta += (hr ? 0 : S.yaw) + drift; sph.phi = Math.max(.25, Math.min(2.2, sph.phi - S.pit)); sph.radius = len * (1 + .22 * cu.open.value); cam.position.setFromSpherical(sph).add(l); S.look.copy(l); cam.lookAt(l);
+  sph.theta += (hr ? 0 : S.yaw) + drift; sph.phi = Math.max(.25, Math.min(2.2, sph.phi - S.pit)); sph.radius = len * (1 + .22 * cu.open.value); cam.position.setFromSpherical(sph).add(l); S.look.copy(l); cam.lookAt(l); skyward(e, dt);
   const [ox, oy] = shift(); S.off[0] = damp(S.off[0], ox, 4, dt); S.off[1] = damp(S.off[1], oy, 4, dt); cam.setViewOffset(W, Hh, S.off[0], S.off[1], W, Hh); if (S.warp && !S.warp.calm) warpFrame(dt); cam.updateMatrixWorld();
 
   const aim = S.hi >= 0 && S.aim != null ? S.aim : Math.sin(time * .19) * .3; cry.rotation.y = damp(cry.rotation.y, S.view === 'core' ? aim : time * .05 % 6.283, S.view === 'core' ? 2 : .8, dt); cry.updateMatrixWorld();
@@ -326,16 +351,16 @@ function frame(dt) {
   cu.open.value = damp(cu.open.value, S.open, 2.6, dt); cu.hi.value = S.hi >= 0 ? S.hi : cu.hi.value; cu.hia.value = damp(cu.hia.value, S.hi >= 0 ? 1 : 0, 5, dt);
   cu.dim.value = damp(cu.dim.value, S.view === 'me' ? .5 : 1, 2, dt); { const h = (time * .92) % 1; U.beat.value = calm ? .2 : Math.exp(-((h - .12) ** 2) * 160) + .55 * Math.exp(-((h - .34) ** 2) * 140); } cry.userData.gem.visible = cu.open.value < .23; cry.userData.shards.visible = cry.userData.free.visible = cu.open.value > .004;
   if (S.grow >= 0) { S.grow = Math.min(1, S.grow + dt / 8); const g = S.grow ** 2.2; cu.grow.value = g; note(Math.max(1, Math.round(g * total))); if (S.grow >= 1) { S.grow = -1; setTimeout(() => S.grow < 0 && note(), 1800); } }
-  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = galaxy.userData.k, h = hole.userData.k; g.value = damp(g.value, S.view === 'all' ? .95 : S.view === 'me' ? .4 : S.view === 'horizon' ? .8 : 1, 2, dt); h.value = damp(h.value, (S.view === 'horizon' ? 1 : S.view === 'me' ? .35 : .85) * wk, 2, dt); hole.userData.tick(dt); hole.visible = h.value > .01 && fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(reach); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
-  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' || S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); } w.userData.tick(time); });
+  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = galaxy.userData.k, h = hole.userData.k; g.value = damp(g.value, S.view === 'all' ? .95 : S.view === 'me' ? .4 : S.view === 'horizon' ? .8 : S.view === 'sky' ? 1.7 : 1, 2, dt); h.value = damp(h.value, (S.view === 'horizon' ? 1 : S.view === 'me' ? .35 : .85) * wk, 2, dt); hole.userData.tick(dt); space.userData.eye.copy(cam.position); sky.userData.tick(calm ? dt * .15 : dt, dA2.copy(S.look).sub(cam.position).normalize(), S.view === 'sky'); hole.visible = h.value > .01 && fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(reach); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
+  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' || S.view === 'sky' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' || S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); } w.userData.tick(time); });
   hero.userData.u.k.value = damp(hero.userData.u.k.value, S.view === 'me' ? 1 : 0, S.view === 'me' ? 1.5 : 5, dt); hero.userData.tick(time, cam.position);
   // искра: кружит вокруг души, после входа летит за жителем
   const su = spark.userData, w = WORLDS.find(w => w.key === S.view);
   spark.material.depthTest = S.entered; if (!S.entered) { const a = time * .5; tmp.set(Math.cos(a) * .72, .30 + .22 * Math.sin(a * .7), Math.sin(a) * .72); } else if (S.warp) tmp.copy(S.warp.w.v).addScaledVector(S.warp.b || V(0, 0, 0), 1.2); else if (w) { const a = time * .55; tmp.set(Math.cos(a) * 3.7, 1 + .5 * Math.sin(a * 1.3), Math.sin(a) * 3.7).add(w.v); } else { const a = time * .22; tmp.set(Math.cos(a) * 5.4, -.9 + .4 * Math.sin(a * 2), Math.sin(a) * 5.4); }
   const h = su.head; S.entered ? h.lerp(tmp, 1 - Math.exp(-1.7 * dt)) : h.copy(tmp); su.step(h); su.u.k.value = damp(su.u.k.value, S.view === 'me' || S.warp?.t > .9 ? 0 : S.entered ? 1 : .55 * wk, 3, dt);
-  labels(dt);
+  labels(dt); names();
 }
-const tmpM = new T.Matrix4(), fr = new T.Frustum(), reach = new T.Sphere(HOLE.v, hole.userData.R * 12);
+const dA2 = V(0, 0, 0), tmpM = new T.Matrix4(), fr = new T.Frustum(), reach = new T.Sphere(HOLE.v, hole.userData.R * 12);
 size(); addEventListener('resize', size); go(tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
 if (S.view === 'all') S.wake = 1;
 if (BACK) kindle();
@@ -347,7 +372,7 @@ function loop(now) {
   // если устройству тяжело — плавно снижаем чёткость
   if (raw < .5 && now > 2500 && !S.warp) { slow += raw; if (++cnt === 50) { const m = slow / 50; if (m > .036 && dpr > 1.25) { dpr = Math.max(1.25, dpr * .86); size(); } slow = cnt = 0; } }
 }
-window.__ayra = { sound, enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
+window.__ayra = { sky, cam, sound, enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
 // шейдеры готовятся в фоне, чтобы интерфейс не замирал
 renderer.setRenderTarget(comp.renderTarget1);
 renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { renderer.setRenderTarget(null); lastT = performance.now(); requestAnimationFrame(loop); requestAnimationFrame(() => tell('shown')); });
