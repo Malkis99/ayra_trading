@@ -132,6 +132,7 @@ function ShellContent({ children }: { children: React.ReactNode }) {
   const isAuthScreen = pathname === "/login" || pathname === "/verify-email" || Boolean(pathname?.startsWith("/auth/"));
   // The 3D Universe takes the whole screen. Visitors may look at it; it shows no personal data before sign-in.
   const isUniverse = pathname === "/universe";
+  const universe = useUniverseLayer();
   // AUTH-PR2: someone who registered and has no session yet (Confirm email ON) does the onboarding into the draft
   const registering = useMemo(() => isGuest && pathname === "/awakening" && Boolean(readDraft()), [isGuest, pathname]);
   const mustUsePostLoginRouter =
@@ -262,6 +263,8 @@ function ShellContent({ children }: { children: React.ReactNode }) {
       <>
         {children}
         <SpaceChangeBanner />
+        {/* the same companion in the whole Universe, for people who are inside; a visitor only looks at the scene */}
+        {universe.mode === "on" && (!isConfigured || !isGuest || guestDismissed) && <div className="relative z-[45]"><CompanionDock still /></div>}
         <Toast />
       </>
     );

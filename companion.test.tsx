@@ -101,7 +101,7 @@ describe("what the companion says first", () => {
   it("forgets yesterday's marks", () => {
     const n = pickNudge(on(), EMPTY_STATE, facts())!;
     const old: CompanionState = { ...EMPTY_STATE, said: { "2026-12-22|plan": 2 }, done: ["2026-12-22|r1"], later: { plan: NOW - 1 } };
-    expect(markSaid(old, n, facts())).toMatchObject({ said: { [`${DAY}|hello`]: 1 }, done: [], met: true });
+    expect(markSaid(old, n, facts())).toMatchObject({ said: { [`${DAY}|hello`]: 1 }, done: ["2026-12-22|r1"], met: true }); // ticks stay for the days in a row
   });
 });
 

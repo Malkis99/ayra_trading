@@ -169,10 +169,18 @@ export const windowMessages = (lang: string): WindowMessages => (lang === "ru" ?
 export const entrySayRu = {
   entry: ["Ты записал на сейчас: {text}", "Пришло время записи: {text}", "Время: {text}", "Запись календаря: {text}"],
   tomorrow: ["На завтра записано: {n}. Первое: {text}", "Завтра тебя ждёт записей: {n}. Начнём с этого: {text}", "Завтра в планах: {n}. Первое: {text}", "Записей на завтра: {n}. Первая: {text}"],
+  soon: ["Через {min} мин: {text}", "Скоро, через {min} мин: {text}", "Готовься, через {min} мин: {text}", "Через {min} мин по календарю: {text}"],
+  brief: ["Доброе утро, {name}! Показать, что сегодня важно?", "Начнём день спокойно: вот короткая сводка.", "Доброе утро! Сводка дня готова, минута, и ты в курсе.", "Сводка на сегодня готова."],
+  close: ["Сегодня осталось: {n}. Например, «{text}». Перенести на завтра?", "Не всё успевается, и это нормально. Осталось: {n}. Перенести на завтра?", "Осталось дел: {n}. Переносим на завтра и отдыхаем?", "Открытых дел на сегодня: {n}. Перенести на завтра?"],
+  old: ["С прошлых дней осталось: «{text}». Что с ним делаем?", "«{text}» ещё ждёт. Берём сегодня или отпускаем?", "Осталось с прошлых дней: «{text}». Берём сегодня?", "Открытая запись прошлых дней: «{text}»."],
 } satisfies Partial<Record<NudgeId, [string, string, string, string]>>;
 export const entrySayEn: typeof entrySayRu = {
   entry: ["You wrote this down for now: {text}", "It is time for your entry: {text}", "Time for: {text}", "Calendar entry: {text}"],
   tomorrow: ["Written for tomorrow: {n}. First: {text}", "Entries waiting tomorrow: {n}. Start with: {text}", "Tomorrow's plan: {n}. First: {text}", "Entries for tomorrow: {n}. The first one: {text}"],
+  soon: ["In {min} min: {text}", "Soon, in {min} min: {text}", "Get ready, in {min} min: {text}", "In {min} min by the calendar: {text}"],
+  brief: ["Good morning, {name}! Shall I show what matters today?", "Let us start calmly: here is a short briefing.", "Good morning! The briefing is ready, one minute and you know it all.", "Today's briefing is ready."],
+  close: ["Left for today: {n}. For example, «{text}». Move to tomorrow?", "Not everything fits into a day, and that is fine. Left: {n}. Move to tomorrow?", "Tasks left: {n}. Move them to tomorrow and rest?", "Open tasks for today: {n}. Move to tomorrow?"],
+  old: ["Left from earlier days: «{text}». What do we do with it?", "«{text}» is still waiting. Take it today or let it go?", "Left from earlier days: «{text}». Take it today?", "An open entry of earlier days: «{text}»."],
 };
 
 /** «1 ч 20 мин», «45 мин». */

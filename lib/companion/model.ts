@@ -108,9 +108,11 @@ export interface CompanionSettings {
   win: CompanionWindow;
 }
 
-/** What was already said and answered; days older than two are dropped. */
+/** Ticks of reminders are kept so long. */
+export const KEEP_DAYS = 100;
+/** What was already said and answered; what was said is kept for the day only. */
 export interface CompanionState {
-  /** Reminders ticked today: `${day}|${id}`. */
+  /** Reminders ticked: `${day}|${id}`, the last KEEP_DAYS days (days in a row are counted from them). */
   done: string[];
   /** Not before this time (ms) about the same thing. */
   later: Record<string, number>;
@@ -177,7 +179,7 @@ export function normalizeState(raw: unknown): CompanionState {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const numbers = (x: unknown) => Object.fromEntries(Object.entries(x && typeof x === "object" ? (x as object) : {}).filter(([, n]) => typeof n === "number" && Number.isFinite(n))) as Record<string, number>;
   return {
-    done: Array.isArray(v.done) ? v.done.filter((x): x is string => typeof x === "string") : [], later: numbers(v.later), said: numbers(v.said),
+    done: Array.isArray(v.done) ? v.done.filter((x): x is string => typeof x === "string").slice(-KEEP_DAYS * REMINDER_LIMIT) : [], later: numbers(v.later), said: numbers(v.said),
     mute: typeof v.mute === "string" ? v.mute : "", last: typeof v.last === "number" && Number.isFinite(v.last) ? v.last : 0, met: v.met === true,
     toured: Array.isArray(v.toured) ? Array.from(new Set(v.toured.filter((x): x is string => typeof x === "string"))).slice(0, 40) : [],
   };

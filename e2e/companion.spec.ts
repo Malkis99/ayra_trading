@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seedJournalV2 } from "./helpers/journal-v2";
 import { companionEn, companionRu } from "../lib/companion/messages";
+import { moreEn, moreRu } from "../lib/companion/more-messages";
 import { windowEn, windowRu } from "../lib/companion/window-messages";
 import { dayEn, dayRu } from "../lib/journal/day-messages";
 import { insightEn, insightRu } from "../lib/companion/insight-messages";
@@ -178,16 +179,24 @@ test("Companion: silent in focus mode, absent on sign-in and legal pages, off by
   await page.getByTestId("companion-open").click();
   const panel = page.getByTestId("companion-panel");
   await panel.getByTestId("companion-settings-open").click();
-  await panel.locator('[data-section="settings"]').click();
-  await panel.getByRole("switch", { name: companionEn.settings.on }).click();
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("companion-dock")).toHaveCount(0);
+  const off = panel.getByTestId("companion-off");
+  await off.getByRole("button", { name: moreEn.off.button }).click();
+  await off.getByRole("button", { name: moreEn.off.sure }).click();
+  const nothing = async () => { for (const id of ["companion-panel", "companion-dock", "companion-handle", "companion-bubble"]) await expect(page.getByTestId(id), id).toHaveCount(0); };
+  await nothing();
+  await page.reload();
+  await page.clock.runFor(70_000);
+  await nothing();
   await page.goto("/legal/terms");
   await expect(page.locator("main")).toBeVisible();
   await expect(page.getByTestId("companion-dock")).toHaveCount(0);
   await page.goto("/profile");
-  await page.getByTestId("stage-companion").click(); // still reachable, so it can be switched on again
-  await expect(panel).toBeVisible();
+  await expect(page.locator("main")).toBeVisible();
+  await expect(page.getByTestId("stage-companion")).toHaveCount(0);
+  // the way back is in the settings of the site
+  await page.goto("/settings/interface");
+  await page.getByTestId("companion-settings-card").getByRole("switch", { name: moreEn.off.label }).click();
+  await expect(page.getByTestId("companion-open")).toBeVisible();
 });
 
 for (const lang of ["ru", "en"] as const) for (const width of [360, 1440]) {
@@ -635,4 +644,116 @@ test("One window: its height is a choice, and the keyboard opens and closes it",
   await expect.poll(height).toBe(572); // a low screen: the window still fits
   await page.keyboard.press("Alt+KeyA");
   await expect(panel).toHaveCount(0);
+});
+
+// COMPANION-08: a real finger on a phone
+test.describe("Phone sheet", () => {
+  test.use({ hasTouch: true });
+  /** A swipe of one finger as the browser gets it from a screen. */
+  const swipe = async (page: Page, x: number, from: number, to: number) => {
+    const cdp = await page.context().newCDPSession(page), at = (y: number) => [{ x, y }];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) });
+    for (let i = 1; i <= 12; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(from + ((to - from) * i) / 12) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await cdp.detach();
+    await page.waitForTimeout(250);
+  };
+  for (const lang of ["ru", "en"] as const)
+    test(`Phone sheet ${lang}: the page under it stays, the sheet scrolls, its head pulls it away`, async ({ page }) => {
+      await open(page, lang, 360);
+      const main = page.locator("main"), top = () => main.evaluate((el) => el.scrollTop);
+      await expect(page.getByTestId("companion-open")).toBeVisible();
+      await swipe(page, 180, 600, 300);
+      await expect.poll(top).toBeGreaterThan(50); // the finger is real: without the sheet the page moves
+      let before = -1;
+      await expect.poll(async () => { const was = before; before = await top(); return was === before; }, { intervals: [300] }).toBe(true); // the glide after the finger is over
+      await page.getByTestId("companion-open").click();
+      const panel = page.getByTestId("companion-panel"), body = panel.getByTestId("companion-body"), inside = () => body.evaluate((el) => el.scrollTop);
+      await page.clock.runFor(1000);
+      const box = (await body.boundingBox())!, y = box.y + box.height / 2;
+      await swipe(page, 180, y + 120, y - 120);
+      await expect.poll(inside).toBeGreaterThan(60);
+      expect(await top()).toBe(before);
+      // to the very end and further, back to the start and further, over the head, over the shaded page, on a short page
+      await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await swipe(page, 180, y + 150, y - 150);
+      await body.evaluate((el) => el.scrollTo(0, 0));
+      await swipe(page, 180, y - 120, y + 150);
+      await swipe(page, 180, box.y - 20, box.y - 90);
+      await swipe(page, 180, 90, 20);
+      await panel.locator("#companion-tab-tools").click();
+      await panel.locator('[data-tool="focus"]').click();
+      await swipe(page, 180, y + 120, y - 120);
+      expect(await top()).toBe(before);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await expect(panel).toBeVisible();
+      await shot(page, `phone-sheet-${lang}`);
+      // a short pull comes back, a long one closes; then the page moves again
+      const head = (await panel.getByTestId("companion-grip").boundingBox())!;
+      await swipe(page, 180, head.y + 8, head.y + 40);
+      await expect(panel).toBeVisible();
+      await swipe(page, 180, head.y + 8, head.y + 260);
+      await expect(panel).toHaveCount(0);
+      await swipe(page, 180, 600, 400);
+      await expect.poll(top).toBeGreaterThan(before);
+      // the shaded page closes the sheet too
+      await page.getByTestId("companion-open").click();
+      await page.touchscreen.tap(180, 60);
+      await expect(panel).toHaveCount(0);
+    });
+});
+
+for (const [lang, width] of [["ru", 360], ["en", 1440]] as const) {
+  const m = lang === "ru" ? moreRu : moreEn;
+  test(`My data and the briefing ${lang} ${width}: the same numbers as on the site`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await open(page, lang, width);
+    await page.evaluate(() => localStorage.setItem("ayra_market_watchlist", JSON.stringify({ version: 1, ids: ["xauusd", "eurusd"], updatedAt: "2026-12-01T00:00:00Z" })));
+    await page.getByTestId("companion-open").click();
+    const panel = page.getByTestId("companion-panel");
+    await panel.getByTestId("companion-mine-open").click();
+    const mine = panel.getByTestId("companion-mine");
+    const saved = await page.evaluate(() => { const j = JSON.parse(localStorage.getItem("ayra_journal_v1")!); return { trades: j.trades.length, name: j.accounts[0].name }; });
+    await expect(mine.locator('[data-category="journal"]')).toContainText(saved.name);
+    await expect(mine.locator('[data-category="journal"]')).toContainText(String(saved.trades));
+    for (const c of ["person", "quests", "journal", "market", "academy"]) await expect(mine.locator(`[data-category="${c}"]`)).toBeVisible();
+    await fits(page);
+    await shot(page, `mine-${lang}-${width}`);
+    // one line: a task for tomorrow, then it is in the calendar; an alarm; a reminder with days in a row
+    await panel.locator("#companion-tab-now").click();
+    const line = panel.getByTestId("companion-entry-text"), go = async (text: string) => { await line.fill(text); await panel.getByTestId("companion-entry-add").click(); await expect(line).toHaveValue(""); };
+    await line.fill(lang === "ru" ? "завтра 14:30 DXY" : "tomorrow 14:30 DXY");
+    await expect(panel.getByTestId("companion-will")).toContainText("14:30 DXY");
+    await shot(page, `line-${lang}-${width}`);
+    await panel.getByTestId("companion-entry-add").click();
+    await go(lang === "ru" ? "будильник 23:40" : "alarm 23:40");
+    await go(lang === "ru" ? "каждый день 21:00 DXY" : "every day 21:00 DXY");
+    await expect(panel.getByTestId("companion-due").getByRole("button")).toContainText("21:00 DXY");
+    const desk = await page.evaluate(() => { const key = Object.keys(localStorage).find((k) => k.endsWith("ayra_companion_desk_v1"))!; return JSON.parse(localStorage.getItem(key)!); });
+    expect(desk.days["2026-12-03"][0]).toMatchObject({ kind: "plan", at: "14:30", text: "DXY" });
+    expect(desk.alarms[0]).toMatchObject({ at: "23:40", on: true });
+    // two days later the task still waits, and the briefing brings it to today
+    await page.clock.fastForward(48 * 3_600_000);
+    await page.reload();
+    await page.getByTestId("companion-open").click();
+    await panel.locator("#companion-tab-now").click();
+    await panel.getByTestId("companion-brief-open").click();
+    const brief = panel.getByTestId("companion-brief");
+    await expect(brief).toContainText(m.brief.old);
+    await fits(page);
+    await shot(page, `brief-${lang}-${width}`);
+    await brief.getByTestId("companion-bring").click();
+    await expect(brief).not.toContainText(m.brief.old);
+    await expect(brief).toContainText("DXY");
+    expect(errors).toEqual([]);
+  });
+}
+
+test("The companion is in the Universe too, for people who are inside", async ({ page }) => {
+  await open(page, "en", 1440, "/universe");
+  await expect(page.getByTestId("companion-open")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("companion-open").click();
+  await expect(page.getByTestId("companion-panel")).toBeVisible();
+  await shot(page, "universe-companion");
 });

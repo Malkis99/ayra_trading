@@ -79,6 +79,9 @@
 /* the place of the scrollbar is always kept, so a short and a long page have the same width */
 .scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: rgb(var(--c-edge)) transparent; }
 .scroll:hover { scrollbar-color: rgb(var(--c-vi)) transparent; }
+/* the sheet of a phone: its head is pulled by a finger, and the page under it is covered and does not move */
+.sheet { touch-action: none; }
+.shade { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / .55); touch-action: none; border: 0; }
 /* there is more below: the last lines fade out */
 .more { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; pointer-events: none; background: linear-gradient(transparent, rgb(var(--c-ink))); transition: opacity .15s; }
 .right > .open { animation: fromRight .26s cubic-bezier(.22, 1, .36, 1); }
