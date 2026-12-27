@@ -3,7 +3,7 @@
 import * as T from 'three';
 import { U, rnd, additive, pointFrag, sizeGL, noise3D } from './crystal.js';
 
-const C = c => new T.Color(c), star = C('#DCCBFF'), lav = C('#A285FF'), vio = C('#7A4FEA'), deep = C('#4A2BA6'), rose = C('#C77BFF'), ice = C('#A9B6FF');
+const C = c => new T.Color(c), star = C('#D6ECFF'), lav = C('#7FC0FF'), vio = C('#2F7BE0'), rose = C('#E3A6FF'), ice = C('#7FF0F0');
 export const FLOOR = -4.45;
 const TURN = .011, WIND = 2.75; // скорость вращения и закрутка рукавов
 
@@ -12,11 +12,11 @@ const bend = `uniform highp sampler3D nt;
 #define TX(p) textureLod(nt,p,0.)
 float bend(float ph,float lr){vec2 e=vec2(cos(ph),sin(ph));return (TX(vec3(e*.10,lr*.060)).r-.5)*.62+(TX(vec3(e*.27,lr*.16)+.3).g-.5)*.26;}`;
 
-export function buildGalaxy(lite) {
+export function buildGalaxy(lite, sun) {
   const g = new T.Group(), k = { value: 1 }, nt = { value: noise3D() }; g.position.y = FLOOR; g.userData.k = k;
-  const floor = new T.Mesh(new T.RingGeometry(.02, 460, 96, 6), new T.ShaderMaterial({ uniforms: { t: U.t, k, nt }, ...additive, side: T.DoubleSide,
+  const floor = new T.Mesh(new T.RingGeometry(.02, 460, 96, 6), new T.ShaderMaterial({ uniforms: { t: U.t, k, nt, sun: { value: sun } }, ...additive, side: T.DoubleSide,
     vertexShader: 'varying vec3 w;void main(){vec4 q=modelMatrix*vec4(position,1.);w=q.xyz;gl_Position=projectionMatrix*viewMatrix*q;}',
-    fragmentShader: `precision highp float;varying vec3 w;uniform float t,k;${bend}
+    fragmentShader: `precision highp float;varying vec3 w;uniform float t,k;uniform vec3 sun;${bend}
       float rg(float x){return 1.-abs(2.*x-1.);}
       void main(){vec2 p=w.xz;float r=length(p),lr=log(r+.7),a=atan(p.y,p.x)+t*${TURN},ph=a-lr*${WIND};
         vec3 view=cameraPosition-w;float D=length(view),gr=abs(view.y)/D;
@@ -32,11 +32,13 @@ export function buildGalaxy(lite) {
         float cloudy=smoothstep(.30,.78,fb);
         float d=body*(.12+1.25*cloudy)*(1.-.72*lane)+spine*1.15*(1.-.45*lane)+side*cloudy*cloudy*.34+wisp*(.10+.55*body);
         float core=exp(-r*r*.10)*.9+exp(-r*.36)*.75,fall=1./(1.+r*.020)*smoothstep(460.,150.,r);
-        vec3 c=mix(vec3(.075,.030,.36),vec3(.30,.16,.95),clamp(body*.9+wisp*.4,0.,1.));c=mix(c,vec3(.66,.50,1.),clamp(spine*.75+core*.8,0.,1.));
-        c+=vec3(.55,.16,.80)*smoothstep(.66,.86,n2.r)*body*.28;                       // розовые области, где рождаются звёзды
-        d=pow(d,1.25);vec3 L=c*d*.205*fall+vec3(.52,.40,1.)*core*.13;
-        L+=vec3(.055,.028,.20)*pow(cloudy,2.)*.16*fall;                               // дымка между рукавами
+        vec3 c=mix(vec3(.012,.070,.26),vec3(.055,.34,.86),clamp(body*.9+wisp*.4,0.,1.));c=mix(c,vec3(.52,.84,1.),clamp(spine*.75+core*.8,0.,1.));
+        c+=vec3(.60,.20,.85)*smoothstep(.66,.86,n2.r)*body*.28;                       // розовые области, где рождаются звёзды
+        d=pow(d,1.25);vec3 L=c*d*.205*fall+vec3(.42,.74,1.)*core*.13;
+        L+=vec3(.008,.060,.17)*pow(cloudy,2.)*.16*fall;                               // дымка между рукавами
         L*=smoothstep(.002,.085,gr)*exp(-max(D-60.,0.)*.0042);               // к горизонту растворяется
+        
+        vec3 rf=-view/D;rf.y=-rf.y;float gl=max(dot(rf,sun),0.);L+=(vec3(1.,.70,.50)*pow(gl,320.)*.9+vec3(1.,.50,.50)*pow(gl,36.)*.30)*(.35+1.3*cloudy+spine)*exp(-D*.006); // солнечная дорожка
         gl_FragColor=vec4(max(L,0.)*k,1.);}` }));
   floor.rotation.x = -Math.PI / 2; floor.frustumCulled = false; floor.renderOrder = -8; g.add(floor);
 
@@ -47,6 +49,8 @@ export function buildGalaxy(lite) {
   for (let i = 0; i < N * .46; i++) { const b = rnd(), w = rnd() < .55 ? .085 : .24; add(pick(), arm() + n3() * w + (rnd() < .2 ? rnd() * .35 : 0), n3(), b > .994 ? .21 : b > .94 ? .090 : .042, b > .94 ? 1.1 : .85); }
   for (let i = 0; i < N * .10; i++) add(pick(), arm() + Math.PI / 2 + n3() * .26, n3(), rnd() > .96 ? .08 : .038, .6);
   for (let i = 0; i < N * .16; i++) add(pick(1.05), rnd() * 6.283, n3() * 1.5, rnd() > .985 ? .11 : .036, .5);
+  // пыльца над рукавами: лёгкая дымка, которая поднимается над полом
+  for (let i = 0; i < N * .16; i++) { const l = pick(1.35), e = rnd(); add(l, arm() + n3() * .34, 0, e > .98 ? .07 : .026, .62); P[P.length - 6] = Math.pow(rnd(), 2.2) * (.5 + Math.exp(l) * .055); }
   // нити: отрываются от рукава и тянутся за ним
   for (let j = 0, m = lite ? 150 : 330; j < m; j++) { const l = r0 + (r1 - r0) * (.05 + .8 * Math.pow(rnd(), 1.1)), a = arm() + .03 + rnd() * .16, len = .35 + rnd() * .75, off = (rnd() - .25) * .55, n = Math.floor(N * .23 / m), y = n3() * .5; for (let i = 0; i < n; i++) { const q = i / n; add(l + q * len, a + off * q * q + n3() * .004, y + n3() * .08, .034, (.95 - .6 * q)); } }
   for (let j = 0; j < 90; j++) { const l = pick(.95), a = arm() + n3() * .12, n = Math.floor(N * .05 / 90); for (let i = 0; i < n; i++) { const q = Math.pow(rnd(), 1.6) * .05, f = rnd() * 6.283; add(l + Math.cos(f) * q, a + Math.sin(f) * q, n3(), i ? .040 : .30, i ? 1 : 1.2); } }
