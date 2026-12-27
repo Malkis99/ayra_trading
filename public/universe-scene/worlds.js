@@ -56,27 +56,6 @@ export function buildSpace(lite) {
     L.push({ p: d.toArray(), s: b > .985 ? 1.5 : b > .9 ? .75 : .42, c: (rnd() < .6 ? star : lav).toArray() });
   }
   g.add(cloud(L));
-  // галактика: Кристалл — её центр
-  const G = [], col = new T.Color();
-  for (let i = 0; i < (lite ? 20000 : 42000); i++) {
-    const r = 5 + Math.pow(rnd(), 1.5) * 62, arm = Math.floor(rnd() * 3) / 3 * Math.PI * 2, sp = Math.log(r / 5) * 2.1;
-    const off = (rnd() + rnd() + rnd() - 1.5) * (rnd() < .3 ? 2.4 : .62), a = arm + sp + off;
-    const th = (rnd() + rnd() - 1) * (.35 + r * .022);
-    col.copy(star).lerp(lav, Math.min(1, r / 18)).lerp(vio, Math.min(1, r / 34)).lerp(deep, Math.max(0, Math.min(1, (r - 30) / 34)));
-    const b = rnd();
-    G.push({ p: [r, th, a], s: b > .993 ? .24 : b > .93 ? .11 : .058, c: col.toArray() });
-  }
-  const gal = cloud(G, { near: 5, move: `{float r=position.x,a=position.z+t*.05/sqrt(r);p=vec3(cos(a)*r,position.y,sin(a)*r);A=1.05*smoothstep(4.5,9.,r)*(1.-.6*smoothstep(35.,67.,r));}` });
-  gal.frustumCulled = false; gal.position.y = -4.4; g.add(gal); g.userData.gal = gal;
-  // космическая пыльца: очень мелкая, собрана в пряди вдоль рукавов
-  const F = [];
-  for (let i = 0; i < (lite ? 15000 : 46000); i++) {
-    const r = 5 + Math.pow(rnd(), 1.25) * 46, arm = Math.floor(rnd() * 5) / 5 * 6.283, a0 = arm + Math.log(r / 5) * 2.1, w = Math.sin(r * .9 + arm * 3) * .16 + Math.sin(r * 2.3 + arm) * .05, e = rnd();
-    const g3 = () => rnd() + rnd() + rnd() - 1.5; col.copy(e < .4 ? vio : e < .82 ? lav : star);
-    F.push({ p: [r, g3() * (.28 + r * .016) + .25 * Math.sin(r * 1.1 + arm * 2), a0 + w + g3() * .13], s: e > .985 ? .036 : .0145, c: col.toArray() });
-  }
-  const pol = cloud(F, { near: 4, move: `{float r=position.x,a=position.z+t*.05/sqrt(r);p=vec3(cos(a)*r,position.y+.06*sin(t*.3+s.y*40.),sin(a)*r);A=1.5*smoothstep(4.5,8.,r)*(1.-.7*smoothstep(28.,51.,r));}` });
-  pol.frustumCulled = false; pol.position.y = -4.3; g.add(pol);
   // пыль вокруг Кристалла
   const D = [];
   for (let i = 0; i < (lite ? 1300 : 2800); i++) D.push({ p: [1.9 + Math.pow(rnd(), 1.7) * 9, (rnd() - .5) * 7, rnd() * 6.283], s: rnd() > .96 ? .05 : .018, c: (rnd() < .4 ? star : lav).toArray() });
@@ -98,7 +77,7 @@ export function buildNerves(lite, wake) {
 
 // Сияние вокруг планеты
 const halo = r => new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ ...additive, uniforms: { r: { value: r } },
-    vertexShader: `uniform float r;varying vec2 v;void main(){v=position.xy*3.6;vec4 m=modelViewMatrix*vec4(0.,0.,0.,1.);m.xy+=v*r;gl_Position=projectionMatrix*m;}`,
+    vertexShader: `uniform float r;varying vec2 v;void main(){v=position.xy*3.6;vec4 m=modelViewMatrix*vec4(0.,0.,0.,1.);m.xy+=v*r*length(modelMatrix[0].xyz);gl_Position=projectionMatrix*m;}`,
     fragmentShader: `varying vec2 v;void main(){float d=length(v);float g=exp(-max(d-1.,0.)*5.5)*smoothstep(.9,1.02,d)*smoothstep(1.8,1.,d);gl_FragColor=vec4(vec3(.34,.20,.90)*g*.24,1.);}` }));
 // Тело планеты: тёмное стекло с атмосферой
 function body(r, o = {}) {
