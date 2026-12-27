@@ -18,6 +18,7 @@ import { Button } from "@/components/ui";
 import { Toggle } from "@/components/ui/forms/choice";
 import { DeviceDataCard } from "@/components/DeviceDataCard";
 import { JournalSettingsCard } from "@/components/JournalSettingsCard";
+import { CompanionSettingsCard } from "@/components/companion/CompanionSwitch";
 import { CloudSyncCard } from "@/components/settings/CloudSyncCard";
 import { ScreenshotsCloudCard } from "@/components/settings/ScreenshotsCloudCard";
 import { NotificationSettings } from "@/components/settings/NotificationSettings";
@@ -268,6 +269,7 @@ function CloudSection() {
 function InterfaceSection() {
   const { dict, lang, setLanguage } = useApp();
   return (
+    <div className="space-y-4">
     <div className="card space-y-4">
       <h4 className="h4">{dict.settings.uiParams}</h4>
       <div className="flex flex-col gap-2 rounded-xl border border-line bg-s2/40 p-3 sm:flex-row sm:items-center sm:justify-between">
@@ -287,6 +289,8 @@ function InterfaceSection() {
         </div>
       </div>
       <p className="rounded-xl border border-line bg-s2/40 p-3 text-xs text-mu">{dict.settings.themeNote}</p>
+    </div>
+    <CompanionSettingsCard />
     </div>
   );
 }

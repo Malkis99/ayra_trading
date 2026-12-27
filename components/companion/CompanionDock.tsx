@@ -8,8 +8,10 @@ import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { formatString } from "@/lib/i18n";
 import { COMPANION_MANNERS, wearUnlocked, type CompanionMood } from "@/lib/companion/model";
-import { changeEntry } from "@/lib/companion/desk";
+import { changeEntry, moveEntry, unfinished } from "@/lib/companion/desk";
 import { companionMessages } from "@/lib/companion/messages";
+import { moreMessages } from "@/lib/companion/more-messages";
+import { addDaysToKey } from "@/lib/day-key";
 import { isOwn, LATER_MS, markDone, markSaid, pickNudge, type Nudge, type NudgeAction } from "@/lib/companion/nudges";
 import { findPlace, isHere, partOf, PLACES, tourOf, type PlaceId } from "@/lib/companion/places";
 import { isBack, reactionTo, type Pulse } from "@/lib/companion/reactions";
@@ -49,7 +51,7 @@ const SHOWS: Partial<Record<NudgeAction, PlaceId>> = { plan: "plan", trades: "tr
  * The companion on every page of the app: the walking figure, one remark at a time, its window and the closed edge of it.
  * Mounted by the Shell only inside the app (never on sign-in, onboarding or for a visitor without a space).
  */
-export function CompanionDock() {
+export function CompanionDock({ still = false }: { /** A page with a scene of its own: the figure stands in its corner and keeps its small talk to itself. */ still?: boolean }) {
   const { lang, focusMode, showToast } = useApp();
   const { gameState } = useGame();
   const pathname = usePathname() ?? "/";
@@ -168,7 +170,7 @@ export function CompanionDock() {
     spoken.current = (spoken.current + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
     return list[spoken.current];
   }, []);
-  const chats = settings.on && settings.chat && awake && !quiet && !!facts && state.met && state.mute !== facts.day;
+  const chats = settings.on && settings.chat && !still && awake && !quiet && !!facts && state.met && state.mute !== facts.day;
   useEffect(() => {
     if (!chats) return;
     const say = (next: { text: string; offer?: string }) => { if (busy() || latest.current.thought || isPhone()) return; setThought(next); react("talk", 3000); };
@@ -200,7 +202,29 @@ export function CompanionDock() {
     const failed = () => showToast(t.look.failed), id = String(nudge.params.id);
     // success is said, and the remark closed, only after it was really saved
     if (action === "done" && facts && !updateState((s) => markDone(s, facts.day, id))) return failed();
-    if (action === "tick" && facts && !updateDesk((d) => changeEntry(d, facts.day, id, { done: true }))) return failed();
+    const from = String(nudge.params.day ?? facts?.day), more = moreMessages(lang);
+    if (action === "tick" && facts && !updateDesk((d) => changeEntry(d, from, id, { done: true }))) return failed();
+    if (action === "drop" && !updateDesk((d) => changeEntry(d, from, id, null))) return failed();
+    if ((action === "move" || action === "moveall") && facts) {
+      let n = 0;
+      const to = action === "move" ? facts.day : addDaysToKey(facts.day, 1);
+      const saved = updateDesk((d) => {
+        n = 0;
+        let next = d;
+        for (const e of action === "move" ? [id] : unfinished(d, facts.day).map((x) => x.id)) { const moved = moveEntry(next, action === "move" ? from : facts.day, e, to); if (moved) { next = moved; n += 1; } }
+        return next;
+      });
+      if (!saved) return failed();
+      setBubble(null);
+      return showToast(n ? formatString(more.brief.moved, { n }) : more.brief.full);
+    }
+    if (action === "off") {
+      if (!store.update({ on: false })) return failed();
+      updateState((s) => ({ ...s, met: true }));
+      setBubble(null);
+      setTab(null);
+      return showToast(more.off.done);
+    }
     if (action === "later" && !updateState((s) => ({ ...s, later: { ...s.later, [nudge.key]: Date.now() + LATER_MS } }))) return failed();
     if (action === "pause") {
       void day.write((p) => setDayStatus(p, "paused")).then((out) => {
@@ -218,7 +242,8 @@ export function CompanionDock() {
       updateState((s) => ({ ...s, later: { ...s.later, [nudge.key]: Date.now() + 7 * 86_400_000 } })); // seen: not again this week
       return open("week");
     }
-    if (action === "gate" || action === "look" || action === "calendar") return open(action);
+    if (action === "gate" || action === "look" || action === "calendar" || action === "brief") return open(action);
+    if (action === "drop") return;
     if (action === "panel") { setOpening(nudge); return open("now"); }
     if ((action === "done" || action === "tick") && facts) {
       react("done", 2400);
@@ -266,7 +291,7 @@ export function CompanionDock() {
       <div className="contents" data-companion>
         {(settings.on || guide) && (figure || guide || bubbleOn || tab) && (!onProfile || guide || bubbleOn) && (
           <div className="contents" data-testid="companion-dock" ref={dock}>
-            <Walker settings={settings} wear={wear} shown={figure || guide !== null} free={!quiet && !bubble && !thought && !guide && !hint} mood={mood} resting={resting} lively={settings.lively} dot={!!hint} title={mine}
+            <Walker settings={settings} wear={wear} shown={figure || guide !== null} free={!still && !quiet && !bubble && !thought && !guide && !hint} mood={mood} resting={resting} lively={settings.lively} dot={!!hint} title={mine}
               label={`${t.open}: ${mine}${hint ? `. ${nudgeText(t, hint, settings, gameState.name)}` : ""}`} target={place} onTarget={(found) => setGuide((g) => (g ? { ...g, at: found ? "here" : "missing" } : g))}
               onOpen={() => { setOpening(hint ?? bubble); open(hint || bubble ? "now" : lastTab.current); }} onSpot={(spot) => { if (!store.update({ spot })) showToast(t.look.failed); }} bubbleKey={`${said}|${lang}`}
               bubble={bubbleOn && (

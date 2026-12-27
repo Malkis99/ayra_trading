@@ -1,23 +1,27 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Trash2 } from "lucide-react";
+import { ArrowRight, Check, Trash2 } from "lucide-react";
 import { cn } from "@/components/ui/cn";
 import { useApp } from "@/lib/context";
 import { formatString } from "@/lib/i18n";
-import { addEntry, changeEntry, ENTRIES_A_DAY, ENTRY_TEXT, readEntry, type DeskEntry, type EntryKind } from "@/lib/companion/desk";
+import { addEntry, changeEntry, ENTRIES_A_DAY, ENTRY_TEXT, moveEntry, readEntry, type DeskEntry, type EntryKind } from "@/lib/companion/desk";
+import { addDaysToKey } from "@/lib/day-key";
+import { moreMessages } from "@/lib/companion/more-messages";
 import type { CompanionMessages } from "@/lib/companion/messages";
 import type { CompanionStore } from "@/lib/companion/use-companion";
 import type { WindowMessages } from "@/lib/companion/window-messages";
 import { chip, IconButton, newId, ring } from "./parts";
 
 export const DOT: Record<EntryKind, string> = { plan: "bg-vi", goal: "bg-[#F2B84B]", note: "bg-mu" };
-interface Props { t: CompanionMessages; w: WindowMessages; store: CompanionStore; day: string }
+interface Props { t: CompanionMessages; w: WindowMessages; store: CompanionStore; day: string; /** The person's calendar day now. */ today: string }
 
 /** Own entries of one day, ticked and removed in place: the same list on «Today» and in the calendar. */
-export function EntryList({ t, w, store, day, entries }: Props & { entries: DeskEntry[] }) {
-  const { showToast } = useApp();
+export function EntryList({ t, w, store, day, today, entries }: Props & { entries: DeskEntry[] }) {
+  const { showToast, lang } = useApp();
+  const m = moreMessages(lang), to = day < today ? today : addDaysToKey(day, 1), later = day < today ? m.move.today : m.move.tomorrow;
   const c = w.calendar, save = (ok: boolean) => { if (!ok) showToast(t.look.failed); };
+  const move = (id: string) => { let gone = false; save(store.updateDesk((d) => { const next = moveEntry(d, day, id, to); gone = !!next; return next ?? d; })); if (!gone) showToast(m.brief.full); };
   return (
     <ul className="space-y-1">
       {entries.map((e) => (
@@ -27,6 +31,7 @@ export function EntryList({ t, w, store, day, entries }: Props & { entries: Desk
           </button>
           <i className={cn("h-1.5 w-1.5 shrink-0 rounded-full", DOT[e.kind])} aria-hidden="true" />
           <span className={cn("min-w-0 flex-1 break-words py-1.5", e.done && "text-mu line-through")}><span className="sr-only">{c.kinds[e.kind]}: </span>{e.at && <b className="mr-1.5 tabular-nums">{e.at}</b>}{e.text}</span>
+          {!e.done && e.kind !== "note" && day >= addDaysToKey(today, -31) && <IconButton label={`${later}: ${e.text}`} onClick={() => move(e.id)}><ArrowRight size={14} aria-hidden="true" /></IconButton>}
           <IconButton label={`${c.remove}: ${e.text}`} onClick={() => save(store.updateDesk((d) => changeEntry(d, day, e.id, null)))}><Trash2 size={14} aria-hidden="true" /></IconButton>
         </li>
       ))}

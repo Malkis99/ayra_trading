@@ -71,10 +71,10 @@ export function CalendarPage({ t, w, store, facts, leave }: PageProps) {
           <span className="text-xs text-mu">{result ? formatString(c.result, { r: signed(result.r), n: result.n }) : hasPlan ? c.hasPlan : c.noPlan}</span>
         </div>
         {entries.length === 0 ? <p className="text-xs text-mu">{c.empty}</p> : (
-          <EntryList t={t} w={w} store={store} day={day} entries={entries} />
+          <EntryList t={t} w={w} store={store} day={day} today={facts.day} entries={entries} />
         )}
         <div className="flex gap-1.5">{ENTRY_KINDS.map((k) => <Pick key={k} on={kind === k} onClick={() => setKind(k)} className={kind === k ? "" : "bg-s2"}>{c.kinds[k]}</Pick>)}</div>
-        <EntryForm t={t} w={w} store={store} day={day} kind={kind} hint={c.hint} />
+        <EntryForm t={t} w={w} store={store} day={day} today={facts.day} kind={kind} hint={c.hint} />
       </div>
       <Link href="/journal?tab=plan" onClick={leave} className={chip()}>{c.dayPlan}</Link>
     </div>

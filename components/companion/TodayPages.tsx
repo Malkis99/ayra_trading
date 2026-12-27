@@ -14,7 +14,7 @@ import { formatNumber, formatString } from "@/lib/i18n";
 import { clockOf } from "@/lib/market/sessions";
 import { normalizeReminder, REMINDER_LIMIT, REMINDER_TEXT } from "@/lib/companion/model";
 import type { CompanionMessages } from "@/lib/companion/messages";
-import { candidates, markDone, reminderDone, type Nudge, type NudgeAction } from "@/lib/companion/nudges";
+import { candidates, daysInRow, markDone, plannedOn, reminderDone, type Nudge, type NudgeAction } from "@/lib/companion/nudges";
 import type { CompanionStore as Store } from "@/lib/companion/use-companion";
 import type { CompanionFacts } from "@/lib/companion/use-facts";
 import { useJournal } from "@/lib/journal/context";
@@ -22,7 +22,12 @@ import { dayMessages } from "@/lib/journal/day-messages";
 import { dayStatus, readiness, READY_STEPS } from "@/lib/journal/trading-day";
 import type { DayPlanStore } from "@/lib/journal/use-day-plan";
 import { NudgeActions, nudgeText } from "./NudgeParts";
-import { EntryForm, EntryList } from "./Entries";
+import { EntryList } from "./Entries";
+import { SayLine } from "./SayLine";
+import { moreMessages } from "@/lib/companion/more-messages";
+import type { CompanionTab } from "./ui-event";
+import type { PlaceId } from "@/lib/companion/places";
+import { addDaysToKey } from "@/lib/day-key";
 import { block, ChipButton, Head } from "./parts";
 import type { WindowMessages } from "@/lib/companion/window-messages";
 
@@ -67,8 +72,10 @@ function DayCard({ day, onDay, streak }: { day: DayPlanStore; onDay: () => void;
   );
 }
 
-export function NowTab({ t, w, store, facts, onAction, onClose, day, onDay }: { t: CompanionMessages; w: WindowMessages; store: Store; facts: CompanionFacts; onAction: (a: NudgeAction, n: Nudge) => void; onClose: () => void; day: DayPlanStore; onDay: () => void }) {
+export function NowTab({ t, w, store, facts, onAction, onClose, day, onDay, go, show }: { t: CompanionMessages; w: WindowMessages; store: Store; facts: CompanionFacts; onAction: (a: NudgeAction, n: Nudge) => void; onClose: () => void; day: DayPlanStore; onDay: () => void; go: (tab: CompanionTab) => void; show: (id: PlaceId) => void }) {
   const { gameState } = useGame();
+  const { lang, showToast } = useApp();
+  const more = moreMessages(lang), due = store.settings.reminders.filter((r) => plannedOn(r, facts.day));
   const n = t.now, { settings, state } = store;
   const list = candidates(settings, { ...state, met: true }, facts);
   const time = (at: number) => clockOf(at, facts.zone);
@@ -78,6 +85,7 @@ export function NowTab({ t, w, store, facts, onAction, onClose, day, onDay }: { 
   return (
     <div className="space-y-3">
       <PersonCard t={t} onClose={onClose} />
+      <div className="grid grid-cols-2 gap-2">{([["brief", more.brief.title], ["mine", more.mine.title]] as const).map(([id, name]) => <ChipButton key={id} onClick={() => go(id)} data-testid={`companion-${id}-open`} className="w-full">{name}</ChipButton>)}</div>
       <DayCard day={day} onDay={onDay} streak={facts.pulse.planDays > 1 ? formatString(w.planDays, { n: facts.pulse.planDays }) : ""} />
       <section aria-label={n.next} className="space-y-2" data-testid="companion-today">
         <h3 className="px-1 text-xs text-mu">{n.next}</h3>
@@ -85,11 +93,19 @@ export function NowTab({ t, w, store, facts, onAction, onClose, day, onDay }: { 
           <ul className="space-y-2">{list.map((x) => <li key={x.key} className="space-y-2 rounded-[11px] border-l-[3px] border-vi bg-s1 p-3" data-nudge={x.id}><p className="break-words text-sm text-tx">{nudgeText(t, x, settings, gameState.name)}</p><NudgeActions nudge={{ ...x, actions: x.actions.filter((a) => a !== "later") }} t={t} onAction={onAction} /></li>)}</ul>
         )}
       </section>
+      {due.length > 0 && (
+        <section aria-label={more.habit.today} className="space-y-1.5" data-testid="companion-due">
+          <Head>{more.habit.today}</Head>
+          <div className="flex flex-wrap gap-1.5">
+            {due.map((r) => { const done = reminderDone(state, facts.day, r.id); return <ChipButton key={r.id} strong={done} aria-pressed={done} onClick={() => { if (!store.updateState((s) => markDone(s, facts.day, r.id, !done))) showToast(t.look.failed); }}>{done && <Check size={14} className="mr-1.5 shrink-0" aria-hidden="true" />}<span className="min-w-0 break-words text-left">{r.at} {r.text}</span></ChipButton>; })}
+          </div>
+        </section>
+      )}
       <section aria-label={w.calendar.quick} className="space-y-1.5" data-testid="companion-quick">
         <Head>{w.calendar.quick}</Head>
         <div className={cn(block, "space-y-2")}>
-          {(store.desk.days[facts.day] ?? []).length > 0 && <EntryList t={t} w={w} store={store} day={facts.day} entries={store.desk.days[facts.day]} />}
-          <EntryForm t={t} w={w} store={store} day={facts.day} hint={w.calendar.quickHint} />
+          {(store.desk.days[facts.day] ?? []).length > 0 && <EntryList t={t} w={w} store={store} day={facts.day} today={facts.day} entries={store.desk.days[facts.day]} />}
+          <SayLine t={t} w={w} store={store} day={facts.day} show={show} />
         </div>
       </section>
       <div className="grid grid-cols-2 gap-2">
@@ -105,7 +121,8 @@ export function NowTab({ t, w, store, facts, onAction, onClose, day, onDay }: { 
 }
 
 export function RemindersTab({ t, store, facts }: { t: CompanionMessages; store: Store; facts: CompanionFacts }) {
-  const { showToast } = useApp();
+  const { showToast, lang } = useApp();
+  const h = moreMessages(lang).habit;
   const r = t.reminders, { settings, state, update, updateState } = store;
   const [text, setText] = useState(""), [at, setAt] = useState("09:00"), [days, setDays] = useState<number[]>([]);
   const next = normalizeReminder({ id: `r_${Date.now().toString(36)}_${settings.reminders.length}`, text, at, days });
@@ -138,11 +155,12 @@ export function RemindersTab({ t, store, facts }: { t: CompanionMessages; store:
         {settings.reminders.length === 0 ? <p className="text-sm text-mu">{r.empty}</p> : (
           <ul className="space-y-2">
             {[...settings.reminders].sort((a, b) => a.at.localeCompare(b.at)).map((x) => {
-              const done = reminderDone(state, facts.day, x.id);
+              const done = reminderDone(state, facts.day, x.id), row = daysInRow(state, x, facts.day);
+              const week = Array.from({ length: 7 }, (_, i) => addDaysToKey(facts.day, i - 6)).filter((d) => plannedOn(x, d)).map((d) => reminderDone(state, d, x.id));
               return (
                 <li key={x.id} className="flex items-center gap-2 rounded-[10px] bg-s1 p-1.5" data-testid="companion-reminder">
                   <button type="button" aria-pressed={done} aria-label={`${r.done}: ${x.text}`} title={r.done} onClick={() => check(updateState((s) => markDone(s, facts.day, x.id, !done)))} className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-sm border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi", done ? "border-success/60 bg-success/15 text-success" : "border-edge text-mu hover:text-tx")}><Check size={16} aria-hidden="true" /></button>
-                  <span className="min-w-0 flex-1"><span className={cn("block break-words text-sm", done ? "text-mu" : "text-tx")}>{x.text}</span><span className="block text-[11px] text-mu">{x.at} · {x.days.length ? x.days.map((d) => t.weekdays[d]).join(", ") : r.everyDay}</span></span>
+                  <span className="min-w-0 flex-1"><span className={cn("block break-words text-sm", done ? "text-mu" : "text-tx")}>{x.text}</span><span className="block text-[11px] text-mu">{x.at} · {x.days.length ? x.days.map((d) => t.weekdays[d]).join(", ") : r.everyDay}{row > 1 && <b className="ml-2 font-semibold text-success">{formatString(h.row, { n: row })}</b>}</span><span role="img" aria-label={formatString(h.week, { n: week.filter(Boolean).length })} className="mt-1 flex gap-1">{week.map((ok, i) => <i key={i} className={cn("h-1.5 w-1.5 rounded-full", ok ? "bg-success" : "bg-line")} />)}</span></span>
                   <button type="button" aria-label={`${r.remove}: ${x.text}`} title={r.remove} onClick={() => check(update({ reminders: settings.reminders.filter((y) => y.id !== x.id) }))} className="grid h-11 w-11 shrink-0 place-items-center rounded-sm text-mu hover:bg-s2 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi"><Trash2 size={16} aria-hidden="true" /></button>
                 </li>
               );
