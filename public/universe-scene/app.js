@@ -6,9 +6,13 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { U, H, buildCrystal, buildOrbit, anchorOf, noise3D } from './crystal.js';
 import { bakeSky, buildSpace, buildNerves, buildWorlds, buildAvatar, buildSpark } from './worlds.js';
+import { buildGalaxy } from './galaxy.js';
+import { buildSky, dirOf } from './sky.js';
+import { buildHole } from './hole.js';
 import { buildWarp } from './warp.js';
 import { buildTunnel } from './tunnel.js';
-import { AGENTS, WORLDS, STATS, titleFor, xpNext, EN, L } from './data.js';
+import { createSound } from './sound.js';
+import { AGENTS, WORLDS, HOLE, STATS, titleFor, xpNext, EN, L } from './data.js';
 
 // Сцена живёт сама по себе или внутри сайта AYRA Trading (?host=1): тогда вход и персонаж приходят от сайта.
 // Пароль сцена не видит никогда: форму показывает сайт, сюда приходят только имя, уровень и характеристики.
@@ -24,7 +28,7 @@ const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), ease = x =>
 
 // подписи страницы на языке зрителя
 document.documentElement.lang = EN ? 'en' : 'ru';
-if (EN) { for (const [i, t] of [['grow', 'Growth'], ['open', 'Open'], ['snd', 'Sound'], ['exit', 'To the site']]) $(i).textContent = t; $('go').placeholder = 'Where to?'; $('go').ariaLabel = 'Where to?'; $('x').ariaLabel = 'Close'; $('logo').ariaLabel = 'AYRA'; $('team').ariaLabel = 'AYRA team'; $('tabs').ariaLabel = 'Places of the Universe'; $('gl').ariaLabel = 'The three-dimensional AYRA Universe. Drag to turn, scroll or pinch to zoom.'; $('there').firstElementChild.textContent = 'This is how the site unfolds. Here it is a picture of the page, the real one opens on the site.'; $('home').textContent = 'Back to the Universe'; $('live').textContent = 'Open the test version'; $('fail').firstChild.textContent = '3D could not start on this device. Try the latest Chrome or Safari.'; }
+if (EN) { for (const [i, t] of [['grow', 'Growth'], ['open', 'Open'], ['exit', 'To the site']]) $(i).textContent = t; $('go').placeholder = 'Where to?'; $('go').ariaLabel = 'Where to?'; $('x').ariaLabel = 'Close'; $('logo').ariaLabel = 'AYRA'; $('team').ariaLabel = 'AYRA team'; $('tabs').ariaLabel = 'Places of the Universe'; $('gl').ariaLabel = 'The three-dimensional AYRA Universe. Drag to turn, scroll or pinch to zoom.'; $('there').firstElementChild.textContent = 'This is how the site unfolds. Here it is a picture of the page, the real one opens on the site.'; $('home').textContent = 'Back to the Universe'; $('live').textContent = 'Open the test version'; $('fail').firstChild.textContent = '3D could not start on this device. Try the latest Chrome or Safari.'; }
 if (HOST) { document.body.classList.add('host'); $('exit').hidden = false; $('exit').onclick = () => tell('exit'); }
 
 // ---------- память одного зрителя
@@ -40,11 +44,13 @@ const FOV = 40, scene = new T.Scene(), cam = new T.PerspectiveCamera(FOV, 1, .1,
 const tall = innerWidth / innerHeight < .8;
 for (const w of WORLDS) w.v = V(w.pos[0] * (tall ? .56 : 1), -3.1, w.pos[1] * (tall ? 1.25 : 1));
 
-scene.add(bakeSky(renderer, lite));
+bakeSky(renderer, lite);
 const space = buildSpace(lite), cry = buildCrystal(lite), cu = cry.userData.u, orbit = buildOrbit(lite);
 const wake2 = { value: 0 }, nerves = buildNerves(lite, wake2), worlds = buildWorlds(lite, renderer), hero = buildAvatar(), spark = buildSpark();
 hero.position.set(0, -2.85, 6.4);
-scene.add(space, cry, orbit, nerves, ...worlds, hero, spark);
+// пол-галактика и чёрная дыра: далеко за планетами, её диск не достаёт ни до одной орбиты
+const SKY = { az: -80, el: tall ? 25 : 17.5, p: V(-20, 4.6, -4) }, sky = buildSky(lite, tall, SKY.az), galaxy = buildGalaxy(lite, sky.userData.sun), hole = buildHole(lite, HOLE.v = tall ? V(4.4, 8, -34) : V(37, 8, -66), tall ? 1.1 : 2.0, .30), PLACES = [...WORLDS, HOLE];
+scene.add(sky, space, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
 
 const comp = new EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }));
 const bloom = new UnrealBloomPass(new T.Vector2(4, 4), tall ? .22 : .26, .72, .34);
@@ -79,8 +85,10 @@ const tanH = Math.tan(FOV * Math.PI / 360);
 function pose(v) {
   const a = W / Hh, fitD = (w, h) => Math.max(h / tanH, w / (tanH * a));
   if (v === 'core') return { l: V(0, -.42, 0), p: V(0, .3, fitD(tall ? 3.15 : 2.45, 4.0)) };
-  if (v === 'all') { const d = fitD(tall ? 10.8 : 20.5, tall ? 15 : 12); return { l: V(0, -2.6, tall ? -2.6 : -.8), p: V(0, d * (tall ? .60 : .44), d * (tall ? .8 : .90)) }; }
+  if (v === 'all') { const d = fitD(tall ? 10.8 : 20.5, tall ? 15 : 12); return tall ? { l: V(0, -.6, -2.6), p: V(0, d * .52, d * .84) } : { l: V(0, .7, -.8), p: V(0, d * .37, d * 1.01) }; }
   if (v === 'me') { const d = small() ? 8 : 5.2; return { l: V(0, small() ? -1.75 : -1.5, 6.4), p: V(0, -1.62, 6.4 + d) }; }
+  if (v === 'sky') return { p: SKY.p.clone(), l: SKY.p.clone().addScaledVector(dirOf(SKY.az, SKY.el), 20) };
+  if (v === 'horizon') { const d = fitD(hole.userData.R * (tall ? 5.2 : 8.6), hole.userData.R * 4.6), o = V(-HOLE.v.x, 0, -HOLE.v.z).normalize().applyAxisAngle(V(0, 1, 0), tall ? .1 : .32); return { l: HOLE.v.clone().add(V(0, hole.userData.R * .35, 0)), p: HOLE.v.clone().addScaledVector(o, d).add(V(0, d * .03, 0)) }; }
   const w = WORLDS.find(w => w.key === v), o = V(w.v.x, 0, w.v.z).normalize().applyAxisAngle(V(0, 1, 0), .42), d = fitD(3.3, 4.6);
   return { l: w.v.clone().add(V(0, .62, 0)), p: w.v.clone().addScaledVector(o, d * 1.02).add(V(0, d * .13, 0)) };
 }
@@ -91,19 +99,20 @@ function shift() { // сдвиг кадра, чтобы панель не зак
 function go(v) {
   if (v === S.view || S.warp) return;
   if (v === 'me' && HOST && !S.acc) return tell('login');
-  S.from = { p: cam.position.clone(), l: S.look ? S.look.clone() : V(0, 0, 0) }; const first = !S.view;
+  S.from = { p: cam.position.clone(), l: S.look ? S.look.clone() : V(0, 0, 0), f: cam.fov }; const first = !S.view; S.turn = v === 'sky' || S.view === 'sky'; if (v === 'sky') S.was = S.view;
   S.view = v; S.fit = pose(v); S.k = first || calm ? 1 : 0; S.dur = S.from.p.distanceTo(S.fit.p) > 14 ? 3 : 2.3;
-  S.yaw0 = S.yaw; S.pit0 = S.pit; S.zoom0 = S.zoom; S.vy = S.vp = 0; S.hi = -1;
+  S.vy = S.vp = 0; S.hi = -1;
   if (v !== 'core' && S.open) toggleOpen();
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.v === v; b.setAttribute('aria-current', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm ? 'auto' : 'smooth' }); });
-  if (v === 'me') passport(); else if (WORLDS.some(w => w.key === v)) worldPanel(v); else hide();
+  if (v === 'me') passport(); else if (PLACES.some(w => w.key === v)) worldPanel(v); else hide();
   if (!calm && !tunnel && WORLDS.some(w => w.key === v && w.enter)) setTimeout(tube, first ? 600 : S.dur * 1000 + 200); // готовим тоннель заранее
   document.body.dataset.v = v; $('enter').classList.toggle('off', v !== 'core'); $('enter').textContent = enterText();
-  $('open').style.display = $('grow').style.display = v === 'core' ? '' : 'none'; team(); chime(v);
+  document.body.classList.toggle('far', v === 'horizon'); $('open').style.display = $('grow').style.display = v === 'core' ? '' : 'none'; team(); chime(v);
+  document.body.classList.toggle('sky', v === 'sky'); $('sky').setAttribute('aria-pressed', v === 'sky'); $('sky').setAttribute('aria-label', v === 'sky' ? L('Вернуться с неба', 'Back from the sky') : L('Смотреть на небо', 'Look at the sky')); $('sky').title = $('sky').ariaLabel;
 }
 
 // ---------- интерфейс
-const tabs = [['core', 'AYRA'], ['all', L('Вселенная', 'Universe')], ...WORLDS.map(w => [w.key, w.name]), ['me', L('Персонаж', 'Character')]];
+const tabs = [['core', 'AYRA'], ['all', L('Вселенная', 'Universe')], ...PLACES.map(w => [w.key, w.name]), ['me', L('Персонаж', 'Character')]];
 $('tabs').innerHTML = tabs.map(([v, n]) => `<button data-v="${v}">${n}</button>`).join('');
 $('places').innerHTML = tabs.map(([, n]) => `<option value="${n}">`).join('');
 $('team').innerHTML = AGENTS.map((a, i) => `<li><button data-a="${i}" aria-pressed="false"><i style="background:${a.tone};box-shadow:0 0 8px ${a.tone}"></i>${a.name}<span>${a.id.slice(5)}</span></button></li>`).join('');
@@ -120,8 +129,8 @@ function agent(i) {
   $('enter').classList.add('off');
 }
 function worldPanel(k) {
-  const i = WORLDS.findIndex(w => w.key === k), w = WORLDS[i], n = WORLDS[(i + 1) % WORLDS.length];
-  show(`<h1>${w.key === 'home' ? w.name : 'AYRA ' + w.name}</h1><div class="sub"><span>${w.title}</span><span class="st ${w.live ? 'live' : ''}">${w.status}</span></div><p>${w.text}</p>${w.enter ? `<div class="row in"><button class="main" data-in="${w.key}">${L('Войти', 'Enter')}</button></div>` : ''}<h2>${L('Что здесь делает житель', 'What a resident does here')}</h2><ul>${w.does.map(d => `<li>${d}</li>`).join('')}</ul><h2>${L('Что растёт у персонажа', 'What grows in the character')}</h2><p style="margin:0">${w.grows}</p><div class="row"><button class="btn" data-v="${n.key}">${L('Дальше', 'Next')}: ${n.name}</button><button class="btn" data-v="all">${L('Ко всем мирам', 'All worlds')}</button></div>`);
+  const i = PLACES.findIndex(w => w.key === k), w = PLACES[i], n = PLACES[(i + 1) % PLACES.length];
+  show(`<h1>${w.key === 'home' || w === HOLE ? w.name : 'AYRA ' + w.name}</h1><div class="sub"><span>${w.title}</span><span class="st ${w.live ? 'live' : ''}">${w.status}</span></div><p>${w.text}</p>${w.enter ? `<div class="row in"><button class="main" data-in="${w.key}">${L('Войти', 'Enter')}</button></div>` : ''}${w === HOLE ? `<form id="let"><input id="lt" maxlength="60" autocomplete="off" placeholder="${L('Что отпускаешь?', 'What do you let go?')}" aria-label="${L('Что отпускаешь?', 'What do you let go?')}"><button class="main">${L('Отпустить', 'Let go')}</button></form><p class="demo" id="ltm" role="status">${L('Слова нигде не сохраняются и никому не видны.', 'The words are not saved anywhere and nobody sees them.')}</p>` : ''}<h2>${L('Что здесь делает житель', 'What a resident does here')}</h2><ul>${w.does.map(d => `<li>${d}</li>`).join('')}</ul><h2>${L('Что растёт у персонажа', 'What grows in the character')}</h2><p style="margin:0">${w.grows}</p><div class="row"><button class="btn" data-v="${n.key}">${L('Дальше', 'Next')}: ${n.name}</button><button class="btn" data-v="all">${L('Ко всем мирам', 'All worlds')}</button></div>`);
 }
 const stat = (i, l) => Math.min(99, Math.round(8 + l * 2.6 + [9, 14, 5, 7, 2, 11, 4, 8][i] * Math.min(1, l / 6)));
 function enterText() { return HOST && !S.acc ? L('Войти с аккаунтом AYRA', 'Sign in with AYRA') : S.entered ? L('К персонажу', 'To the character') : L('Войти персонажем', 'Enter as a character'); }
@@ -172,17 +181,25 @@ document.addEventListener('click', e => {
   else { save.body = b.dataset.b; keep(); hero.userData.show(save.body); hero.userData.u.k.value = .02; document.querySelectorAll('[data-b]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
 });
 document.addEventListener('input', e => { if (e.target.id === 'nm') { save.name = e.target.value; keep(); } if (e.target.id === 'lvl') { save.lvl = +e.target.value; keep(); level(); } });
+// отпустить: слова улетают в дыру и исчезают. Их не сохраняем и никуда не отправляем
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'let') return; e.preventDefault(); const f = $('lt'), q = f.value.trim(); if (!q || hole.userData.go.value < 1) return; f.value = ''; f.blur();
+  const b = f.getBoundingClientRect(), [x, y] = scr(HOLE.v), w = document.createElement('div'); w.className = 'gone'; w.textContent = q; w.setAttribute('aria-hidden', 'true'); document.body.append(w); const r = w.getBoundingClientRect(), X = b.left + 14, Y = b.top + 8;
+  w.animate([{ transform: `translate(${X}px,${Y}px)`, opacity: 1 }, { transform: `translate(${(X + x - r.width / 2) / 2}px,${Math.min(Y, y) - 40}px) scale(.8)`, opacity: .95, offset: .45 }, { transform: `translate(${x - r.width / 2}px,${y - r.height / 2}px) scale(0) rotate(38deg)`, opacity: 0 }], { duration: calm ? 1 : 3600, easing: 'cubic-bezier(.45,0,.75,.6)' }).onfinish = () => w.remove();
+  if (!calm) hole.userData.give(cam.position); sound.fall(); $('ltm').textContent = L('Отпускаем…', 'Letting go…'); setTimeout(() => { if ($('ltm')) $('ltm').textContent = L('Ушло за горизонт. Урок остаётся с тобой.', 'Gone beyond the horizon. The lesson stays with you.'); }, calm ? 0 : 5600);
+});
 $('logo').onclick = () => go('core'); $('enter').onclick = () => (HOST && !S.acc ? tell('login') : go('me')); $('open').onclick = toggleOpen;
+$('sky').onclick = () => go(S.view === 'sky' ? S.was || 'core' : 'sky');
 $('grow').onclick = () => { S.grow = 0; };
 $('x').onclick = () => { hide(); if (S.view === 'core') { S.hi = -1; team(); $('enter').classList.remove('off'); } else if (S.view === 'me') go('core'); };
 $('f').onsubmit = e => {
   e.preventDefault(); const q = $('go').value.trim().toLowerCase(); if (!q) return;
-  const key = { 'рын': 'trading', 'трейд': 'trading', 'журнал': 'trading', 'акад': 'academy', 'знан': 'academy', 'уч': 'academy', 'люд': 'community', 'сообщ': 'community', 'гильд': 'community', 'истор': 'media', 'меди': 'media', 'дом': 'home', 'мой': 'home', 'перс': 'me', 'вселен': 'all', 'крист': 'core', 'айра': 'core', 'market': 'trading', 'learn': 'academy', 'people': 'community', 'guild': 'community', 'stor': 'media' };
+  const key = { 'рын': 'trading', 'трейд': 'trading', 'журнал': 'trading', 'акад': 'academy', 'знан': 'academy', 'уч': 'academy', 'люд': 'community', 'сообщ': 'community', 'гильд': 'community', 'истор': 'media', 'меди': 'media', 'дом': 'home', 'мой': 'home', 'перс': 'me', 'неб': 'sky', 'звезд': 'sky', 'звёзд': 'sky', 'созвезд': 'sky', 'солнц': 'sky', 'sky': 'sky', 'star': 'sky', 'дыр': 'horizon', 'отпус': 'horizon', 'hole': 'horizon', 'let go': 'horizon', 'вселен': 'all', 'крист': 'core', 'айра': 'core', 'market': 'trading', 'learn': 'academy', 'people': 'community', 'guild': 'community', 'stor': 'media' };
   const t = tabs.find(([v, n]) => n.toLowerCase().startsWith(q) || v === q), a = AGENTS.findIndex(a => a.name.toLowerCase().startsWith(q)), k = Object.keys(key).find(k => q.includes(k));
   if (t) go(t[0]); else if (a >= 0) agent(a); else if (k) go(key[k]);
   $('msg').textContent = t || a >= 0 || k ? '' : L('Такого места пока нет. Попробуй название мира или сотрудника.', 'No such place yet. Try the name of a world or an agent.'); if (t || a >= 0 || k) $('go').value = '';
 };
-addEventListener('keydown', e => { if (S.warp) return; if (e.key === 'Escape') $('x').click(); if (document.activeElement !== $('gl')) return; const i = tabs.findIndex(t => t[0] === S.view); if (e.key === 'ArrowRight') go(tabs[(i + 1) % tabs.length][0]); if (e.key === 'ArrowLeft') go(tabs[(i + tabs.length - 1) % tabs.length][0]); });
+addEventListener('keydown', e => { if (S.warp) return; if (e.key === 'Escape') S.view === 'sky' ? $('sky').click() : $('x').click(); if (document.activeElement !== $('gl')) return; const i = tabs.findIndex(t => t[0] === S.view); if (e.key === 'ArrowRight') go(tabs[(i + 1) % tabs.length][0]); if (e.key === 'ArrowLeft') go(tabs[(i + tabs.length - 1) % tabs.length][0]); });
 
 // ---------- вращение и масштаб
 const pts = new Map(); let pinch = 0, moved = 0;
@@ -197,21 +214,21 @@ const up = e => { if (!pts.delete(e.pointerId)) return; if (moved < 7 && !pts.si
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * .0011)); }, { passive: false });
 function zoom(f) {
-  if (S.k < 1 || S.warp) return; S.zoom *= f;
+  if (S.k < 1 || S.warp) return; S.zoom *= f; if (S.view === 'sky') { S.zoom = Math.max(.35, Math.min(1.3, S.zoom)); return; }
   if (S.view === 'core' && S.zoom > 1.7) { S.zoom = 1.7; go('all'); } else if (S.view === 'all' && S.zoom < .55) go(S.near || 'core');
   S.zoom = Math.max(.5, Math.min(1.75, S.zoom));
 }
 const scr = (p, o = V(0, 0, 0)) => { o.copy(p).project(cam); return [(o.x * .5 + .5) * W, (-o.y * .5 + .5) * Hh, o.z]; };
 function pick(x, y) {
   let best = null, m = 1e9; const test = (v, p, r) => { const [a, b, z] = scr(p), d = Math.hypot(a - x, b - y); if (z < 1 && d < r && d < m) { m = d; best = v; } };
-  if (S.view === 'core' || S.view === 'me' || S.warp) return;
-  test('core', V(0, 0, 0), 60); for (const w of WORLDS) if (w.key !== S.view) test(w.key, w.v, 70); if (best) go(best);
+  if (S.view === 'core' || S.view === 'me' || S.view === 'sky' || S.warp) return;
+  test('core', V(0, 0, 0), 60); for (const w of WORLDS) if (w.key !== S.view) test(w.key, w.v, 70); if (S.view !== 'horizon') test('horizon', HOLE.v, 60); if (best) go(best);
 }
 
 // ---------- подписи
 const mk = (h, c, at) => { const b = document.createElement('button'); b.className = 'tag ' + c; b.innerHTML = h; for (const k in at) b.dataset[k] = at[k]; $('tags').append(b); return { el: b, a: 0, x: 0, y: 0, init: 0 }; };
 const aT = AGENTS.map((a, i) => { const t = mk(`<b>${a.name}</b><em>${a.id}</em>`, 'a', { a: i }); t.path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); t.dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); t.dot.setAttribute('r', 5); t.dot.dataset.a = i; t.el.title = a.role; t.m = 1; t.s = a.at[0] < 0 ? 'l' : 'r'; $('lines').append(t.path, t.dot); return t; });
-const wT = WORLDS.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone().add(V(0, w.key === 'trading' ? 4.3 : 3.7, 0)); return t; });
+const wT = PLACES.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone().add(V(0, w === HOLE ? -hole.userData.R * (tall ? 5 : 3.2) : w.key === 'trading' ? 4.3 : 3.7, 0)); return t; });
 const cT = mk('<b>AYRA</b>', 'w', { v: 'core' }), mT = mk('<b></b>', 'w me', { v: 'me' });
 const anchor = AGENTS.map(a => anchorOf(a).multiplyScalar(1.02));
 const place = (t, x, y, a, dt) => { if (t.el.classList.contains('w')) x = Math.max(6, Math.min(W - t.el.offsetWidth - 6, x)); t.a = damp(t.a, a, 6, dt); if (!t.init) { t.x = x; t.y = y; t.init = 1; } t.el.style.opacity = t.a.toFixed(3); t.el.classList.toggle('on', t.a > .04); t.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
@@ -242,16 +259,18 @@ function labels(dt) {
   { const [x, y] = scr(spark.userData.head); place(mT, x - mT.el.offsetWidth / 2, y + 8, mine ? 1 : 0, dt); }
 }
 
-// ---------- звук: тихий гул Вселенной
-let AC, master;
-$('snd').onclick = () => {
-  const on = $('snd').getAttribute('aria-pressed') !== 'true'; $('snd').setAttribute('aria-pressed', on);
-  if (!AC) try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0; const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.connect(master); master.connect(AC.destination);
-    [55, 82.4, 110.3, 164.6].forEach((f, i) => { const o = AC.createOscillator(), g = AC.createGain(), l = AC.createOscillator(), lg = AC.createGain(); o.type = i ? 'sine' : 'triangle'; o.frequency.value = f; g.gain.value = .11 / (i + 1); l.frequency.value = .05 + i * .03; lg.gain.value = .05 / (i + 1); l.connect(lg).connect(g.gain); o.connect(g).connect(lp); o.start(); l.start(); });
-  } catch { return; }
-  AC.resume(); master.gain.setTargetAtTime(on ? .5 : 0, AC.currentTime, .8);
-};
-function chime(v) { if (!AC || $('snd').getAttribute('aria-pressed') !== 'true') return; const n = 330 * 2 ** ([0, 7, 3, 5, 10, 12, 8, 15][Math.max(0, tabs.findIndex(t => t[0] === v))] / 12); [1, 2.01, 3].forEach((m, i) => { const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime; o.frequency.value = n * m; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.05 / (i + 1), t + .05); g.gain.exponentialRampToValueAtTime(.0001, t + 2.6); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + 2.7); }); }
+// имена созвездий видны только когда смотришь на небо
+const cons = sky.userData.figs.map(f => { const b = document.createElement('div'); b.className = 'con'; b.innerHTML = '<b></b><em></em>'; $('tags').append(b); return { f: f.userData, el: b, n: null }; });
+function names() {
+  const on = S.view === 'sky' && S.k > .75;
+  cons.forEach(c => { const u = c.f, o = on ? u.shown : 0; if (o < .01) { if (c.o !== 0) c.el.style.opacity = c.o = 0; return; }
+    if (c.n !== u.name) { c.n = u.name; c.el.firstChild.textContent = c.n[0]; c.el.lastChild.textContent = c.n[1]; }
+    const [x, y, z] = scr(q1.copy(cam.position).addScaledVector(tmp.copy(u.D).applyAxisAngle(dA.set(-u.D.z, 0, u.D.x).normalize(), -(u.size * 1.18) * Math.PI / 180), 100)); c.o = z < 1 ? o : 0; c.el.style.opacity = c.o; c.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translateX(-50%)`; });
+}
+
+// ---------- звук: включён всегда, значок выключает (sound.js)
+const sound = createSound($('snd'), { on: L('Включить звук', 'Turn the sound on'), off: L('Выключить звук', 'Turn the sound off') });
+function chime(v) { sound.chime(tabs.findIndex(t => t[0] === v)); }
 
 // ---------- переход в мир: портал → тоннель времени → сайт раскрывается
 const clamp01 = x => Math.max(0, Math.min(1, x)), back = x => { const q = clamp01(x) - 1; return 1 + 2.4 * q ** 3 + 1.4 * q ** 2; };
@@ -260,7 +279,7 @@ function enterWorld(key) {
   if (calm) { // без движения: сразу сайт
     S.warp = { w, calm: true }; hide(); document.body.classList.add('warp'); tell('enter'); if (!HOST) { prepareSite(); openSite(); arrive(); } return;
   }
-  if (S.k < 1) S.k = 1; hide(); tell('warp'); whoosh(); document.body.classList.add('warp');
+  if (S.k < 1) S.k = 1; hide(); tell('warp'); sound.flight(); document.body.classList.add('warp');
   const g = worlds.find(o => o.userData.w === w).userData.gate, a = cam.position.clone().sub(w.v), len = a.length(); a.normalize();
   const b = a.clone().applyAxisAngle(V(0, 1, 0), .62).add(V(0, .20, 0)).normalize(); g.aim(b); g.G.visible = true;
   S.warp = { w, g, a, b, len, l: S.look.clone(), t: 0, d: 0, s: 0, full: 0, out: 0, ready: false }; warp.enabled = true; S.vy = S.vp = 0;
@@ -283,7 +302,7 @@ function warpFrame(dt) {
   if (fly >= 1 && !q.full) { q.full = t; u.mx.value = 1; u.dash.value = 0; seen.enabled = clean.enabled = false; tell('enter'); }
   const min = calm ? .2 : 3.1; // столько летим; если сайт ещё грузится — летим дольше
   if (q.full && !q.go && t - q.full > min - .7 && (q.ready || t - q.full > 14)) q.go = t;
-  if (q.go) { u.light.value = damp(u.light.value, 1, 1.6, dt); if (t - q.go > .7) { if (!q.out) { document.body.classList.add('through'); tell('opening'); if (!HOST) openSite(); } q.out += dt / 1.75; const e = q.out; last.uniforms.ex.value = .012 + 1.75 * (.12 * e + .88 * e ** 2.7); if (e >= 1) arrive(); } }
+  if (q.go) { u.light.value = damp(u.light.value, 1, 1.6, dt); if (t - q.go > .7) { if (!q.out) { document.body.classList.add('through'); tell('opening'); sound.fade(); if (!HOST) openSite(); } q.out += dt / 1.75; const e = q.out; last.uniforms.ex.value = .012 + 1.75 * (.12 * e + .88 * e ** 2.7); if (e >= 1) arrive(); } }
 }
 function arrive() { S.warp.done = true; document.body.classList.add('there'); tell('done'); }
 // Возвращение с сайта: он свернулся в огонёк, огонёк стал душой камня, и от него во все стороны открывается Вселенная
@@ -291,7 +310,7 @@ function kindle() { if (calm) { S.wake = 1; return; } S.wake = .32; S.rv = 0; S.
 function backHome() { // только в примере: сайт — это снимок, поэтому сворачиваем его здесь же
   document.body.classList.add('fold'); setTimeout(() => {
     S.warp?.g?.reset(); S.warp = null; bloom.strength = glow; warp.enabled = false; seen.enabled = clean.enabled = true; last.uniforms.ex.value = 0; warp.uniforms.mx.value = warp.uniforms.dash.value = warp.uniforms.light.value = 0; cam.fov = FOV; cam.updateProjectionMatrix();
-    document.body.classList.remove('warp', 'through', 'there', 'fold'); document.body.classList.add('lit'); setTimeout(() => document.body.classList.remove('lit'), 1000); $('site').hidden = true; S.view = ''; S.from = null; S.yaw = S.pit = 0; S.zoom = 1; go('core'); cam.position.copy(S.fit.p); S.ws = 0; kindle(); lastT = performance.now(); requestAnimationFrame(loop);
+    document.body.classList.remove('warp', 'through', 'there', 'fold'); document.body.classList.add('lit'); setTimeout(() => document.body.classList.remove('lit'), 1000); $('site').hidden = true; sound.back(); S.view = ''; S.from = null; S.yaw = S.pit = 0; S.zoom = 1; go('core'); cam.position.copy(S.fit.p); S.ws = 0; kindle(); lastT = performance.now(); requestAnimationFrame(loop);
   }, calm ? 0 : 680);
 }
 // Пример без сайта: в конце тоннеля раскрывается снимок настоящей страницы
@@ -300,26 +319,31 @@ function prepareSite() {
   document.querySelectorAll('#site i').forEach(i => { i.style.backgroundImage = `url(${img.src})`; });
 }
 function openSite() { $('site').hidden = false; }
-function whoosh() {
-  if (!AC || $('snd').getAttribute('aria-pressed') !== 'true') return; const t = AC.currentTime, n = AC.createBufferSource(), b = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate), d = b.getChannelData(0), f = AC.createBiquadFilter(), g = AC.createGain(), o = AC.createOscillator(), og = AC.createGain();
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; n.buffer = b; n.loop = true; f.type = 'bandpass'; f.Q.value = 1.1; f.frequency.setValueAtTime(140, t); f.frequency.exponentialRampToValueAtTime(2600, t + 3.4); f.frequency.exponentialRampToValueAtTime(300, t + 7.4);
-  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.32, t + 2.4); g.gain.setValueAtTime(.32, t + 5); g.gain.exponentialRampToValueAtTime(.0001, t + 7.6); n.connect(f).connect(g).connect(AC.destination); n.start(t); n.stop(t + 7.7);
-  o.frequency.setValueAtTime(38, t); o.frequency.exponentialRampToValueAtTime(120, t + 3.2); o.frequency.exponentialRampToValueAtTime(34, t + 7.4); og.gain.setValueAtTime(.0001, t); og.gain.exponentialRampToValueAtTime(.35, t + 2.6); og.gain.exponentialRampToValueAtTime(.0001, t + 7.6); o.connect(og).connect(AC.destination); o.start(t); o.stop(t + 7.7);
-}
-
 // ---------- кадр
 S.look = V(0, 0, 0); let time = 0;
+// Небо: камера стоит на месте и поворачивается, как взгляд. Перелёт туда и обратно поворачивает её плавно, без рывка через себя
+const q2 = new T.Quaternion(), dA = V(0, 0, 0), dB = V(0, 0, 0), skyFov = () => (W / Hh < .8 ? 66 : 58);
+function skyward(e, dt) {
+  const on = S.view === 'sky', f = on ? skyFov() * S.zoom : FOV;
+  if (S.turn) {
+    if (on) { S.pit = Math.max((-9 - SKY.el) * Math.PI / 180, Math.min((80 - SKY.el) * Math.PI / 180, S.pit)); const z = S.zoom * .8, sway = calm ? 0 : Math.sin(time * .045) * 4; dB.copy(dirOf(SKY.az + S.yaw * 57.3 * z + sway, Math.max(-9, Math.min(80, SKY.el + S.pit * 57.3)))); cam.position.copy(S.k < 1 ? tmp.copy(S.from.p).lerp(S.fit.p, e) : S.fit.p); if (S.k < 1) cam.position.y += Math.sin(e * Math.PI) * 1.6; }
+    else dB.copy(S.look).sub(cam.position).normalize();
+    if (S.k < 1) { dA.copy(S.from.l).sub(S.from.p).normalize(); q2.setFromUnitVectors(dA, dB); dA.applyQuaternion(new T.Quaternion().slerp(q2, e)); } else { dA.copy(dB); if (!on) S.turn = false; }
+    const far = on ? 20 : S.look.distanceTo(cam.position); S.look.copy(cam.position).addScaledVector(dA, far); cam.lookAt(S.look);
+  }
+  if (!S.warp) { const w = S.k < 1 ? S.from.f + (f - S.from.f) * e : on ? damp(cam.fov, f, 8, dt) : FOV; if (Math.abs(w - cam.fov) > 1e-4) { cam.fov = w; U.px.value = Hh * dpr / (2 * Math.tan(w * Math.PI / 360)); } }
+}
 function frame(dt) {
   time += calm ? dt * .15 : dt; U.t.value = time;
   S.wake = calm ? 1 : Math.min(1, S.wake + dt / (S.rv == null ? 3.4 : 2.2)); if (S.rv != null) { S.rv = Math.min(1, S.rv + dt / 1.7); const k = 1 - (1 - S.rv) ** 2.2, [x, y] = scr(V(0, 0, 0)); last.uniforms.rc.value = [x / W, 1 - y / Hh]; last.uniforms.rv.value = S.rv < 1 ? .015 + 1.75 * k * k : 9; if (S.rv >= 1) S.rv = null; } const wk = ease(S.wake); cu.wake.value = wk; orbit.userData.u.wake.value = Math.max(0, wk * 1.6 - .6); wake2.value = Math.max(0, wk * 1.8 - .8) * (S.view === 'me' ? .5 : 1);
-  if (S.k < 1) { S.k = Math.min(1, S.k + dt / S.dur); const e = ease(S.k); S.yaw = S.yaw0 * (1 - e); S.pit = S.pit0 * (1 - e); S.zoom = S.zoom0 + (1 - S.zoom0) * e; }
+  if (S.k < 1) { S.k = Math.min(1, S.k + dt / S.dur); S.yaw = S.pit = 0; S.zoom = 1; } // поворот и масштаб уже учтены в точке вылета S.from
   else if (!pts.size) { S.yaw += S.vy; S.pit += S.vp; S.vy *= Math.exp(-3.5 * dt); S.vp *= Math.exp(-3.5 * dt); }
-  S.pit = Math.max(-.42, Math.min(S.view === 'all' ? .55 : .8, S.pit)); if (S.view === 'me') { S.pit = Math.max(-.06, Math.min(.25, S.pit)); }
+  if (S.view !== 'sky') S.pit = Math.max(-.42, Math.min(S.view === 'all' ? .55 : .8, S.pit)); if (S.view === 'me') { S.pit = Math.max(-.06, Math.min(.25, S.pit)); }
   const e = ease(S.k), F = S.fit, l = S.k < 1 ? S.from.l.clone().lerp(F.l, e) : F.l.clone(), p = S.k < 1 ? S.from.p.clone().lerp(F.p, e) : F.p.clone();
   if (S.k < 1) p.y += Math.sin(e * Math.PI) * Math.min(5, S.from.p.distanceTo(F.p) * .16);
-  const d = p.sub(l), len = d.length() * S.zoom, sph = new T.Spherical().setFromVector3(d), drift = calm ? 0 : Math.sin(time * .16) * (S.view === 'me' ? .05 : .1);
+  const d = p.sub(l), len = d.length() * S.zoom, sph = new T.Spherical().setFromVector3(d), drift = calm ? 0 : Math.sin(time * .16) * (S.view === 'me' ? .05 : .1) * (S.k < 1 ? e : 1);
   const hr = S.view === 'me' ? 1 : 0; hero.rotation.y = damp(hero.rotation.y, hr ? -S.yaw : 0, 9, dt); // персонажа вращаем, а не камеру
-  sph.theta += (hr ? 0 : S.yaw) + drift; sph.phi = Math.max(.25, Math.min(2.2, sph.phi - S.pit)); sph.radius = len * (1 + .22 * cu.open.value); cam.position.setFromSpherical(sph).add(l); S.look.copy(l); cam.lookAt(l);
+  sph.theta += (hr ? 0 : S.yaw) + drift; sph.phi = Math.max(.25, Math.min(2.2, sph.phi - S.pit)); sph.radius = len * (1 + .22 * cu.open.value); cam.position.setFromSpherical(sph).add(l); S.look.copy(l); cam.lookAt(l); skyward(e, dt);
   const [ox, oy] = shift(); S.off[0] = damp(S.off[0], ox, 4, dt); S.off[1] = damp(S.off[1], oy, 4, dt); cam.setViewOffset(W, Hh, S.off[0], S.off[1], W, Hh); if (S.warp && !S.warp.calm) warpFrame(dt); cam.updateMatrixWorld();
 
   const aim = S.hi >= 0 && S.aim != null ? S.aim : Math.sin(time * .19) * .3; cry.rotation.y = damp(cry.rotation.y, S.view === 'core' ? aim : time * .05 % 6.283, S.view === 'core' ? 2 : .8, dt); cry.updateMatrixWorld();
@@ -327,16 +351,16 @@ function frame(dt) {
   cu.open.value = damp(cu.open.value, S.open, 2.6, dt); cu.hi.value = S.hi >= 0 ? S.hi : cu.hi.value; cu.hia.value = damp(cu.hia.value, S.hi >= 0 ? 1 : 0, 5, dt);
   cu.dim.value = damp(cu.dim.value, S.view === 'me' ? .5 : 1, 2, dt); { const h = (time * .92) % 1; U.beat.value = calm ? .2 : Math.exp(-((h - .12) ** 2) * 160) + .55 * Math.exp(-((h - .34) ** 2) * 140); } cry.userData.gem.visible = cu.open.value < .23; cry.userData.shards.visible = cry.userData.free.visible = cu.open.value > .004;
   if (S.grow >= 0) { S.grow = Math.min(1, S.grow + dt / 8); const g = S.grow ** 2.2; cu.grow.value = g; note(Math.max(1, Math.round(g * total))); if (S.grow >= 1) { S.grow = -1; setTimeout(() => S.grow < 0 && note(), 1800); } }
-  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = space.userData.gal.userData.u.k; g.value = damp(g.value, S.view === 'all' ? 2.1 : S.view === 'me' ? .45 : 1, 2, dt); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
-  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' || S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); } w.userData.tick(time); });
+  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = galaxy.userData.k, h = hole.userData.k; g.value = damp(g.value, S.view === 'all' ? .95 : S.view === 'me' ? .4 : S.view === 'horizon' ? .8 : S.view === 'sky' ? 1.7 : 1, 2, dt); h.value = damp(h.value, (S.view === 'horizon' ? 1 : S.view === 'me' ? .35 : .85) * wk, 2, dt); hole.userData.tick(dt); space.userData.eye.copy(cam.position); sky.userData.tick(calm ? dt * .15 : dt, dA2.copy(S.look).sub(cam.position).normalize(), S.view === 'sky'); hole.visible = h.value > .01 && fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(reach); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
+  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' || S.view === 'sky' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' || S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); } w.userData.tick(time); });
   hero.userData.u.k.value = damp(hero.userData.u.k.value, S.view === 'me' ? 1 : 0, S.view === 'me' ? 1.5 : 5, dt); hero.userData.tick(time, cam.position);
   // искра: кружит вокруг души, после входа летит за жителем
   const su = spark.userData, w = WORLDS.find(w => w.key === S.view);
   spark.material.depthTest = S.entered; if (!S.entered) { const a = time * .5; tmp.set(Math.cos(a) * .72, .30 + .22 * Math.sin(a * .7), Math.sin(a) * .72); } else if (S.warp) tmp.copy(S.warp.w.v).addScaledVector(S.warp.b || V(0, 0, 0), 1.2); else if (w) { const a = time * .55; tmp.set(Math.cos(a) * 3.7, 1 + .5 * Math.sin(a * 1.3), Math.sin(a) * 3.7).add(w.v); } else { const a = time * .22; tmp.set(Math.cos(a) * 5.4, -.9 + .4 * Math.sin(a * 2), Math.sin(a) * 5.4); }
   const h = su.head; S.entered ? h.lerp(tmp, 1 - Math.exp(-1.7 * dt)) : h.copy(tmp); su.step(h); su.u.k.value = damp(su.u.k.value, S.view === 'me' || S.warp?.t > .9 ? 0 : S.entered ? 1 : .55 * wk, 3, dt);
-  labels(dt);
+  labels(dt); names();
 }
-const tmpM = new T.Matrix4();
+const dA2 = V(0, 0, 0), tmpM = new T.Matrix4(), fr = new T.Frustum(), reach = new T.Sphere(HOLE.v, hole.userData.R * 12);
 size(); addEventListener('resize', size); go(tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
 if (S.view === 'all') S.wake = 1;
 if (BACK) kindle();
@@ -348,7 +372,7 @@ function loop(now) {
   // если устройству тяжело — плавно снижаем чёткость
   if (raw < .5 && now > 2500 && !S.warp) { slow += raw; if (++cnt === 50) { const m = slow / 50; if (m > .036 && dpr > 1.25) { dpr = Math.max(1.25, dpr * .86); size(); } slow = cnt = 0; } }
 }
-window.__ayra = { enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
+window.__ayra = { sky, cam, sound, enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
 // шейдеры готовятся в фоне, чтобы интерфейс не замирал
 renderer.setRenderTarget(comp.renderTarget1);
 renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { renderer.setRenderTarget(null); lastT = performance.now(); requestAnimationFrame(loop); requestAnimationFrame(() => tell('shown')); });

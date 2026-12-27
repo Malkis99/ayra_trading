@@ -35,6 +35,8 @@ test.describe("Universe", () => {
     await expect(scene.locator("#got")).toContainText('"account":null');
     expect(new URL(page.url()).pathname).toBe("/universe");
     await expect(page.locator("nav")).toHaveCount(0);
+    // the scene has sound: the frame may start it after a tap made anywhere on the site
+    await expect(page.locator("iframe[src^='/universe-scene/']")).toHaveAttribute("allow", "autoplay");
   });
 
   test("the scene's sign-in opens the site's own form and brings the character back", async ({ page }) => {
