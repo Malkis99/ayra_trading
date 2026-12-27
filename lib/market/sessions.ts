@@ -1,3 +1,5 @@
+import { forexHolidayOf, isCityHoliday, type ForexHoliday } from "./holidays";
+
 /**
  * Trading sessions and killzones (Market → Overview, plan `docs/market-plan.md`, PR 1.1 / 1.1b). No market data:
  * only clocks. Each window is defined in the wall time of its own city, so summer time of every country (switching
@@ -5,6 +7,7 @@
  *
  * The forex week: opens Sunday 17:00 New York time, closes Friday 17:00 New York time. A window is cut to it: it is
  * never shown open while the forex market is closed (e.g. New York on Friday closes at 17:00, not at 18:00).
+ * Days off (`holidays.ts`): the whole market rests on Christmas Day and New Year's Day, a session on its city's holidays.
  */
 
 export type MainSessionId = "asia" | "london" | "newyork";
@@ -201,29 +204,46 @@ export function convertClock(hhmm: string, fromZone: string, toZone: string, ref
 
 // ---- Forex week ----
 
-/** Is the forex market open at `ms` (Sunday 17:00 – Friday 17:00 New York time)? */
-export function isForexOpen(ms: number): boolean {
+/** The forex trading day of `ms` as a UTC date: it starts at 17:00 New York the evening before. */
+function forexDay(ms: number): Date {
   const w = wallAt(ms, NEW_YORK);
-  const min = w.h * 60 + w.mi;
-  if (w.wd === 6) return false;
-  if (w.wd === 5) return min < 17 * 60;
-  if (w.wd === 0) return min >= 17 * 60;
-  return true;
+  return new Date(Date.UTC(w.y, w.mo - 1, w.d + (w.h >= 17 ? 1 : 0)));
+}
+const plusDays = (day: Date, n: number) => new Date(day.getTime() + n * 24 * 3600_000);
+const partsOf = (day: Date) => ({ y: day.getUTCFullYear(), mo: day.getUTCMonth() + 1, d: day.getUTCDate() });
+const newYork17 = (day: Date) => {
+  const { y, mo, d } = partsOf(day);
+  return instantOf(y, mo, d, 17, 0, NEW_YORK);
+};
+
+/** Why the forex market is closed at `ms`: the weekend, or the day off of the whole market; null — it is open. */
+export type ForexClosure = "weekend" | ForexHoliday;
+function closureOf(day: Date): ForexClosure | null {
+  const wd = day.getUTCDay();
+  return wd === 0 || wd === 6 ? "weekend" : forexHolidayOf(partsOf(day));
+}
+export const forexClosure = (ms: number): ForexClosure | null => closureOf(forexDay(ms));
+
+/** Is the forex market open at `ms` (Sunday 17:00 – Friday 17:00 New York time, without Christmas and New Year's Day)? */
+export const isForexOpen = (ms: number): boolean => forexClosure(ms) === null;
+
+/** The forex market opens (Sunday 17:00 New York, or after a day off) — next time after `ms`. */
+export function nextForexOpen(ms: number): number {
+  let day = forexDay(ms);
+  while (!closureOf(day)) day = plusDays(day, 1);
+  while (closureOf(day)) day = plusDays(day, 1);
+  return newYork17(plusDays(day, -1));
+}
+/** The forex market closes (Friday 17:00 New York, or before a day off) — next time after `ms`. */
+export function nextForexClose(ms: number): number {
+  let day = forexDay(ms);
+  while (closureOf(day)) day = plusDays(day, 1);
+  while (!closureOf(day)) day = plusDays(day, 1);
+  return newYork17(plusDays(day, -1));
 }
 
-/** The first New York 17:00 on weekday `wd` (0 Sunday, 5 Friday) at or after `ms`. */
-function nextNewYork17(ms: number, wd: number): number {
-  const w = wallAt(ms, NEW_YORK);
-  let days = (wd - w.wd + 7) % 7;
-  if (days === 0 && w.h * 60 + w.mi >= 17 * 60) days = 7;
-  const day = new Date(Date.UTC(w.y, w.mo - 1, w.d + days));
-  return instantOf(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), 17, 0, NEW_YORK);
-}
-
-/** The forex week opens (Sunday 17:00 New York) — next time after `ms`. */
-export const nextForexOpen = (ms: number) => nextNewYork17(ms, 0);
-/** The forex week closes (Friday 17:00 New York) — next time after `ms`. */
-export const nextForexClose = (ms: number) => nextNewYork17(ms, 5);
+/** Is it a holiday in the window's own city at `ms` (a weekday when its exchange is closed)? */
+export const isHolidayAt = (def: WindowDef, ms: number): boolean => isCityHoliday(def.id, wallAt(ms, def.zone));
 
 // ---- Occurrences of a window ----
 
@@ -234,9 +254,9 @@ export interface Occurrence {
 }
 
 /**
- * Occurrences of a window around `ms` (from a day before to `days` after). Two rules for the weekend:
- * - a window happens only on the working days of its own city (Monday–Friday local): no New York «session» on
- *   Sunday evening just because the market opens at 17:00 New York;
+ * Occurrences of a window around `ms` (from a day before to `days` after). Two rules for the days off:
+ * - a window happens only on the working days of its own city (Monday–Friday local, not a holiday there): no New York
+ *   «session» on Sunday evening just because the market opens at 17:00 New York;
  * - it is cut to the forex week: one that starts while the market is closed begins when it opens (Sunday 17:00
  *   New York, e.g. Sydney's or Wellington's Monday morning), one that runs past Friday 17:00 New York ends there.
  */
@@ -250,7 +270,7 @@ export function occurrences(def: WindowDef, ms: number, days = 8): Occurrence[] 
     // calendar day in the window's own city (Date.UTC normalises the overflow of the day)
     const day = new Date(Date.UTC(today.y, today.mo - 1, today.d + i));
     const weekday = day.getUTCDay();
-    if (weekday === 0 || weekday === 6) continue;
+    if (weekday === 0 || weekday === 6 || isCityHoliday(def.id, partsOf(day))) continue;
     const endDay = new Date(Date.UTC(today.y, today.mo - 1, today.d + i + (overnight ? 1 : 0)));
     let start = instantOf(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), sh, sm, def.zone);
     let end = instantOf(endDay.getUTCFullYear(), endDay.getUTCMonth() + 1, endDay.getUTCDate(), eh, em, def.zone);
@@ -267,6 +287,7 @@ export type StatusId = WindowId | "overlap";
 
 export type WindowStatus =
   | { state: "open"; id: StatusId; start: number; end: number }
+  /** `weekend`: the whole market is closed (the weekend, Christmas or New Year's Day). */
   | { state: "closed"; id: StatusId; next: Occurrence | null; weekend: boolean };
 
 /** Open now, or the next opening, from a list of occurrences (sorted by start). */
