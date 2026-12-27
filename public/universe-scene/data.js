@@ -55,7 +55,7 @@ export const WORLDS = [
     text: L('Планета-сияние из живых лент. Здесь путь жителей превращается в истории.', 'An aurora planet of living ribbons. Here the path of residents turns into stories.'),
     does: L(['Смотрит истории и ролики AYRA', 'Рассказывает о своём пути', 'Собирает хронику персонажа'], ['Watches AYRA stories and videos', 'Tells about their own path', 'Collects the chronicle of the character']),
     grows: L('Психология, Репутация', 'Psychology, Reputation') },
-  { key: 'home', name: L('Твой мир', 'Your world'), title: L('Личная планета', 'Personal planet'), status: L('Идея', 'Idea'), live: 0, pos: [3.4, 10],
+  { key: 'home', name: L('Твой мир', 'Your world'), title: L('Личная планета', 'Personal planet'), status: L('Идея', 'Idea'), live: 0, pos: [5.6, 10.4],
     text: L('Сначала это пустой камень. Каждый уровень в AYRA Trading выращивает на нём ещё один кристалл.', 'It starts as bare rock. Every level in AYRA Trading grows one more crystal on it.'),
     does: L(['Видит весь свой прогресс как место', 'Хранит трофеи и достижения', 'Принимает гостей'], ['Sees all their progress as a place', 'Keeps trophies and achievements', 'Welcomes guests']),
     grows: L('Всё, что ты делаешь в AYRA', 'Everything you do in AYRA') },

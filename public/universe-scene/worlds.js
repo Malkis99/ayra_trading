@@ -50,7 +50,7 @@ export function buildSpace(lite) {
   // космическая пыльца: висит в пространстве вокруг зрителя и плывёт; где бы ни была камера, пыльца рядом
   const B = lite ? 26 : 34, col = new T.Color(), ice = C('#9CCBFF'), rose = C('#E9A8FF');
   for (let i = 0; i < (lite ? 3600 : 10500); i++) { const e = rnd(), b = rnd(); col.copy(e < .34 ? lav : e < .62 ? ice : e < .86 ? star : rose); L.push({ p: [rnd() * B, rnd() * B, rnd() * B], s: b > .985 ? .055 : b > .85 ? .024 : .013, c: col.toArray() }); }
-  const mote = cloud(L, { near: 4, u: { eye: { value: V(0, 0, 0) } }, gl: 'uniform vec3 eye;', move: `{vec3 w=position+vec3(t*.10,.35*sin(t*.11+s.y*40.),t*.05+.3*sin(t*.13+s.y*23.));p=eye+mod(w-eye,${B}.)-${B / 2}.;vec3 d=abs(p-eye)/${B / 2}.;A=.95*smoothstep(1.,.62,max(d.x,max(d.y,d.z)))*smoothstep(-4.7,-3.6,p.y);}` });
+  const mote = cloud(L, { near: 4, u: { eye: { value: V(0, 0, 0) } }, gl: 'uniform vec3 eye;', move: `{vec3 w=position+vec3(t*.10,.35*sin(t*.11+s.y*40.),t*.05+.3*sin(t*.13+s.y*23.));p=eye+mod(w-eye,${B}.)-${B / 2}.;vec3 d=abs(p-eye)/${B / 2}.;A=.95*smoothstep(1.,.62,max(d.x,max(d.y,d.z)))*mix(.55,1.,smoothstep(-6.,-3.6,p.y));}` });
   mote.frustumCulled = false; g.add(mote); g.userData.eye = mote.userData.u.eye.value;
   // пыль вокруг Кристалла
   const D = [];
@@ -65,7 +65,7 @@ export function buildNerves(lite, wake) {
   const p = [], a = [], n = lite ? 9 : 18, K = 60;
   for (const w of WORLDS) for (let i = 0; i < n; i++) {
     const e = w.v, s = .9, j = () => (rnd() - .5);
-    const c = new T.CubicBezierCurve3(V(0, -H * .99, 0), V(j() * .5, -H - 3.4 + j(), j() * .5), V(e.x * .55 + j() * 5, -5.2 + j() * 2.2, e.z * .55 + j() * 5), V(e.x + j() * s, e.y + j() * s, e.z + j() * s)).getPoints(K), sd = rnd();
+    const c = new T.CubicBezierCurve3(V(0, -H * .99, 0), V(j() * .5, -H - 2.2 + j() * .6, j() * .5), V(e.x * .55 + j() * 5, -4.7 + j() * 1.1, e.z * .55 + j() * 5), V(e.x + j() * s, e.y + j() * s, e.z + j() * s)).getPoints(K), sd = rnd();
     for (let k = 0; k < K; k++) { p.push(...c[k].toArray(), ...c[k + 1].toArray()); a.push(k / K, sd, (k + 1) / K, sd); }
   }
   const m = flowLines(p, a, wake, .62, '#9B7CFF', .8); m.frustumCulled = false; return m;

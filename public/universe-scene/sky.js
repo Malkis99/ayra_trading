@@ -4,7 +4,7 @@ import * as T from 'three';
 import { U, rnd, additive, pointFrag, sizeGL, noise3D } from './crystal.js';
 import { L } from './data.js';
 
-const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), rad = Math.PI / 180, NT = { value: noise3D() };
+const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), rad = Math.PI / 180, NT = { value: noise3D() }, ZM = { value: 1 }; // ZM: при сильном приближении звёзды остаются точками
 export const dirOf = (az, el) => V(Math.sin(az * rad) * Math.cos(el * rad), Math.sin(el * rad), -Math.cos(az * rad) * Math.cos(el * rad));
 const over = { transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor };
 const TX = `uniform highp sampler3D nt;
@@ -24,8 +24,10 @@ function dome() {
       vec3 sky(vec3 n){return texture2D(env,vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(n.y,-1.,1.))/3.1415927+.5)).rgb;}
       vec3 tint(vec3 c,vec3 q,float h){float l=dot(c,vec3(.32,.36,.32));return mix(c,q*l*2.1,.62*h);}
       void main(){vec3 n=normalize(d);float h=smoothstep(.04,.42,n.y);vec3 c=mix(tint(sky(A*n),ca,h),tint(sky(B*n),cb,h),w);
-        c*=1.+up*(.35+.75*h);c*=mix(.34,1.,smoothstep(-.22,.02,n.y));               // под горизонтом темнее: пол читается отдельно
-        {float l=dot(c,vec3(.32,.36,.32));c=mix(c,vec3(.54,.27,1.)*l*1.75,.62*(1.-h));}c+=vec3(.017,.008,.046)*exp(-abs(n.y)*8.)*(.7+.8*up);gl_FragColor=vec4(c,1.);}` }));
+        c=mix(vec3(dot(c,vec3(.32,.36,.32))),c,.86)*.64;c*=1.+up*(.30+.70*h); // небо тёмное и спокойное, цвет только в туманностях
+        
+        {float l=dot(c,vec3(.32,.36,.32));c=mix(c,vec3(.40,.30,1.)*l*1.45,.62*(1.-h));}c+=vec3(.0065,.0050,.0190)*exp(-abs(n.y)*8.)*(.8+.7*up);c*=mix(.42,1.,smoothstep(-.35,.02,n.y));  // внизу космос глубже и темнее
+        gl_FragColor=vec4(c,1.);}` }));
   m.frustumCulled = false; m.renderOrder = -10;
   const spin = M => { const e = new T.Euler((rnd() - .5) * .9, rnd() * 6.283, (rnd() - .5) * .9); M.setFromMatrix4(new T.Matrix4().makeRotationFromEuler(e)); }; let f = 0, n = 1;
   m.userData = { u, tick(dt) { // 55 секунд на один облик, затем слой, который сейчас не виден, получает новый
@@ -43,10 +45,10 @@ function stars(lite) {
     const b = rnd(), h = rnd(), q = hue[h < .4 ? 0 : h < .72 ? 1 : h < .84 ? 2 : h < .95 ? 3 : 4], m = b > .9965 ? 1.75 : b > .97 ? 1.0 : b > .82 ? .62 : .40; p.push(d.x, d.y, d.z); c.push(q.r, q.g, q.b); s.push(m, rnd(), b > .9965 ? 1 : 0);
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('c', new T.Float32BufferAttribute(c, 3)); g.setAttribute('s', new T.Float32BufferAttribute(s, 3));
-  const u = { t: U.t, px: U.px, up: { value: 0 } }, m = new T.Points(g, new T.ShaderMaterial({ uniforms: u, ...additive,
-    vertexShader: `attribute vec3 c,s;uniform float t,up;varying vec3 vC;varying float vA,vS;${sizeGL}
-      void main(){float a=t*.0022,q=cos(a),w=sin(a);vec3 d=position;d=vec3(d.x*q-d.z*w,d.y,d.x*w+d.z*q);vec4 m=viewMatrix*vec4(cameraPosition+d*300.,1.);gl_Position=projectionMatrix*m;float f;gl_PointSize=psize(s.x*(1.+up*.35),300.,f)*(1.+s.z*2.6);
-        float tw=.72+.28*sin(t*(.5+s.y*2.2)+s.y*60.)*(.6+.4*sin(t*.37+s.y*17.));vC=c;vS=s.z;vA=f*tw*(1.+up*.9)*mix(.25,1.,smoothstep(-.18,.03,d.y));}`,
+  const u = { t: U.t, px: U.px, up: { value: 0 }, zm: ZM }, m = new T.Points(g, new T.ShaderMaterial({ uniforms: u, ...additive,
+    vertexShader: `attribute vec3 c,s;uniform float t,up,zm;varying vec3 vC;varying float vA,vS;${sizeGL}
+      void main(){float a=t*.0022,q=cos(a),w=sin(a);vec3 d=position;d=vec3(d.x*q-d.z*w,d.y,d.x*w+d.z*q);vec4 m=viewMatrix*vec4(cameraPosition+d*300.,1.);gl_Position=projectionMatrix*m;float f;gl_PointSize=psize(s.x*(1.+up*.35)*zm,300.,f)*(1.+s.z*2.6);
+        float tw=.72+.28*sin(t*(.5+s.y*2.2)+s.y*60.)*(.6+.4*sin(t*.37+s.y*17.));vC=c;vS=s.z;vA=f*tw*(1.+up*.9)*mix(.55,1.,smoothstep(-.30,.02,d.y));}`,
     fragmentShader: `varying vec3 vC;varying float vA,vS;void main(){vec2 p=gl_PointCoord*2.-1.;float q=dot(p,p),g=(exp(-q*mix(11.,90.,vS))*1.25+exp(-q*3.2)*.10*(1.-vS*.88))*smoothstep(1.,.7,sqrt(q));
       g+=vS*(exp(-abs(p.x)*42.)*exp(-abs(p.y)*4.5)+exp(-abs(p.y)*42.)*exp(-abs(p.x)*4.5))*.30*smoothstep(1.,.5,sqrt(q));if(g<=.002)discard;gl_FragColor=vec4(vC*g*vA,1.);}` }));
   m.frustumCulled = false; m.renderOrder = -9.9; m.userData.u = u; return m;
@@ -91,22 +93,38 @@ const planet = (D, size, l, o) => card(D, size * (o.ring ? 2.5 : 1.45), `uniform
 // ---------- созвездия AYRA: [имя, смысл, точки, линии]
 const mir = a => a.concat(a.map(([x, y]) => [-x, y]));
 const SIGNS = [
-  [L('Кристалл', 'The Crystal'), L('Сердце AYRA', 'The heart of AYRA'), [[0, 1], [-.55, .22], [0, .08], [.55, .22], [-.5, -.12], [0, -.26], [.5, -.12], [0, -1]], '01 02 03 12 23 14 25 36 45 56 47 57 67'],
-  [L('Бык', 'The Bull'), L('Сила роста', 'The strength of growth'), [...mir([[.98, .86], [.78, .36], [.34, .22], [.70, .02], [.27, -.40], [.15, -.84]]), [0, .10]], '01 12 23 24 45 67 78 89 8a ab 5b 2c 8c'],
-  [L('Медведь', 'The Bear'), L('Терпение', 'Patience'), [[-1, .06], [-.76, .30], [-.60, .50], [-.30, .40], [.22, .46], [.70, .28], [.88, .10], [.58, -.16], [.70, -.72], [.02, -.10], [-.36, -.14], [-.28, -.72], [-.66, -.02]], '01 12 23 34 45 56 57 78 79 9a ab a3 ac c0'],
-  [L('Весы', 'The Scales'), L('Риск и награда', 'Risk and reward'), [[0, .84], [-.76, .62], [.76, .42], [-1, -.06], [-.52, -.06], [.52, -.26], [1, -.26], [0, -.70], [-.32, -.82], [.32, -.82]], '01 02 13 14 34 25 26 56 07 78 79'],
-  [L('Феникс', 'The Phoenix'), L('Начать заново', 'To begin again'), [...mir([[.32, .22], [.72, .56], [1, .96], [.80, .16], [.42, -.10], [.26, -.82]]), [0, .52], [0, .02], [0, -.44], [0, -1]], 'cd de ef 0d 01 12 23 34 4d 6d 67 78 89 9a ad 5e be'],
-  [L('Компас', 'The Compass'), L('Свой план', 'Your own plan'), [[0, 1], [.19, .19], [1, 0], [.19, -.19], [0, -1], [-.19, -.19], [-1, 0], [-.19, .19], [0, 0]], '01 12 23 34 45 56 67 70 18 58'],
-  [L('Путь', 'The Path'), L('Шаг за шагом', 'Step by step'), [[-1, -.74], [-.62, -.16], [-.36, -.42], [.08, .26], [.34, -.02], [.88, .76], [.50, .74], [.90, .36]], '01 12 23 34 45 56 57'],
-  [L('Ключ', 'The Key'), L('Знание', 'Knowledge'), [[-.28, .02], [-.45, .32], [-.79, .32], [-.96, .02], [-.79, -.28], [-.45, -.28], [.30, .02], [.62, .02], [.96, .02], [.62, -.32], [.96, -.38]], '01 12 23 34 45 50 06 67 78 79 8a'],
+  [L('Кристалл', 'The Crystal'), L('Сердце AYRA', 'The heart of AYRA'), [[0, 1], [-.55, .22], [0, .08], [.55, .22], [-.5, -.12], [0, -.26], [.5, -.12], [0, -1]], '01 02 03 12 23 14 25 36 45 56 47 57 67',
+    L('Самое яркое созвездие. Говорят, первой на небе зажглась его верхняя звезда, а остальные встали вокруг неё сами, грань за гранью. Так же растёт характер: не сразу, а по одной грани.', 'The brightest constellation. They say its top star was the first to light up, and the others took their places around it, facet by facet. Character grows the same way: one facet at a time.'),
+    L('Держись своего центра. Рынок меняется каждый день, а твои правила остаются.', 'Hold on to your centre. The market changes every day, your rules stay.')],
+  [L('Бык', 'The Bull'), L('Сила роста', 'The strength of growth'), [...mir([[.98, .86], [.78, .36], [.34, .22], [.70, .02], [.27, -.40], [.15, -.84]]), [0, .10]], '01 12 23 24 45 67 78 89 8a ab 5b 2c 8c',
+    L('Бык поднял рога и смотрит вперёд. На рынке так называют время роста: бык бьёт рогами снизу вверх. В созвездии он стоит спокойно, потому что сильному не нужно спешить.', 'The Bull raises its horns and looks ahead. On the market this is the name for a time of growth: a bull strikes upwards with its horns. In the sky it stands calm, because the strong have no need to hurry.'),
+    L('Рост любит терпеливых. Не догоняй движение, дождись своего места.', 'Growth loves the patient. Do not chase the move, wait for your place.')],
+  [L('Медведь', 'The Bear'), L('Терпение', 'Patience'), [[-1, .06], [-.76, .30], [-.60, .50], [-.30, .40], [.22, .46], [.70, .28], [.88, .10], [.58, -.16], [.70, -.72], [.02, -.10], [-.36, -.14], [-.28, -.72], [-.66, -.02]], '01 12 23 34 45 56 57 78 79 9a ab a3 ac c0',
+    L('Медведь идёт медленно и никогда не бежит за добычей. На рынке его именем зовут время падения: медведь бьёт лапой сверху вниз. Зиму он пережидает и весной выходит сильным.', 'The Bear walks slowly and never runs after its prey. On the market it gives its name to a time of decline: a bear strikes downwards with its paw. It waits out the winter and comes back strong in spring.'),
+    L('Не торговать тоже решение. Плохое время можно просто переждать.', 'Not trading is a decision too. A bad time can simply be waited out.')],
+  [L('Весы', 'The Scales'), L('Риск и награда', 'Risk and reward'), [[0, .84], [-.76, .62], [.76, .42], [-1, -.06], [-.52, -.06], [.52, -.26], [1, -.26], [0, -.70], [-.32, -.82], [.32, -.82]], '01 02 13 14 34 25 26 56 07 78 79',
+    L('Одна чаша Весов всегда чуть ниже другой. На ней лежит то, чем ты рискуешь, на второй то, что можешь получить. Пока чаши видны обе, выбор остаётся честным.', 'One pan of the Scales always hangs a little lower. It holds what you risk, the other holds what you may gain. As long as you can see both, the choice stays honest.'),
+    L('Сначала посчитай, сколько можешь потерять. Потом решай, стоит ли входить.', 'First count how much you can lose. Then decide whether to enter.')],
+  [L('Феникс', 'The Phoenix'), L('Начать заново', 'To begin again'), [...mir([[.32, .22], [.72, .56], [1, .96], [.80, .16], [.42, -.10], [.26, -.82]]), [0, .52], [0, .02], [0, -.44], [0, -1]], 'cd de ef 0d 01 12 23 34 4d 6d 67 78 89 9a ad 5e be',
+    L('Феникс сгорает и поднимается из своего пепла. Его крылья раскрыты шире всех на этом небе, потому что он знает, каково падать.', 'The Phoenix burns and rises from its own ashes. Its wings are the widest in this sky, because it knows what it is to fall.'),
+    L('Одна неудача не конец пути. Разбери её, запиши урок и начни заново.', 'One failure is not the end of the road. Take it apart, write down the lesson and begin again.')],
+  [L('Компас', 'The Compass'), L('Свой план', 'Your own plan'), [[0, 1], [.19, .19], [1, 0], [.19, -.19], [0, -1], [-.19, -.19], [-1, 0], [-.19, .19], [0, 0]], '01 12 23 34 45 56 67 70 18 58',
+    L('Четыре луча и одна звезда в середине. Компас не говорит, куда идти. Он показывает, где ты сейчас и туда ли смотришь.', 'Four rays and one star in the middle. The Compass does not tell you where to go. It shows where you are now and whether you look the right way.'),
+    L('Открой план до того, как откроешь график. Чужое мнение не заменит твоё направление.', 'Open your plan before you open the chart. Someone else’s opinion cannot replace your direction.')],
+  [L('Путь', 'The Path'), L('Шаг за шагом', 'Step by step'), [[-1, -.74], [-.62, -.16], [-.36, -.42], [.08, .26], [.34, -.02], [.88, .76], [.50, .74], [.90, .36]], '01 12 23 34 45 56 57',
+    L('Линия идёт вверх, падает и снова поднимается. Издалека Путь похож на график, а вблизи на лестницу: у каждого спуска есть следующая ступень.', 'The line goes up, falls and rises again. From afar the Path looks like a chart, up close like a staircase: after every way down there is a next step.'),
+    L('Смотри на весь путь, а не на один день. Важен следующий верный шаг.', 'Look at the whole path, not at one day. What matters is the next right step.')],
+  [L('Ключ', 'The Key'), L('Знание', 'Knowledge'), [[-.28, .02], [-.45, .32], [-.79, .32], [-.96, .02], [-.79, -.28], [-.45, -.28], [.30, .02], [.62, .02], [.96, .02], [.62, -.32], [.96, -.38]], '01 12 23 34 45 50 06 67 78 79 8a',
+    L('Ключ висит низко, его легко пропустить. Старые звездочёты считали, что он подходит к любой двери, но поворачивается только в руке того, кто учится.', 'The Key hangs low and is easy to miss. Old stargazers believed it fits every door, but turns only in the hand of the one who learns.'),
+    L('Одна разобранная сделка учит больше, чем десять случайных.', 'One reviewed trade teaches more than ten random ones.')],
 ];
 const M = 34, busy = new Set();
 function figure(D, size, first, delay, hold) {
-  const G = new T.Group(), A = new Float32Array(M * 2), B = new Float32Array(M * 2), S = new Float32Array(M * 3), u = { t: U.t, px: U.px, D: { value: D }, s: { value: Math.tan(size * rad) }, m: { value: 1 }, on: { value: 0 }, dr: { value: 0 }, up: { value: 0 } };
+  const G = new T.Group(), A = new Float32Array(M * 2), B = new Float32Array(M * 2), S = new Float32Array(M * 3), u = { t: U.t, px: U.px, D: { value: D }, s: { value: Math.tan(size * rad) }, m: { value: 1 }, on: { value: 0 }, dr: { value: 0 }, up: { value: 0 }, zm: ZM };
   const base = 'uniform vec3 D;uniform float s;vec3 at(vec2 q){vec3 r=normalize(cross(D,vec3(0.,1.,0.))),u=cross(r,D);return cameraPosition+normalize(D+(r*q.x+u*q.y)*s)*298.;}';
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(M * 3), 3)); g.setAttribute('a', new T.BufferAttribute(A, 2)); g.setAttribute('b', new T.BufferAttribute(B, 2)); g.setAttribute('w', new T.BufferAttribute(S, 3));
-  const pts = new T.Points(g, new T.ShaderMaterial({ uniforms: u, ...additive, fragmentShader: pointFrag, vertexShader: `attribute vec2 a,b;attribute vec3 w;uniform float t,m,up;varying vec3 vC;varying float vA;${sizeGL}${base}
-    void main(){float k=clamp(m*1.35-w.z*.35,0.,1.);k=k*k*(3.-2.*k);vec2 e=b-a,q=mix(a,b,k)+vec2(-e.y,e.x)*sin(k*3.1416)*.22;vec4 p=viewMatrix*vec4(at(q),1.);gl_Position=projectionMatrix*p;float f,z=mix(w.x,w.y,k);gl_PointSize=psize(z,300.,f)*1.5;
+  const pts = new T.Points(g, new T.ShaderMaterial({ uniforms: u, ...additive, fragmentShader: pointFrag, vertexShader: `attribute vec2 a,b;attribute vec3 w;uniform float t,m,up,zm;varying vec3 vC;varying float vA;${sizeGL}${base}
+    void main(){float k=clamp(m*1.35-w.z*.35,0.,1.);k=k*k*(3.-2.*k);vec2 e=b-a,q=mix(a,b,k)+vec2(-e.y,e.x)*sin(k*3.1416)*.22;vec4 p=viewMatrix*vec4(at(q),1.);gl_Position=projectionMatrix*p;float f,z=mix(w.x,w.y,k);gl_PointSize=psize(z*zm,300.,f)*1.5;
       vC=mix(vec3(.72,.80,1.),vec3(1.,.96,.94),z*.5);vA=f*(.45+.75*up)*(.85+.15*sin(t*1.3+w.z*40.));}` }));
   const E = 20, lp = new Float32Array(E * 4), lq = new Float32Array(E * 2), lg = new T.BufferGeometry(); lg.setAttribute('position', new T.BufferAttribute(new Float32Array(E * 6), 3)); lg.setAttribute('a', new T.BufferAttribute(lp, 2)); lg.setAttribute('q', new T.BufferAttribute(lq, 1));
   const lin = new T.LineSegments(lg, new T.ShaderMaterial({ uniforms: u, ...additive, vertexShader: `attribute vec2 a;attribute float q;varying float x;${base}void main(){x=q;gl_Position=projectionMatrix*viewMatrix*vec4(at(a),1.);}`,
@@ -120,8 +138,8 @@ function figure(D, size, first, delay, hold) {
     for (const q of [g.attributes.a, g.attributes.b, g.attributes.w, lg.attributes.a, lg.attributes.q]) q.needsUpdate = true; u.m.value = 0; u.dr.value = 0;
   };
   busy.add(n); load(n, true); const c01 = x => Math.max(0, Math.min(1, x));
-  G.userData = { u, D, size, get name() { return sign; }, shown: 0, tick(dt, step) {
-    clock += dt; const c = clock; u.m.value = c01(c / 4.2); u.dr.value = c01((c - 3.4) / 3.2) * 1.08; const out = c01((c - 7 - hold) / 1.8); u.on.value = 1 - out; G.userData.shown = c01((c - 5) / 1.5) * (1 - out);
+  G.userData = { u, D, size, get name() { return sign; }, shown: 0, hold: false, tick(dt, step) {
+    clock = G.userData.hold ? Math.min(clock + dt, 6.8 + hold) : clock + dt; const c = clock; u.m.value = c01(c / 4.2); u.dr.value = c01((c - 3.4) / 3.2) * 1.08; const out = c01((c - 7 - hold) / 1.8); u.on.value = 1 - out; G.userData.shown = c01((c - 5) / 1.5) * (1 - out);
     if (c > 8.8 + hold) { busy.delete(n); do n = (n + step) % SIGNS.length; while (busy.has(n)); busy.add(n); load(n); clock = 0; } } };
   return G;
 }
@@ -139,18 +157,42 @@ function meteors() {
   return m;
 }
 
+// ---------- северное сияние: тонкие занавеси у горизонта, то разгораются, то почти гаснут
+function aurora(from, to, base, high, sd) {
+  const g = new T.PlaneGeometry(1, 1, 150, 1), m = new T.Mesh(g, new T.ShaderMaterial({ uniforms: { t: U.t, nt: NT, k: { value: 0 }, z: { value: new T.Vector4(from, to, base, high) }, sd: { value: sd } }, ...additive, side: T.DoubleSide,
+    vertexShader: `uniform float t,sd;uniform vec4 z;varying vec2 v;void main(){v=uv;float u=uv.x,a=mix(z.x,z.y,u)+4.6*sin(u*7.+t*.10+sd)+1.9*sin(u*17.-t*.16+sd*2.),e=z.z+2.2*sin(u*5.+t*.08+sd*3.)+uv.y*z.w*(.72+.28*sin(u*9.-t*.07+sd));
+      vec2 r=vec2(a,e)*.0174533;vec3 d=vec3(sin(r.x)*cos(r.y),sin(r.y),-cos(r.x)*cos(r.y));gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+d*299.,1.);}`,
+    fragmentShader: `precision highp float;varying vec2 v;uniform float t,k,sd;${TX}void main(){float u=v.x+sd,a=TX(vec3(u*1.1,t*.006,sd)).r,b=TX(vec3(u*3.4+a*.2,t*.011,sd+.4)).g,ray=TX(vec3(u*7.5+b*.10,t*.020,sd+.7)).b;
+      float I=smoothstep(.0,.10,v.y)*(exp(-v.y*2.5)*.85+.15)*smoothstep(1.,.35,v.y)*(.25+.95*smoothstep(.35,.7,a))*(.45+.55*b+.65*pow(ray,2.2));I*=smoothstep(0.,.22,v.x)*smoothstep(1.,.74,v.x);
+      vec3 c=mix(vec3(.10,.92,.62),vec3(.24,.48,1.),smoothstep(.05,.42,v.y));c=mix(c,vec3(.62,.26,.95),smoothstep(.32,.85,v.y));c+=vec3(.75,.20,.55)*exp(-v.y*26.)*.35;gl_FragColor=vec4(c*I*k,1.);}` }));
+  m.frustumCulled = false; m.renderOrder = -9.65; return m;
+}
+const comet = D => card(D, 13, `void main(){vec2 p=v-vec2(-.70,-.34);float cs=.894,sn=.447;p=mat2(cs,-sn,sn,cs)*p;float x=max(p.x,0.),n=TX(vec3(p.x*.30-t*.012,p.y*1.6,.2)).r,w=.010+x*.085;
+    float ion=exp(-abs(p.y)/(.005+x*.016))*exp(-x*2.1)*step(0.,p.x)*.75,dust=exp(-pow((p.y+x*x*.20)/w,2.))*exp(-x*2.7)*step(0.,p.x)*(.55+.8*n)*.55,h=length(p);
+    vec3 c=vec3(.42,.66,1.)*ion+vec3(1.,.88,.74)*dust+vec3(.86,.95,1.)*(exp(-h*h*9000.)*2.4+exp(-h*34.)*.6);gl_FragColor=vec4(c*k*smoothstep(1.,.75,max(abs(v.x),abs(v.y))),1.);}`, {}, -9.6);
+const cluster = (D, size) => card(D, size, `float h(float n){return fract(sin(n)*43758.5453);}void main(){vec3 c=vec3(0.);float mist=0.;for(int i=0;i<16;i++){float f=float(i);vec2 q=vec2(h(f*3.1+1.)+h(f*7.7)-1.,h(f*5.3+2.)+h(f*2.9)-1.)*.72;float d=length(v-q),b=.35+pow(h(f*9.1),3.)*1.3;c+=mix(vec3(.60,.76,1.),vec3(1.,.90,.82),step(.78,h(f*4.4)))*b*(exp(-d*d*5200.)*1.9+exp(-d*26.)*.22)*(.85+.15*sin(t*(.5+h(f)*1.5)+f));mist+=b*exp(-d*7.);}
+    c+=vec3(.20,.34,.95)*mist*.085*(.5+TX(vec3(v*.5,.3)).r);gl_FragColor=vec4(c*k*smoothstep(1.,.7,length(v)),1.);}`, {}, -9.7);
+const nebula = (D, size) => card(D, size, `void main(){vec2 p=v*vec2(1.,1.18);float r=length(p),a=atan(p.y,p.x),n=TX(vec3(cos(a)*.30,sin(a)*.30,r*.5+t*.002)).r,f=TX(vec3(p*1.6,.4)).g;float R=.50+(n-.5)*.10;
+    float ring=exp(-pow((r-R)/(.105+.05*f),2.)),in2=smoothstep(R,.05,r)*.32,out2=exp(-pow((r-R-.17)/.13,2.))*.38*f;vec3 c=vec3(1.,.42,.40)*out2+mix(vec3(.22,.95,.86),vec3(1.,.70,.46),smoothstep(R-.10,R+.12,r))*ring*(.45+.7*f)+vec3(.24,.52,1.)*in2+vec3(1.)*exp(-r*r*2600.)*1.4;gl_FragColor=vec4(c*k*.85*smoothstep(1.,.8,r),1.);}`, {}, -9.7);
+// глубокое поле: горсть совсем далёких вселенных
+const deep = (D, size) => card(D, size, `float h(float n){return fract(sin(n)*43758.5453);}void main(){vec3 c=vec3(0.);for(int i=0;i<18;i++){float f=float(i)+3.;vec2 q=(vec2(h(f*3.7),h(f*8.3))*2.-1.)*.84,p=v-q;float a=h(f*5.1)*3.14,s=.018+.045*pow(h(f*6.6),2.),e=.22+.75*h(f*2.2);p=mat2(cos(a),-sin(a),sin(a),cos(a))*p;p.y/=e;float d=length(p)/s,u=h(f*1.7);
+    vec3 b=u<.34?vec3(1.,.74,.54):u<.67?vec3(.62,.76,1.):vec3(.82,.64,1.);c+=b*(exp(-d*1.5)*.42+exp(-d*d*9.)*.8);}gl_FragColor=vec4(c*k*smoothstep(1.,.8,length(v)),1.);}`, {}, -9.7);
+
 // Всё небо. mid — куда смотрит камера в режиме неба; на высоком экране предметы стоят друг над другом
 export function buildSky(lite, tall, mid) {
   const G = new T.Group(), at = (a, e, ta = a, te = e) => (tall ? dirOf(mid + ta, te) : dirOf(mid + a, e)), sun = at(27, 11, 8, 8), D = dome(), S = stars(lite), Me = meteors();
   const ice = [.55, .78, 1], pearl = [.92, .86, 1], rose = [1, .62, .78], teal = [.34, .82, .92], peach = [1, .76, .58], vio = [.58, .40, 1];
   const uns = [uni(at(12, 39, 9, 55), 7, .52, .5, pearl, ice, 2.3, .13), uni(at(-49, 46, -34, 60), 4.6, .13, -.5, peach, rose, 2, .37), uni(at(78, 33, 58, 34), 6, .78, 1.2, rose, vio, 2.8, .61),
-    uni(at(-118, 34), 9, .62, -.35, pearl, teal, 2.4, .83), uni(at(150, 47), 4, .30, .9, peach, vio, 2.1, .29), uni(at(-160, 24), 3, .9, 0, ice, pearl, 2.6, .47), uni(dirOf(tall ? -6 : -10, tall ? 10.5 : 13.6), 1.5, .4, .4, pearl, ice, 2.2, .71)];
+    uni(at(-118, 34), 9, .62, -.35, pearl, teal, 2.4, .83), uni(at(150, 47), 4, .30, .9, peach, vio, 2.1, .29), uni(at(-160, 24), 3, .9, 0, ice, pearl, 2.6, .47), uni(at(32, 57, 24, 50), 1.7, .22, .7, ice, vio, 2.2, .19), uni(at(128, 20), 2.2, .55, -.8, rose, peach, 2.4, .91), uni(at(172, 33), 2.6, .74, .3, teal, ice, 2.7, .57), uni(dirOf(tall ? -6 : -10, tall ? 10.5 : 13.6), 1.5, .4, .4, pearl, ice, 2.2, .71)];
   const pls = [planet(at(-26, 26, -6, 41), tall ? 4.6 : 6.2, [.80, -.10, .42], { ring: 1, roll: -.42, lean: .34, spin: .016, c: [[.40, .13, .30], [.98, .56, .50], [1, .86, .76]], at: [1, .55, .62] }),
     planet(at(1, 46, 11, 34), 1.5, [.85, -.42, .05], { roll: .2, lean: .2, spin: .01, c: [[.36, .38, .50], [.70, .72, .84], [.93, .93, 1]], at: [.55, .66, 1] }),
     planet(at(104, 38), 4.2, [-.72, -.05, .5], { roll: .5, lean: .35, spin: .02, c: [[.03, .16, .34], [.10, .52, .66], [.86, .97, 1]], at: [.34, .80, 1] }),
     planet(at(-150, 42), 2.8, [.62, -.30, .35], { roll: -.2, lean: .5, spin: .024, c: [[.16, .06, .36], [.44, .22, .86], [.90, .74, 1]], at: [.62, .46, 1] })];
-  const figs = [figure(at(2, 23, 1, 24), tall ? 7.2 : 7.8, 0, 0, 15), figure(at(43, 30, 40, 44), 7.6, 1, 6, 17), figure(at(-72, 29, -44, 28), 7.8, 2, 11, 16), figure(at(135, 30), 8.4, 3, 3, 18), figure(at(-128, 56), 8, 5, 9, 15)];
-  const Su = sunCard(sun, tall ? 1.3 : 1.7); G.add(D, S, ...uns, Su, ...pls, ...figs, Me); let up = 0;
-  G.userData = { sun, figs, meteor: Me.userData.fire, tick(dt, look, sky) { up += ((sky ? 1 : 0) - up) * (1 - Math.exp(-1.6 * dt)); D.userData.u.up.value = S.userData.u.up.value = up; D.userData.tick(dt); Me.userData.tick(dt, look, sky); figs.forEach(f => { f.userData.u.up.value = up; f.userData.tick(dt, 3); }); uns.forEach(m => { m.material.uniforms.k.value = .55 + .45 * up; }); } };
+  const figs = [figure(at(2, 23, 1, 24), tall ? 7.2 : 7.8, 0, 0, 24), figure(at(43, 30, 40, 44), 7.6, 1, 6, 27), figure(at(-72, 29, -44, 28), 7.8, 2, 11, 25), figure(at(135, 30), 8.4, 3, 3, 28), figure(at(-128, 56), 8, 5, 9, 26)];
+  pls.push(planet(at(-12, 17, -13, 32), .62, [.80, -.10, .42], { roll: .1, lean: .1, spin: .01, c: [[.44, .30, .26], [.80, .62, .54], [1, .90, .82]], at: [1, .70, .62] }));
+  const rare = [comet(at(-97, 21, 31, 17)), cluster(at(-88, 40, -26, 66), 5.2), nebula(at(116, 57, 110, 52), 2.4), deep(at(-6, 63, -2, 73), 9)], lights = [aurora(mid - 82, mid + 4, 3.5, 17, .2), aurora(mid - 74, mid - 6, 6, 21, 1.7), aurora(mid + 128, mid + 214, 4, 20, 3.1)]; let glow = 0;
+  const Su = sunCard(sun, tall ? 1.3 : 1.7); G.add(D, S, ...uns, ...rare, ...lights, Su, ...pls, ...figs, Me); let up = 0;
+  G.userData = { sun, figs, zoom: ZM, meteor: Me.userData.fire, tick(dt, look, sky) { up += ((sky ? 1 : 0) - up) * (1 - Math.exp(-1.6 * dt)); D.userData.u.up.value = S.userData.u.up.value = up; D.userData.tick(dt); Me.userData.tick(dt, look, sky); figs.forEach(f => { f.userData.u.up.value = up; f.userData.tick(dt, 3); }); [...uns, ...rare].forEach(m => { m.material.uniforms.k.value = .55 + .45 * up; });
+    glow += dt; lights.forEach((m, i) => { const w = .5 + .5 * Math.sin(glow * .055 + 1.1 + i * 1.9); m.material.uniforms.k.value = (.10 + .34 * w * w) * (.45 + .55 * up); }); } };
   return G;
 }

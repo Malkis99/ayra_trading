@@ -19,6 +19,8 @@ const RETURN_URL = "/universe?enter=1";
 const TRADING_URL = "/";
 /** The page gets this long to paint before the way out opens; and no longer than that if it never shows up. */
 const PAINT_MS = 350;
+/** Set on <html> while a card of the scene is open: the companion steps aside, so that it never covers the card's buttons (Shell). */
+const CARD_MARK = "data-universe-card";
 const PAGE_LIMIT_MS = 4000;
 /** Whatever happens to the scene, the site must not stay covered. */
 const FLIGHT_LIMIT_MS = 25000;
@@ -69,6 +71,7 @@ function UniverseFrame({ appear: enter, back, leaving }: { appear: boolean; back
   }, []);
 
   useEffect(() => dropEmber, []);
+  useEffect(() => () => document.documentElement.removeAttribute(CARD_MARK), []);
 
   useEffect(() => {
     if (!leaving) return;
@@ -100,6 +103,8 @@ function UniverseFrame({ appear: enter, back, leaving }: { appear: boolean; back
       else if (message === "shown") handOverEmber();
       else if (message === "login") router.push(`/login?next=${encodeURIComponent(RETURN_URL)}`);
       else if (message === "exit") router.push("/");
+      else if (message === "card") document.documentElement.setAttribute(CARD_MARK, "");
+      else if (message === "nocard") document.documentElement.removeAttribute(CARD_MARK);
       else if (message === "warp") router.prefetch(TRADING_URL);
       else if (message === "enter") {
         leaveUniverse();

@@ -57,6 +57,21 @@ test.describe("Universe", () => {
     expect(JSON.stringify(message)).not.toContain("mock-resident");
   });
 
+  test("an open card of the scene moves the companion aside until it is closed", async ({ page }) => {
+    const scene = await open(page);
+    await expect(scene.locator("#got")).toContainText('"account":null');
+    const say = (ayra: string) => scene.locator("body").evaluate((_, type) => window.parent.postMessage({ ayra: type }, location.origin), ayra);
+    await say("card");
+    await expect(page.locator("html")).toHaveAttribute("data-universe-card", "");
+    await say("nocard");
+    await expect(page.locator("html")).not.toHaveAttribute("data-universe-card", "");
+    // leaving with an open card leaves nothing behind
+    await say("card");
+    await scene.locator("#exit").click();
+    await page.waitForURL((u) => u.pathname === "/");
+    await expect(page.locator("html")).not.toHaveAttribute("data-universe-card", "");
+  });
+
   test("«exit» returns to Home", async ({ page }) => {
     const scene = await open(page);
     await scene.locator("#exit").click();
