@@ -96,18 +96,18 @@ for (const engine of ["chromium", "webkit"] as const) {
       await expect(el(page, "market-chart-clock-zone")).toContainText("UTC+4");
       await expect(el(page, "market-chart-clock-session")).toHaveText(/^Сессия: Лондон$/);
       await expect(el(page, "market-chart-clock-market")).toContainText("Рынок открыт");
-      await expect(el(page, "market-chart-clock-note")).toHaveText("по неделе форекса, без дневных перерывов и праздников");
+      await expect(el(page, "market-chart-clock-note")).toHaveText("по неделе форекса, дневные перерывы и праздники бирж не учтены");
       await page.clock.runFor(2000);
       await expect(el(page, "market-chart-clock-time")).toHaveText("12:30:02");
       await page.screenshot({ path: `test-results/market-chart-clock-${engine}-1440.png` });
     });
 
-    test("stocks: NYSE hours without holidays; crypto around the clock; forex: no note", async () => {
+    test("stocks: NYSE hours; crypto around the clock; forex: no note", async () => {
       const page = await at(browser, 360, MONDAY, "/market?tab=chart&symbol=NASDAQ%3AAAPL");
       // 04:30 New York: NYSE opens at 09:30
       await expect(el(page, "market-chart-clock-market")).toHaveAttribute("data-open", "false");
       await expect(el(page, "market-chart-clock-market")).toContainText("Рынок закрыт · откроется через 5 ч 0 мин");
-      await expect(el(page, "market-chart-clock-note")).toHaveText("по расписанию NYSE, без учёта праздников");
+      await expect(el(page, "market-chart-clock-note")).toHaveText("по расписанию NYSE с учётом праздников");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await page.screenshot({ path: `test-results/market-chart-clock-stocks-${engine}-360.png` });
 
@@ -116,7 +116,7 @@ for (const engine of ["chromium", "webkit"] as const) {
       await expect(el(page, "market-chart-clock-note")).toHaveText("Крипта торгуется круглосуточно, без выходных");
       await page.goto("/market?tab=chart&symbol=FX%3AEURUSD");
       await expect(el(page, "market-chart-clock-market")).toContainText("Рынок открыт");
-      await expect(el(page, "market-chart-clock-note")).toHaveText("по неделе форекса: вс 17:00 – пт 17:00 по Нью-Йорку");
+      await expect(el(page, "market-chart-clock-note")).toHaveText("по неделе форекса: вс 17:00 – пт 17:00 по Нью-Йорку, кроме 25 декабря и 1 января");
     });
 
     test("between sessions and the weekend", async () => {
