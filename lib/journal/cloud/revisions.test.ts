@@ -29,11 +29,18 @@ const sync = async () => {
 const KEY = "journal_trades:t1";
 const row = async (id = "t1") => (await other.fetchByIds("journal_trades", [id], true))[0];
 const edit = (notes: string, id = "t1") => void app.saveTrade({ ...app.getTrade(id)!, notes });
-/** The other device: a change made from the version that is in the cloud now. */
+/**
+ * Changes of two devices never fall into one millisecond here: such changes are not told apart (a known limit,
+ * docs/journal-02-revisions-proposal.md section 9), and on a fast machine a test would fail by chance.
+ */
+const past = (ms: number) => { while (Date.now() <= ms); };
+/** The other device: a change made from the version that is in the cloud now, later than the one made here. */
 async function otherDevice(notes: string, id = "t1") {
   const now = await row(id);
-  const updatedAt = new Date(Math.max(Date.now(), Date.parse(String(now.data.updatedAt)) + 1)).toISOString();
+  const at = Math.max(Date.now(), Date.parse(String(now.data.updatedAt)) + 1, Date.parse(app.getTrade(id)?.updatedAt ?? "1970-01-01") + 1);
+  const updatedAt = new Date(at).toISOString();
   expect((await other.upsert("journal_trades", [{ id, data: { ...now.data, notes, updatedAt }, device_id: "dev_other", expected_revision: now.revision }])).written).toEqual([id]);
+  past(at);
 }
 const quiet = { state: "synced", pending: 0, conflicts: 0 };
 
@@ -256,7 +263,11 @@ describe("JOURNAL-03 revisions on the device", () => {
   });
 
   describe("the first sync of a device that already has a journal", () => {
-    const put = (id: string, notes: string) => other.upsert("journal_trades", [{ id, data: { ...trade(id, { notes }), updatedAt: new Date().toISOString() } as never, device_id: "dev_other", expected_revision: 0 }]);
+    const put = async (id: string, notes: string) => {
+      const at = Date.now();
+      await other.upsert("journal_trades", [{ id, data: { ...trade(id, { notes }), updatedAt: new Date(at).toISOString() } as never, device_id: "dev_other", expected_revision: 0 }]);
+      past(at);
+    };
     beforeEach(() => localStorage.removeItem(`ayra:${user}:ayra_sync_state`));
 
     it("remembers the revision of everything: downloaded, uploaded, different", async () => {
