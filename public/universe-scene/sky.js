@@ -16,22 +16,22 @@ const card = (D, s, frag, u = {}, order = -9.5, mode = additive) => { const m = 
 
 // ---------- туманность: два слоя сменяют друг друга, каждый раз с новым узором и оттенком
 const TINT = [[.52, .34, 1], [.24, .44, 1], [.92, .34, .80], [.20, .62, .86], [.70, .36, 1], [1, .46, .52]].map(c => V(...c));
+export const skyGL = `uniform sampler2D env;uniform mat3 A,B;uniform vec3 ca,cb;uniform float w0,up;
+      vec3 skyT(vec3 n){return texture2D(env,vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(n.y,-1.,1.))/3.1415927+.5)).rgb;}
+      vec3 tint(vec3 c,vec3 q,float h){float l=dot(c,vec3(.32,.36,.32));return mix(c,q*l*2.1,.62*h);}
+      vec3 skyAt(vec3 n){float h=smoothstep(.04,.42,n.y);vec3 c=mix(tint(skyT(A*n),ca,h),tint(skyT(B*n),cb,h),w0);
+        c=mix(vec3(dot(c,vec3(.32,.36,.32))),c,.86)*.64;c*=1.+up*(.30+.70*h); // небо тёмное и спокойное, цвет только в туманностях
+        c*=mix(.42,1.,smoothstep(-.35,.02,n.y));                                // внизу космос глубже и темнее
+        {float l=dot(c,vec3(.32,.36,.32));c=mix(c,vec3(.40,.30,1.)*l*1.45,.62*(1.-h));}return c+vec3(.0065,.0050,.0190)*exp(-abs(n.y)*8.)*(.8+.7*up);}`;
 function dome() {
-  const u = { env: U.env, A: { value: new T.Matrix3() }, B: { value: new T.Matrix3() }, ca: { value: TINT[0].clone() }, cb: { value: TINT[1].clone() }, w: { value: 0 }, up: { value: 0 } };
+  const u = { env: U.env, A: { value: new T.Matrix3() }, B: { value: new T.Matrix3() }, ca: { value: TINT[0].clone() }, cb: { value: TINT[1].clone() }, w0: { value: 0 }, up: { value: 0 } };
   const m = new T.Mesh(new T.SphereGeometry(400, 48, 32), new T.ShaderMaterial({ uniforms: u, side: T.BackSide, depthWrite: false,
     vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);}',
-    fragmentShader: `varying vec3 d;uniform sampler2D env;uniform mat3 A,B;uniform vec3 ca,cb;uniform float w,up;
-      vec3 sky(vec3 n){return texture2D(env,vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(n.y,-1.,1.))/3.1415927+.5)).rgb;}
-      vec3 tint(vec3 c,vec3 q,float h){float l=dot(c,vec3(.32,.36,.32));return mix(c,q*l*2.1,.62*h);}
-      void main(){vec3 n=normalize(d);float h=smoothstep(.04,.42,n.y);vec3 c=mix(tint(sky(A*n),ca,h),tint(sky(B*n),cb,h),w);
-        c=mix(vec3(dot(c,vec3(.32,.36,.32))),c,.86)*.64;c*=1.+up*(.30+.70*h); // небо тёмное и спокойное, цвет только в туманностях
-        
-        {float l=dot(c,vec3(.32,.36,.32));c=mix(c,vec3(.40,.30,1.)*l*1.45,.62*(1.-h));}c+=vec3(.0065,.0050,.0190)*exp(-abs(n.y)*8.)*(.8+.7*up);c*=mix(.42,1.,smoothstep(-.35,.02,n.y));  // внизу космос глубже и темнее
-        gl_FragColor=vec4(c,1.);}` }));
+    fragmentShader: `varying vec3 d;${skyGL}void main(){gl_FragColor=vec4(skyAt(normalize(d)),1.);}` }));
   m.frustumCulled = false; m.renderOrder = -10;
   const spin = M => { const e = new T.Euler((rnd() - .5) * .9, rnd() * 6.283, (rnd() - .5) * .9); M.setFromMatrix4(new T.Matrix4().makeRotationFromEuler(e)); }; let f = 0, n = 1;
   m.userData = { u, tick(dt) { // 55 секунд на один облик, затем слой, который сейчас не виден, получает новый
-    const a = f; f = (f + dt / 110) % 1; const w = .5 - .5 * Math.cos(f * 6.28318); u.w.value = w * w * (3 - 2 * w);
+    const a = f; f = (f + dt / 110) % 1; const w = .5 - .5 * Math.cos(f * 6.28318); u.w0.value = w * w * (3 - 2 * w);
     if (a > f) { spin(u.B.value); u.cb.value.copy(TINT[n = (n + 1) % TINT.length]); } if (a < .5 && f >= .5) { spin(u.A.value); u.ca.value.copy(TINT[n = (n + 1) % TINT.length]); } } };
   spin(u.B.value); return m;
 }
@@ -192,7 +192,7 @@ export function buildSky(lite, tall, mid) {
   pls.push(planet(at(-12, 17, -13, 32), .62, [.80, -.10, .42], { roll: .1, lean: .1, spin: .01, c: [[.44, .30, .26], [.80, .62, .54], [1, .90, .82]], at: [1, .70, .62] }));
   const rare = [comet(at(-97, 21, 31, 17)), cluster(at(-88, 40, -26, 66), 5.2), nebula(at(116, 57, 110, 52), 2.4), deep(at(-6, 63, -2, 73), 9)], lights = [aurora(mid - 82, mid + 4, 3.5, 17, .2), aurora(mid - 74, mid - 6, 6, 21, 1.7), aurora(mid + 128, mid + 214, 4, 20, 3.1)]; let glow = 0;
   const Su = sunCard(sun, tall ? 1.3 : 1.7); G.add(D, S, ...uns, ...rare, ...lights, Su, ...pls, ...figs, Me); let up = 0;
-  G.userData = { sun, figs, zoom: ZM, meteor: Me.userData.fire, tick(dt, look, sky) { up += ((sky ? 1 : 0) - up) * (1 - Math.exp(-1.6 * dt)); D.userData.u.up.value = S.userData.u.up.value = up; D.userData.tick(dt); Me.userData.tick(dt, look, sky); figs.forEach(f => { f.userData.u.up.value = up; f.userData.tick(dt, 3); }); [...uns, ...rare].forEach(m => { m.material.uniforms.k.value = .55 + .45 * up; });
+  G.userData = { sun, figs, dome: D.userData.u, zoom: ZM, meteor: Me.userData.fire, tick(dt, look, sky) { up += ((sky ? 1 : 0) - up) * (1 - Math.exp(-1.6 * dt)); D.userData.u.up.value = S.userData.u.up.value = up; D.userData.tick(dt); Me.userData.tick(dt, look, sky); figs.forEach(f => { f.userData.u.up.value = up; f.userData.tick(dt, 3); }); [...uns, ...rare].forEach(m => { m.material.uniforms.k.value = .55 + .45 * up; });
     glow += dt; lights.forEach((m, i) => { const w = .5 + .5 * Math.sin(glow * .055 + 1.1 + i * 1.9); m.material.uniforms.k.value = (.10 + .34 * w * w) * (.45 + .55 * up); }); } };
   return G;
 }

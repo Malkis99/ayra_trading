@@ -51,7 +51,7 @@ const wake2 = { value: 0 }, nerves = buildNerves(lite, wake2), worlds = buildWor
 hero.position.set(0, -2.85, 6.4);
 // пол-галактика и чёрная дыра: далеко за планетами, её диск не достаёт ни до одной орбиты
 const SK = { az: 0, el: 0, z: 1, zt: 1, va: 0, ve: 0, to: null, idle: 0, x: 0, y: 0 }; // взгляд на небо
-const SKY = { az: -80, el: tall ? 25 : 17.5, p: V(-20, 4.6, -4) }, sky = buildSky(lite, tall, SKY.az), base = buildBase(lite, tall, sky.userData.sun), galaxy = buildGalaxy(lite, sky.userData.sun, new T.Vector2(base.userData.rx, base.userData.rz)), hole = buildHole(lite, HOLE.v = tall ? V(4.4, 8, -34) : V(37, 8, -66), tall ? 1.1 : 2.0, .30), PLACES = [...WORLDS, HOLE];
+const SKY = { az: -80, el: tall ? 25 : 17.5, p: V(-20, 4.6, -4) }, sky = buildSky(lite, tall, SKY.az), base = buildBase(lite, tall, sky.userData.sun, sky.userData.dome, WORLDS), galaxy = buildGalaxy(lite, sky.userData.sun), hole = buildHole(lite, HOLE.v = tall ? V(15.5, 27, -118) : V(72, 16, -128), tall ? 3.8 : 3.9, .30), PLACES = [...WORLDS, HOLE];
 scene.add(sky, space, base, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
 
 const comp = new EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }));
@@ -87,7 +87,7 @@ const tanH = Math.tan(FOV * Math.PI / 360);
 function pose(v) {
   const a = W / Hh, fitD = (w, h) => Math.max(h / tanH, w / (tanH * a));
   if (v === 'core') return { l: V(0, -.42, 0), p: V(0, .3, fitD(tall ? 3.15 : 2.45, 4.0)) };
-  if (v === 'all') { const d = fitD(tall ? 13.6 : 28, 19); return tall ? { l: V(0, -8.5, 0), p: V(0, d * .40, d * .90) } : { l: V(0, -9, 0), p: V(0, d * .215, d * .98) }; }
+  if (v === 'all') { const d = fitD(tall ? 13.6 : 28, 19) * (tall ? 1.3 : 1.36); return tall ? { l: V(0, -11, 0), p: V(0, d * .30, d * .92) } : { l: V(0, -10.5, 0), p: V(0, d * .20, d * .98) }; }
   if (v === 'me') { const d = small() ? 8 : 5.2; return { l: V(0, small() ? -1.75 : -1.5, 6.4), p: V(0, -1.62, 6.4 + d) }; }
   if (v === 'sky') return { p: SKY.p.clone(), l: SKY.p.clone().addScaledVector(dirOf(SKY.az, SKY.el), 20) };
   if (v === 'horizon') { const d = fitD(hole.userData.R * (tall ? 5.2 : 8.6), hole.userData.R * 4.6), o = V(-HOLE.v.x, 0, -HOLE.v.z).normalize().applyAxisAngle(V(0, 1, 0), tall ? .1 : .32); return { l: HOLE.v.clone().add(V(0, hole.userData.R * .35, 0)), p: HOLE.v.clone().addScaledVector(o, d).add(V(0, d * .03, 0)) }; }
@@ -228,7 +228,7 @@ cv.addEventListener('wheel', e => { e.preventDefault(); const f = Math.exp(e.del
 function zoom(f) {
   if (S.k < 1 || S.warp) return; S.zoom *= f;
   if (S.view === 'core' && S.zoom > 1.7) { S.zoom = 1.7; go('all'); } else if (S.view === 'all' && S.zoom < .55) go(S.near || 'core');
-  S.zoom = Math.max(.5, Math.min(1.75, S.zoom));
+  S.zoom = Math.max(.5, Math.min(S.view === 'all' ? 2.3 : 1.75, S.zoom)); // на общем виде можно отлететь и увидеть весь остров над галактикой
 }
 // Небо держится за палец: точка под пальцем или под курсором остаётся на месте и при повороте, и при приближении
 const zlim = z => Math.max(.22, Math.min(1.2, z)), wrap = a => ((a + 540) % 360 + 360) % 360 - 180, ry = V(0, 0, 0);
@@ -280,9 +280,10 @@ function labels(dt) {
   });
   const all = S.view === 'all' && S.k > .7;
   // подписи миров не ложатся друг на друга: если место занято, подпись отходит в сторону, и только потом прячется
-  if (all) { const taken = [[W - 70, 0, W, small() ? 108 : 66]]; [...wT, cT].map(t => ({ t, d: cam.position.distanceTo(t.p) - (t.free ? 5 : 0) })).sort((a, b) => a.d - b.d).forEach(({ t }) => {
-    const [x, y] = scr(t.p), w = t.el.offsetWidth / 2, h = t.el.offsetHeight, side = small() ? 40 : 46, c = [[0, 0], [-w - side, 34], [w + side, 34], [-w * .8, -12], [w * .8, -12], [0, 122]], at = k => { const X = Math.max(6, Math.min(W - 2 * w - 6, x - w + c[k][0])), Y = y - (t === cT ? 34 : 46) + c[k][1]; return [X - 3, Y, X + 2 * w + 3, Y + h - 2]; }, ok = k => { const b = at(k); return !taken.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]); };
-    const n = ok(0) ? 0 : t.c && ok(t.c) ? t.c : t === cT ? -1 : [1, 2, 3, 4, 5].findIndex(ok) + 1 || -1; t.free = n >= 0; if (t.free) { t.c = n; [t.gx, t.gy] = c[n]; taken.push(at(n)); } }); }
+  if (all) { const taken = [[W - 70, 0, W, small() ? 108 : 66]]; [...wT, cT].map(t => ({ t, d: cam.position.distanceTo(t.p) - (t.free ? 5 : 0) })).sort((a, b) => a.d - b.d).forEach(({ t }, i) => {
+    const [x, y] = scr(t.p), w = t.el.offsetWidth / 2, h = t.el.offsetHeight, side = small() ? 40 : 46, c = [[0, 0], [-w - side, 34], [w + side, 34], [-w * .8, -12], [w * .8, -12], [0, -56], [-w - side, 78], [w + side, 78], [0, 122]], at = k => { const X = Math.max(6, Math.min(W - 2 * w - 6, x - w + c[k][0])), Y = y - (t === cT ? 34 : 46) + c[k][1]; return [X - 3, Y, X + 2 * w + 3, Y + h - 2]; }, ok = k => { const b = at(k); return ![...taken, ...wT.filter(q => q !== t).map(q => { const [X, Y] = scr(q.p); return [X - 15, Y - 4, X + 15, Y + 30]; })].some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]); };
+    const n = ok(0) ? 0 : t.c && ok(t.c) ? t.c : t === cT ? -1 : (i ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 1, 2, 3, 4, 5, 6, 7]).find(ok) ?? -1; // у ближнего мира подпись уходит под планету
+    t.free = n >= 0; if (t.free) { t.c = n; [t.gx, t.gy] = c[n]; taken.push(at(n)); } }); }
   [...wT, cT].forEach(t => { const [x, y] = scr(t.p); if (t.a < .05) { t.ox = t.gx || 0; t.oy = t.gy || 0; } t.ox = damp(t.ox || 0, t.gx || 0, 6, dt); t.oy = damp(t.oy || 0, t.gy || 0, 6, dt); place(t, x - t.el.offsetWidth / 2 + t.ox, y - (t === cT ? 34 : 46) + t.oy, all && t.free ? 1 : 0, dt); });
   const mine = all && S.entered; if (mine) mT.el.firstChild.textContent = (S.acc ? S.acc.name : save.name) || L('Ты', 'You');
   { const [x, y] = scr(spark.userData.head); place(mT, x - mT.el.offsetWidth / 2, y + 8, mine ? 1 : 0, dt); }
@@ -395,13 +396,13 @@ function frame(dt) {
   cu.dim.value = damp(cu.dim.value, S.view === 'me' ? .5 : 1, 2, dt); { const h = (time * .92) % 1; U.beat.value = calm ? .2 : Math.exp(-((h - .12) ** 2) * 160) + .55 * Math.exp(-((h - .34) ** 2) * 140); } cry.userData.gem.visible = cu.open.value < .23; cry.userData.shards.visible = cry.userData.free.visible = cu.open.value > .004;
   if (S.grow >= 0) { S.grow = Math.min(1, S.grow + dt / 8); const g = S.grow ** 2.2; cu.grow.value = g; note(Math.max(1, Math.round(g * total))); if (S.grow >= 1) { S.grow = -1; setTimeout(() => S.grow < 0 && note(), 1800); } }
   nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = galaxy.userData.k, h = hole.userData.k; g.value = damp(g.value, S.view === 'all' ? .95 : S.view === 'me' ? .4 : S.view === 'horizon' ? .8 : S.view === 'sky' ? 1.2 : 1, 2, dt); h.value = damp(h.value, (S.view === 'horizon' ? 1 : S.view === 'me' ? .35 : .85) * wk, 2, dt); hole.userData.tick(dt); space.userData.eye.copy(cam.position); sky.userData.tick(calm ? dt * .15 : dt, dA2.copy(S.look).sub(cam.position).normalize(), S.view === 'sky'); hole.visible = h.value > .01 && fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(reach); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
-  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' || S.view === 'sky' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' ? (tall ? 1.12 : 1.3) : S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); } w.userData.tick(time); });
+  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' || S.view === 'sky' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' ? (tall ? 1.3 : 1.5) : S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); w.position.y = u.w.v.y + Math.max(0, u.sc - 1) * 2; } w.userData.tick(time); });
   hero.userData.u.k.value = damp(hero.userData.u.k.value, S.view === 'me' ? 1 : 0, S.view === 'me' ? 1.5 : 5, dt); hero.userData.tick(time, cam.position);
   // искра: кружит вокруг души, после входа летит за жителем
   const su = spark.userData, w = WORLDS.find(w => w.key === S.view);
   spark.material.depthTest = S.entered; if (!S.entered) { const a = time * .5; tmp.set(Math.cos(a) * .72, .30 + .22 * Math.sin(a * .7), Math.sin(a) * .72); } else if (S.warp) tmp.copy(S.warp.w.v).addScaledVector(S.warp.b || V(0, 0, 0), 1.2); else if (w) { const a = time * .55; tmp.set(Math.cos(a) * 3.7, 1 + .5 * Math.sin(a * 1.3), Math.sin(a) * 3.7).add(w.v); } else { const a = time * .22; tmp.set(Math.cos(a) * 5.4, -.9 + .4 * Math.sin(a * 2), Math.sin(a) * 5.4); }
   const h = su.head; S.entered ? h.lerp(tmp, 1 - Math.exp(-1.7 * dt)) : h.copy(tmp); su.step(h); su.u.k.value = damp(su.u.k.value, S.view === 'me' || S.warp?.t > .9 ? 0 : S.entered ? 1 : .55 * wk, 3, dt);
-  labels(dt); names();
+  { const u = base.userData.water; u.sc.value = S.ws * (S.view === 'all' ? worlds[0].userData.sc : 1); u.wk.value = wk; } labels(dt); names();
 }
 const dA2 = V(0, 0, 0), tmpM = new T.Matrix4(), fr = new T.Frustum(), reach = new T.Sphere(HOLE.v, hole.userData.R * 12);
 size(); addEventListener('resize', size); go(tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
