@@ -77,19 +77,17 @@
 | Дата | Файл | Как применено | Запись истории | Проверка после |
 |---|---|---|---|---|
 | 2026-12-08 | `migrations/0026_age_group_rpc_only.sql` (HEAD `80aed25`) | владелец, Supabase `apply_migration` | `20261208110056` / `0026_age_group_rpc_only` | `f1-verify`: права и триггеры как в плане, 0 записей аудита, 3 профиля без изменений; снимок: изменились ровно 7 объектов прикладной схемы |
+| 2026-12-08 | `migrations/0023_account_deletion.sql` | по истории Supabase; строка внесена 2026-12-27 при применении `0035` | `20261208143738` / `0023_account_deletion` | 2026-12-27: `account_deletion_coverage()` пусто |
+| 2026-12-08 | `migrations/0024_account_deletion_reauth.sql` | по истории Supabase; строка внесена 2026-12-27 при применении `0035` | `20261208143755` / `0024_account_deletion_reauth` | 2026-12-27: `account_deletion_coverage()` пусто |
+| 2026-12-08 | `migrations/0027_account_deletion_coverage.sql` | по истории Supabase; строка внесена 2026-12-27 при применении `0035` | `20261208143812` / `0027_account_deletion_coverage` | 2026-12-27: `account_deletion_coverage()` пусто |
+| 2026-12-27 | `migrations/0035_companion_records.sql` (HEAD `6808019`) | разрешение владельца, AYRA SENTINEL через Supabase `apply_migration` | `20261227190345` / `0035_companion_records` | `0035_status`: таблица, RLS и триггер есть, 3 политики, 0 лишних прав; `account_deletion_coverage()` пусто; таблиц в `public` стало 29 (было 28), 3 пользователя без изменений |
 
 ## Ожидающие миграции
 
 | Файл | Зависит от | Что меняет | Откат |
 |---|---|---|---|
-| `migrations/0023_account_deletion.sql` | 0001–0005 | процедура удаления аккаунта вместе с файлами Storage; защита от записи на таблицах `public` и `storage.objects` (Q4.7-Б1, пилот P6/P9 PASS). Без экономики 0014–0022 работает (проверено на цепочке Production) | `0023_account_deletion.down.sql` |
-| `migrations/0024_account_deletion_reauth.sql` | 0023 | подтверждение «сейчас» перед удалением: пароль или одноразовый код (challenge) | `0024_account_deletion_reauth.down.sql` |
-| `migrations/0027_account_deletion_coverage.sql` | 0023, 0024 | защита удаления на **всех** таблицах людей во всех прикладных схемах, найденных по структуре (сейчас добавляет `risk_internal.heads/objects/operations`); `account_deletion_protect_all()` для будущих таблиц; `account_deletion_coverage()` — список нарушений: колонка владельца без защиты (или с выключенной), таблица без колонки владельца, без RLS, без каскада, bucket вне списка удаления (пустой = порядок). Данных не меняет. Постусловие откатывает всё, если что-то не покрыто | `0027_account_deletion_coverage.down.sql` — снимает только свои триггеры и функции |
 | `migrations/0034_journal_revisions.sql` | 0004, 0005 (от `0014`–`0033` не зависит) | номер версии у записей журнала: правка со старой версии не перезаписывает подтверждённую; переключатель `user_features.journal_revision_required` на аккаунт, выключен (`docs/journal-02-revisions-proposal.md`) | `0034_journal_revisions.down.sql`: записи остаются; откажется, пока переключатель у кого-то включён |
-| `migrations/0035_companion_records.sql` | 0004 (от остальных не зависит) | новая таблица `companion_records`: напоминания, календарь, будильники и облик помощника на всех устройствах; своя запись только хозяину, версия строки от сервера (`docs/companion-09.md`) | `0035_companion_records.down.sql`: удаляет облачную копию, записи на устройствах остаются |
 
 Перед `0023` (в ней и в `0024` нет `lock_timeout`): применять в тихое время; только чтение — `SELECT pid, state, xact_start FROM pg_stat_activity WHERE xact_start < now() - interval '1 minute'` должно вернуть пусто. Порядок применения: `0023` → проверка → `0024` → проверка → `0027` → проверка (`SELECT * FROM public.account_deletion_coverage()` пусто). Флаг `NEXT_PUBLIC_AYRA_ACCOUNT_DELETION` включается только после этого и после интерфейса F2-B — отдельным решением владельца.
 
 `0034`: `lock_timeout` 5 с есть; сегодняшнее приложение работает с ней без изменений. После применения — `supabase/checks/0034_status.sql`. Переключатель включается только после выпуска приложения JOURNAL-03, сначала для аккаунта владельца.
-
-`0035`: только новая таблица, `lock_timeout` 5 с есть; приложение работает и до неё, и после. После применения — `supabase/checks/0035_status.sql`.
