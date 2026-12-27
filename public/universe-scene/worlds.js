@@ -43,19 +43,15 @@ export function bakeSky(renderer, lite) {
   const s = new T.Scene(), c = new T.Camera(); s.add(q);
   renderer.setRenderTarget(rt); renderer.render(s, c); renderer.setRenderTarget(null);
   U.env.value = rt.texture;
-  const dome = new T.Mesh(new T.SphereGeometry(400, 48, 32), new T.ShaderMaterial({ uniforms: { env: U.env }, side: T.BackSide, depthWrite: false,
-    vertexShader: `varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);}`,
-    fragmentShader: `varying vec3 d;uniform sampler2D env;void main(){vec3 n=normalize(d);gl_FragColor=texture2D(env,vec2(atan(n.z,n.x)/6.2831853+.5,asin(n.y)/3.1415927+.5),0.);}` }));
-  dome.frustumCulled = false; dome.renderOrder = -10; return dome;
 }
 
 export function buildSpace(lite) {
   const g = new T.Group(), L = [];
-  for (let i = 0; i < (lite ? 2600 : 5200); i++) {
-    const d = V(rnd() - .5, rnd() - .5, rnd() - .5).normalize().multiplyScalar(190 + rnd() * 120), b = rnd();
-    L.push({ p: d.toArray(), s: b > .985 ? 1.5 : b > .9 ? .75 : .42, c: (rnd() < .6 ? star : lav).toArray() });
-  }
-  g.add(cloud(L));
+  // космическая пыльца: висит в пространстве вокруг зрителя и плывёт; где бы ни была камера, пыльца рядом
+  const B = lite ? 26 : 34, col = new T.Color(), ice = C('#9CCBFF'), rose = C('#E9A8FF');
+  for (let i = 0; i < (lite ? 3600 : 10500); i++) { const e = rnd(), b = rnd(); col.copy(e < .34 ? lav : e < .62 ? ice : e < .86 ? star : rose); L.push({ p: [rnd() * B, rnd() * B, rnd() * B], s: b > .985 ? .055 : b > .85 ? .024 : .013, c: col.toArray() }); }
+  const mote = cloud(L, { near: 4, u: { eye: { value: V(0, 0, 0) } }, gl: 'uniform vec3 eye;', move: `{vec3 w=position+vec3(t*.10,.35*sin(t*.11+s.y*40.),t*.05+.3*sin(t*.13+s.y*23.));p=eye+mod(w-eye,${B}.)-${B / 2}.;vec3 d=abs(p-eye)/${B / 2}.;A=.95*smoothstep(1.,.62,max(d.x,max(d.y,d.z)))*smoothstep(-4.7,-3.6,p.y);}` });
+  mote.frustumCulled = false; g.add(mote); g.userData.eye = mote.userData.u.eye.value;
   // пыль вокруг Кристалла
   const D = [];
   for (let i = 0; i < (lite ? 1300 : 2800); i++) D.push({ p: [1.9 + Math.pow(rnd(), 1.7) * 9, (rnd() - .5) * 7, rnd() * 6.283], s: rnd() > .96 ? .05 : .018, c: (rnd() < .4 ? star : lav).toArray() });
