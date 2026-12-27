@@ -8,6 +8,7 @@ import { U, H, buildCrystal, buildOrbit, anchorOf, noise3D } from './crystal.js'
 import { bakeSky, buildSpace, buildNerves, buildWorlds, buildAvatar, buildSpark } from './worlds.js';
 import { buildWarp } from './warp.js';
 import { buildTunnel } from './tunnel.js';
+import { createSound } from './sound.js';
 import { AGENTS, WORLDS, STATS, titleFor, xpNext, EN, L } from './data.js';
 
 // Сцена живёт сама по себе или внутри сайта AYRA Trading (?host=1): тогда вход и персонаж приходят от сайта.
@@ -24,7 +25,7 @@ const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), ease = x =>
 
 // подписи страницы на языке зрителя
 document.documentElement.lang = EN ? 'en' : 'ru';
-if (EN) { for (const [i, t] of [['grow', 'Growth'], ['open', 'Open'], ['snd', 'Sound'], ['exit', 'To the site']]) $(i).textContent = t; $('go').placeholder = 'Where to?'; $('go').ariaLabel = 'Where to?'; $('x').ariaLabel = 'Close'; $('logo').ariaLabel = 'AYRA'; $('team').ariaLabel = 'AYRA team'; $('tabs').ariaLabel = 'Places of the Universe'; $('gl').ariaLabel = 'The three-dimensional AYRA Universe. Drag to turn, scroll or pinch to zoom.'; $('there').firstElementChild.textContent = 'This is how the site unfolds. Here it is a picture of the page, the real one opens on the site.'; $('home').textContent = 'Back to the Universe'; $('live').textContent = 'Open the test version'; $('fail').firstChild.textContent = '3D could not start on this device. Try the latest Chrome or Safari.'; }
+if (EN) { for (const [i, t] of [['grow', 'Growth'], ['open', 'Open'], ['exit', 'To the site']]) $(i).textContent = t; $('go').placeholder = 'Where to?'; $('go').ariaLabel = 'Where to?'; $('x').ariaLabel = 'Close'; $('logo').ariaLabel = 'AYRA'; $('team').ariaLabel = 'AYRA team'; $('tabs').ariaLabel = 'Places of the Universe'; $('gl').ariaLabel = 'The three-dimensional AYRA Universe. Drag to turn, scroll or pinch to zoom.'; $('there').firstElementChild.textContent = 'This is how the site unfolds. Here it is a picture of the page, the real one opens on the site.'; $('home').textContent = 'Back to the Universe'; $('live').textContent = 'Open the test version'; $('fail').firstChild.textContent = '3D could not start on this device. Try the latest Chrome or Safari.'; }
 if (HOST) { document.body.classList.add('host'); $('exit').hidden = false; $('exit').onclick = () => tell('exit'); }
 
 // ---------- память одного зрителя
@@ -242,16 +243,9 @@ function labels(dt) {
   { const [x, y] = scr(spark.userData.head); place(mT, x - mT.el.offsetWidth / 2, y + 8, mine ? 1 : 0, dt); }
 }
 
-// ---------- звук: тихий гул Вселенной
-let AC, master;
-$('snd').onclick = () => {
-  const on = $('snd').getAttribute('aria-pressed') !== 'true'; $('snd').setAttribute('aria-pressed', on);
-  if (!AC) try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0; const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.connect(master); master.connect(AC.destination);
-    [55, 82.4, 110.3, 164.6].forEach((f, i) => { const o = AC.createOscillator(), g = AC.createGain(), l = AC.createOscillator(), lg = AC.createGain(); o.type = i ? 'sine' : 'triangle'; o.frequency.value = f; g.gain.value = .11 / (i + 1); l.frequency.value = .05 + i * .03; lg.gain.value = .05 / (i + 1); l.connect(lg).connect(g.gain); o.connect(g).connect(lp); o.start(); l.start(); });
-  } catch { return; }
-  AC.resume(); master.gain.setTargetAtTime(on ? .5 : 0, AC.currentTime, .8);
-};
-function chime(v) { if (!AC || $('snd').getAttribute('aria-pressed') !== 'true') return; const n = 330 * 2 ** ([0, 7, 3, 5, 10, 12, 8, 15][Math.max(0, tabs.findIndex(t => t[0] === v))] / 12); [1, 2.01, 3].forEach((m, i) => { const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime; o.frequency.value = n * m; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.05 / (i + 1), t + .05); g.gain.exponentialRampToValueAtTime(.0001, t + 2.6); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + 2.7); }); }
+// ---------- звук: включён всегда, значок выключает (sound.js)
+const sound = createSound($('snd'), { on: L('Включить звук', 'Turn the sound on'), off: L('Выключить звук', 'Turn the sound off') });
+function chime(v) { sound.chime(tabs.findIndex(t => t[0] === v)); }
 
 // ---------- переход в мир: портал → тоннель времени → сайт раскрывается
 const clamp01 = x => Math.max(0, Math.min(1, x)), back = x => { const q = clamp01(x) - 1; return 1 + 2.4 * q ** 3 + 1.4 * q ** 2; };
@@ -260,7 +254,7 @@ function enterWorld(key) {
   if (calm) { // без движения: сразу сайт
     S.warp = { w, calm: true }; hide(); document.body.classList.add('warp'); tell('enter'); if (!HOST) { prepareSite(); openSite(); arrive(); } return;
   }
-  if (S.k < 1) S.k = 1; hide(); tell('warp'); whoosh(); document.body.classList.add('warp');
+  if (S.k < 1) S.k = 1; hide(); tell('warp'); sound.flight(); document.body.classList.add('warp');
   const g = worlds.find(o => o.userData.w === w).userData.gate, a = cam.position.clone().sub(w.v), len = a.length(); a.normalize();
   const b = a.clone().applyAxisAngle(V(0, 1, 0), .62).add(V(0, .20, 0)).normalize(); g.aim(b); g.G.visible = true;
   S.warp = { w, g, a, b, len, l: S.look.clone(), t: 0, d: 0, s: 0, full: 0, out: 0, ready: false }; warp.enabled = true; S.vy = S.vp = 0;
@@ -283,7 +277,7 @@ function warpFrame(dt) {
   if (fly >= 1 && !q.full) { q.full = t; u.mx.value = 1; u.dash.value = 0; seen.enabled = clean.enabled = false; tell('enter'); }
   const min = calm ? .2 : 3.1; // столько летим; если сайт ещё грузится — летим дольше
   if (q.full && !q.go && t - q.full > min - .7 && (q.ready || t - q.full > 14)) q.go = t;
-  if (q.go) { u.light.value = damp(u.light.value, 1, 1.6, dt); if (t - q.go > .7) { if (!q.out) { document.body.classList.add('through'); tell('opening'); if (!HOST) openSite(); } q.out += dt / 1.75; const e = q.out; last.uniforms.ex.value = .012 + 1.75 * (.12 * e + .88 * e ** 2.7); if (e >= 1) arrive(); } }
+  if (q.go) { u.light.value = damp(u.light.value, 1, 1.6, dt); if (t - q.go > .7) { if (!q.out) { document.body.classList.add('through'); tell('opening'); sound.fade(); if (!HOST) openSite(); } q.out += dt / 1.75; const e = q.out; last.uniforms.ex.value = .012 + 1.75 * (.12 * e + .88 * e ** 2.7); if (e >= 1) arrive(); } }
 }
 function arrive() { S.warp.done = true; document.body.classList.add('there'); tell('done'); }
 // Возвращение с сайта: он свернулся в огонёк, огонёк стал душой камня, и от него во все стороны открывается Вселенная
@@ -291,7 +285,7 @@ function kindle() { if (calm) { S.wake = 1; return; } S.wake = .32; S.rv = 0; S.
 function backHome() { // только в примере: сайт — это снимок, поэтому сворачиваем его здесь же
   document.body.classList.add('fold'); setTimeout(() => {
     S.warp?.g?.reset(); S.warp = null; bloom.strength = glow; warp.enabled = false; seen.enabled = clean.enabled = true; last.uniforms.ex.value = 0; warp.uniforms.mx.value = warp.uniforms.dash.value = warp.uniforms.light.value = 0; cam.fov = FOV; cam.updateProjectionMatrix();
-    document.body.classList.remove('warp', 'through', 'there', 'fold'); document.body.classList.add('lit'); setTimeout(() => document.body.classList.remove('lit'), 1000); $('site').hidden = true; S.view = ''; S.from = null; S.yaw = S.pit = 0; S.zoom = 1; go('core'); cam.position.copy(S.fit.p); S.ws = 0; kindle(); lastT = performance.now(); requestAnimationFrame(loop);
+    document.body.classList.remove('warp', 'through', 'there', 'fold'); document.body.classList.add('lit'); setTimeout(() => document.body.classList.remove('lit'), 1000); $('site').hidden = true; sound.back(); S.view = ''; S.from = null; S.yaw = S.pit = 0; S.zoom = 1; go('core'); cam.position.copy(S.fit.p); S.ws = 0; kindle(); lastT = performance.now(); requestAnimationFrame(loop);
   }, calm ? 0 : 680);
 }
 // Пример без сайта: в конце тоннеля раскрывается снимок настоящей страницы
@@ -300,13 +294,6 @@ function prepareSite() {
   document.querySelectorAll('#site i').forEach(i => { i.style.backgroundImage = `url(${img.src})`; });
 }
 function openSite() { $('site').hidden = false; }
-function whoosh() {
-  if (!AC || $('snd').getAttribute('aria-pressed') !== 'true') return; const t = AC.currentTime, n = AC.createBufferSource(), b = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate), d = b.getChannelData(0), f = AC.createBiquadFilter(), g = AC.createGain(), o = AC.createOscillator(), og = AC.createGain();
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; n.buffer = b; n.loop = true; f.type = 'bandpass'; f.Q.value = 1.1; f.frequency.setValueAtTime(140, t); f.frequency.exponentialRampToValueAtTime(2600, t + 3.4); f.frequency.exponentialRampToValueAtTime(300, t + 7.4);
-  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.32, t + 2.4); g.gain.setValueAtTime(.32, t + 5); g.gain.exponentialRampToValueAtTime(.0001, t + 7.6); n.connect(f).connect(g).connect(AC.destination); n.start(t); n.stop(t + 7.7);
-  o.frequency.setValueAtTime(38, t); o.frequency.exponentialRampToValueAtTime(120, t + 3.2); o.frequency.exponentialRampToValueAtTime(34, t + 7.4); og.gain.setValueAtTime(.0001, t); og.gain.exponentialRampToValueAtTime(.35, t + 2.6); og.gain.exponentialRampToValueAtTime(.0001, t + 7.6); o.connect(og).connect(AC.destination); o.start(t); o.stop(t + 7.7);
-}
-
 // ---------- кадр
 S.look = V(0, 0, 0); let time = 0;
 function frame(dt) {
@@ -348,7 +335,7 @@ function loop(now) {
   // если устройству тяжело — плавно снижаем чёткость
   if (raw < .5 && now > 2500 && !S.warp) { slow += raw; if (++cnt === 50) { const m = slow / 50; if (m > .036 && dpr > 1.25) { dpr = Math.max(1.25, dpr * .86); size(); } slow = cnt = 0; } }
 }
-window.__ayra = { enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
+window.__ayra = { sound, enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
 // шейдеры готовятся в фоне, чтобы интерфейс не замирал
 renderer.setRenderTarget(comp.renderTarget1);
 renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { renderer.setRenderTarget(null); lastT = performance.now(); requestAnimationFrame(loop); requestAnimationFrame(() => tell('shown')); });
