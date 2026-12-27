@@ -8,6 +8,7 @@ import {
   ACCENT_IDS, ACCENTS, CLOSED, COMPANION_LIVELY, COMPANION_MANNERS, COMPANION_OFTEN, DEFAULT_WINDOW, EDGES, PAGES, RINGS, STEPS, type Closed, type CompanionLively, type CompanionManner, type CompanionOften, type CompanionSettings, type CompanionWindow, type Edge, type Page, type Ring, type Step,
 } from "@/lib/companion/model";
 import { EMPTY_DESK } from "@/lib/companion/desk";
+import { moreMessages } from "@/lib/companion/more-messages";
 import { setMute } from "@/lib/companion/nudges";
 import { speak } from "@/lib/companion/speech";
 import { CompanionLook } from "./CompanionLook";
@@ -22,7 +23,7 @@ export function SettingsPages(props: PageProps & { tab: SettingTab }) {
   const { t, w, store, facts, go, tab } = props;
   const { lang, showToast } = useApp();
   const s = t.settings, n = w.settings, { settings, state, update, updateState, updateWindow, updateDesk } = store, win = settings.win;
-  const [sure, setSure] = useState(false);
+  const [sure, setSure] = useState(false), [sureOff, setSureOff] = useState(false), off = moreMessages(lang).off;
   const check = (ok: boolean) => { if (!ok) showToast(t.look.failed); return ok; };
   const save = (patch: Partial<CompanionSettings>) => check(update(patch));
   const put = (patch: Partial<CompanionWindow>) => check(updateWindow(patch));
@@ -48,7 +49,6 @@ export function SettingsPages(props: PageProps & { tab: SettingTab }) {
           <Toggle label={n.chat} description={n.chatHint} checked={settings.chat} onChange={(chat) => save({ chat })} />
           <Toggle label={s.quiet} description={s.quietHint} checked={state.mute === facts.day} onChange={(on) => check(updateState((x) => setMute(x, facts.day, on)))} />
           <Toggle label={s.aloud} description={s.aloudHint} checked={settings.aloud} onChange={(aloud) => { if (save({ aloud }) && aloud) speak(t.cheer[0], lang); }} />
-          <Toggle label={s.on} description={s.onHint} checked={settings.on} onChange={(on) => save({ on })} />
         </div>
       )}
       {tab === "window" && (
@@ -82,6 +82,10 @@ export function SettingsPages(props: PageProps & { tab: SettingTab }) {
           <ChipButton onClick={() => { if (!sure) return setSure(true); setSure(false); if (check(updateDesk(() => EMPTY_DESK))) showToast(n.wiped); }} className={sure ? "text-danger" : ""}>{sure ? n.wipeSure : n.wipe}</ChipButton>
         </div>
       )}
+      <div className={cn(block, "space-y-2")} data-testid="companion-off">
+        <ChipButton onClick={() => { if (settings.on) { if (!sureOff) return setSureOff(true); setSureOff(false); if (save({ on: false })) { showToast(off.done); props.leave(); } } else if (save({ on: true })) showToast(off.back); }} className={sureOff ? "text-danger" : ""}>{settings.on ? (sureOff ? off.sure : off.button) : off.wake}</ChipButton>
+        <p className="text-xs text-mu">{off.hint}</p>
+      </div>
     </div>
   );
 }

@@ -22,7 +22,7 @@ export const companionRu = {
   sizes: { s: "Маленький", m: "Средний", l: "Большой" } satisfies Record<CompanionSize, string>,
   look: { title: "Помощник", hint: "Выбери, кто будет рядом с тобой. Он стоит рядом с твоим персонажем и на всех страницах.", character: "Персонаж", color: "Цвет", wear: "Аксессуар", name: "Имя", namePlaceholder: "Как его зовут", size: "Размер", more: "Характер и напоминания", saved: "Сохраняется сразу на этом устройстве", failed: "Не удалось сохранить на этом устройстве" },
   settings: {
-    on: "Показывать на страницах", onHint: "Если выключить, помощник останется в профиле", talks: "Сам напоминает", talksHint: "Пока включён режим фокуса, он молчит",
+    on: "Показывать на страницах", onHint: "Выключенный помощник не появляется на страницах и молчит", talks: "Сам напоминает", talksHint: "Пока включён режим фокуса, он молчит",
     often: "Как часто", manner: "Как говорит", aloud: "Говорить вслух", aloudHint: "Голосом твоего браузера", quiet: "Сегодня тихо", quietHint: "Останутся только твои напоминания",
   },
   often: { rare: "Редко", normal: "Обычно", often: "Чаще" } satisfies Record<CompanionOften, string>,
@@ -57,7 +57,7 @@ export const companionRu = {
   reasons: { setup_incomplete: "Сетап не завершён", outside_session: "Вне сессии", risk_limit: "Лимит риска", news: "Новости", emotional_state: "Состояние", plan_not_matching: "Не по плану", other: "Другое" } satisfies Record<NoTradeReason, string>,
   reminders: { title: "Свои напоминания", empty: "Пока пусто. Напиши, о чём напомнить, и время.", text: "О чём напомнить", placeholder: "Например, разобрать сделки", time: "Время", days: "Дни", everyDay: "Каждый день", add: "Добавить", remove: "Удалить", done: "Готово на сегодня", limit: "Можно хранить до {n} напоминаний", siteOnly: "Напоминаю, пока открыт сайт." },
   weekdays: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
-  actions: { done: "Готово", later: "Позже", gate: "Перед сделкой", plan: "Открыть план", trades: "К сделкам", quests: "К заданиям", market: "Календарь", panel: "Познакомиться", account: "К счетам", look: "Сменить облик", tick: "Готово", calendar: "Календарь", pause: "Пауза", wrap: "Закрыть день", week: "Итог недели" } satisfies Record<NudgeAction, string>,
+  actions: { done: "Готово", later: "Позже", gate: "Перед сделкой", plan: "Открыть план", trades: "К сделкам", quests: "К заданиям", market: "Календарь", panel: "Познакомиться", account: "К счетам", look: "Сменить облик", tick: "Готово", calendar: "Календарь", pause: "Пауза", wrap: "Закрыть день", week: "Итог недели", brief: "Показать сводку", move: "На сегодня", moveall: "Перенести на завтра", drop: "Уже не нужно", off: "Не показывать" } satisfies Record<NudgeAction, string>,
   /** Friend, mentor, coach, analyst. */
   say: {
     ...entrySayRu,
@@ -92,7 +92,7 @@ export const companionEn: typeof companionRu = {
   locked: "Opens at level {level}",
   sizes: { s: "Small", m: "Medium", l: "Large" },
   look: { title: "Companion", hint: "Choose who stays by your side. It stands next to your character and on every page.", character: "Character", color: "Colour", wear: "Accessory", name: "Name", namePlaceholder: "What is it called", size: "Size", more: "Character and reminders", saved: "Saved at once on this device", failed: "Could not save on this device" },
-  settings: { on: "Show on pages", onHint: "When off, the companion stays in your profile", talks: "Speaks first", talksHint: "It stays silent while focus mode is on", often: "How often", manner: "How it speaks", aloud: "Speak aloud", aloudHint: "With your browser's voice", quiet: "Quiet today", quietHint: "Only your own reminders remain" },
+  settings: { on: "Show on pages", onHint: "When off, the companion is not on the pages and stays silent", talks: "Speaks first", talksHint: "It stays silent while focus mode is on", often: "How often", manner: "How it speaks", aloud: "Speak aloud", aloudHint: "With your browser's voice", quiet: "Quiet today", quietHint: "Only your own reminders remain" },
   often: { rare: "Rarely", normal: "Normally", often: "More often" },
   manners: { friend: "Friend", mentor: "Mentor", coach: "Coach", analyst: "Analyst" },
   now: {
@@ -125,7 +125,7 @@ export const companionEn: typeof companionRu = {
   reasons: { setup_incomplete: "Setup incomplete", outside_session: "Outside the session", risk_limit: "Risk limit", news: "News", emotional_state: "State", plan_not_matching: "Not in the plan", other: "Other" },
   reminders: { title: "Your reminders", empty: "Nothing yet. Write what to remind you of and when.", text: "Remind me to", placeholder: "For example, review the trades", time: "Time", days: "Days", everyDay: "Every day", add: "Add", remove: "Remove", done: "Done for today", limit: "You can keep up to {n} reminders", siteOnly: "I remind you while the site is open." },
   weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-  actions: { done: "Done", later: "Later", gate: "Before a trade", plan: "Open the plan", trades: "To trades", quests: "To quests", market: "Calendar", panel: "Get to know", account: "To accounts", look: "Change the look", tick: "Done", calendar: "Calendar", pause: "Pause", wrap: "Close the day", week: "Week result" },
+  actions: { done: "Done", later: "Later", gate: "Before a trade", plan: "Open the plan", trades: "To trades", quests: "To quests", market: "Calendar", panel: "Get to know", account: "To accounts", look: "Change the look", tick: "Done", calendar: "Calendar", pause: "Pause", wrap: "Close the day", week: "Week result", brief: "Show the briefing", move: "To today", moveall: "Move to tomorrow", drop: "No longer needed", off: "Do not show" },
   say: {
     ...entrySayEn,
     hello: ["Hi {name}! I am {me}. I will remind you of the plan and compare trades with your rules.", "Hello {name}. I am {me}. I will help you keep to the plan you made.", "{name}, hi! I am {me}. Let us keep your rhythm together.", "Hi {name}. I am {me}. I watch the plan, limits and news from your own data."],

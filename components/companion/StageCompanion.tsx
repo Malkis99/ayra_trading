@@ -16,6 +16,7 @@ export function StageCompanion({ size, onOpen }: { size?: number; onOpen?: () =>
   const { gameState } = useGame();
   const { settings } = useCompanion();
   const t = companionMessages(lang);
+  if (!settings.on && !size) return null; // turned off: not on the stage either
   return (
     <button type="button" onClick={() => { onOpen?.(); openCompanion("now"); }} aria-haspopup="dialog" aria-label={`${t.open}: ${companionName(t, settings)}`} title={companionName(t, settings)} data-testid={size ? "companion-small" : "stage-companion"} style={size ? { width: size } : undefined}
       className="w-[clamp(64px,19%,118px)] shrink-0 rounded-2xl transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi motion-safe:hover:scale-105">

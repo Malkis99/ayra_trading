@@ -17,7 +17,7 @@ import { todaysQuests } from "@/lib/quests-view";
 import { addDaysToKey, dayKeyInZone, mondayOfKey, weekdayOfKey } from "@/lib/day-key";
 import { resultDay } from "@/lib/journal/overview";
 import { displayTimeZone } from "@/lib/time-zone";
-import type { CompanionDesk } from "./desk";
+import { leftOver, unfinished, type CompanionDesk } from "./desk";
 import type { NudgeFacts } from "./nudges";
 import { planStreak, type Pulse } from "./reactions";
 import { useCompanionNews, type NewsStatus } from "./use-news";
@@ -75,6 +75,7 @@ export function useCompanionFacts(enabled: boolean, desk?: CompanionDesk, owner?
     const names = dict.market.calendar.own.events as Record<string, string>;
     const timed = events.map((e) => ({ id: e.id, title: (e.code && names[e.code]) || e.title, at: Date.parse(e.starts_at), country: e.country, previous: e.previous }));
     const later = (desk?.days[addDaysToKey(day, 1)] ?? []).filter((e) => !e.done);
+    const undone = unfinished(desk, day), old = leftOver(desk, day)[0];
     const near = timed.map((e) => ({ title: e.title, minutes: Math.round((e.at - now) / 60_000) })).filter((e) => e.minutes >= -30).sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0] ?? null;
     return {
       now, day, zone, minute: h * 60 + m, weekday: weekdayOfKey(day), trading: isForexOpen(now) && !gameState.isRestDay, rest: gameState.isRestDay,
@@ -82,7 +83,7 @@ export function useCompanionFacts(enabled: boolean, desk?: CompanionDesk, owner?
       unreviewed: trades.filter((t) => t.status === "closed" && t.closedAt && now - Date.parse(t.closedAt) < 48 * 3_600_000 && !isTradeReviewed(t)).length,
       questsOpen: open.length, questsTotal: quests.length, questsDone: quests.filter((q) => gameState.completedQuestsToday[q.id]).length,
       limitPct: limits.length ? Math.max(...limits) : null, session: next, openSessions, sessionIds: openSessions.map((s) => s.id),
-      entries: (desk?.days[day] ?? []).filter((e) => e.at && !e.done), tomorrow: later.length ? { n: later.length, text: later[0].text } : null, newsList: timed.filter((e) => e.at > now - 3_600_000),
+      entries: (desk?.days[day] ?? []).filter((e) => e.at && !e.done), undone: undone.length ? { n: undone.length, text: undone[0].text } : null, old: old ? { id: old.entry.id, day: old.day, back: old.back, text: old.entry.text } : null, brief: true, tomorrow: later.length ? { n: later.length, text: later[0].text } : null, newsList: timed.filter((e) => e.at > now - 3_600_000),
       news: timed.filter((e) => e.at > now)[0] ?? null, nearNews: near, newsStatus,
       week: { monday, closed: trades.filter((t) => t.status === "closed" && resultDay(t, timezone) >= monday && resultDay(t, timezone) <= journalDay).length },
       tradesToday: tradesOf(trades, journalDay, timezone).length,
