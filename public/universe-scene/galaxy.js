@@ -8,7 +8,7 @@ const C = c => new T.Color(c), PAL = {
   base: ['#2A1322', '#0D0F20'], body: ['#BC6F84', '#64678F'], lit: ['#FFE1D3', '#D3D6F3'], dust: ['#EC96A2', '#979AC9'] };
 const G2 = k => PAL[k].map(C);
 // она лежит далеко под островом: сюда стекает свет AYRA
-export const DEEP = { x: 0, y: -52, z: -20, s: 3.4 };
+export const DEEP = { x: 0, y: -57, z: 0, s: 3.4 };
 const TURN = .011, WIND = 2.75; // скорость вращения и закрутка рукавов
 
 // общий изгиб рукавов: по нему идут и свет, и звёзды

@@ -63,7 +63,7 @@ export function buildSpace(lite) {
 // Нервы света от нижней вершины к мирам
 export function buildNerves(lite, wake) {
   const p = [], a = [], n = lite ? 9 : 18, K = 60;
-  for (const w of WORLDS) for (let i = 0; i < n; i++) {
+  for (const w of WORLDS.filter(w => w.enter)) for (let i = 0; i < n * 3; i++) {
     const e = w.v, s = .9, j = () => (rnd() - .5);
     const c = new T.CubicBezierCurve3(V(0, -H * .99, 0), V(j() * .5, -H - 2.2 + j() * .6, j() * .5), V(e.x * .55 + j() * 5, -4.7 + j() * 1.1, e.z * .55 + j() * 5), V(e.x + j() * s, e.y + j() * s, e.z + j() * s)).getPoints(K), sd = rnd();
     for (let k = 0; k < K; k++) { p.push(...c[k].toArray(), ...c[k + 1].toArray()); a.push(k / K, sd, (k + 1) / K, sd); }
@@ -76,16 +76,6 @@ const halo = r => new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ .
     vertexShader: `uniform float r;varying vec2 v;void main(){v=position.xy*3.6;vec4 m=modelViewMatrix*vec4(0.,0.,0.,1.);m.xy+=v*r*length(modelMatrix[0].xyz);gl_Position=projectionMatrix*m;}`,
     fragmentShader: `varying vec2 v;void main(){float d=length(v);float g=exp(-max(d-1.,0.)*5.5)*smoothstep(.9,1.02,d)*smoothstep(1.8,1.,d);gl_FragColor=vec4(vec3(.34,.20,.90)*g*.24,1.);}` }));
 // Тело планеты: тёмное стекло с атмосферой
-function body(r, o = {}) {
-  const m = new T.Mesh(new T.SphereGeometry(r, 64, 48), new T.ShaderMaterial({ uniforms: { t: U.t, k: { value: o.k ?? 1 }, q: { value: o.q ?? 3 } },
-    vertexShader: `varying vec3 n,w,o;void main(){o=position;n=normalize(mat3(modelMatrix)*normal);w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
-    fragmentShader: `varying vec3 n,w,o;uniform float t,k,q;${noise}void main(){vec3 v=normalize(cameraPosition-w),N=normalize(n);float f=pow(1.-clamp(dot(N,v),0.,.999),2.6),l=max(dot(N,normalize(-w)),0.);
-      vec3 d=normalize(o)*q;float s=fb(d+4.),r=clamp(1.-abs(2.*fb(d*1.7+s*2.4+9.)-1.),0.,1.);
-      vec3 c=vec3(.007,.003,.026)+vec3(.085,.030,.36)*smoothstep(.36,.72,s)*(.28+1.2*l)+vec3(.42,.26,1.)*l*l*l*.55;
-      c+=vec3(.50,.30,1.)*pow(r,9.)*(.55+.45*sin(t*.5+s*14.))*1.15;c+=vec3(.50,.34,1.)*f*(.45+1.4*l)*k;gl_FragColor=vec4(c*.6,1.);}` }));
-  const G = new T.Group(); G.add(m, halo(r)); return G;
-}
-const skin = (r, n, s = .03, f) => { const L = []; for (let i = 0; i < n; i++) { const y = 1 - 2 * (i + .5) / n, a = i * 2.399963, q = Math.sqrt(1 - y * y), d = [Math.cos(a) * q, y, Math.sin(a) * q]; const k = f ? f(d, i) : 1; if (k > 0) L.push({ p: d.map(x => x * r), s: s * (.6 + rnd() * .8) * k, c: (rnd() < .25 ? star : rnd() < .5 ? lav : vio).toArray() }); } return L; };
 const ring = (r, n = 200) => { const p = [], a = []; const sd = rnd(); for (let i = 0; i < n; i++) for (const k of [i, i + 1]) { const x = k / n * 6.28318; p.push(Math.cos(x) * r, 0, Math.sin(x) * r); a.push(k / n, sd); } return [p, a]; };
 const one = { value: 1 };
 const loopLine = (p, a, c, b) => { const m = flowLines(p, a, one, b, c, 1); m.material.fragmentShader = m.material.fragmentShader.replace('*(1.-.75*v.x)*smoothstep(0.,.04,v.x+.02)*mix(1.,pow(clamp(1.-v.x,0.,1.),2.5)*1.5,fade)', '').replace('v.x*.8', 'v.x'); return m; };
@@ -107,49 +97,9 @@ const make = {
     sp.add(cloud(D, { move: '{float r=position.x,a=position.z+t*.16/r;p=vec3(cos(a)*r,position.y+.05*sin(a*5.+t*.3+r*3.),sin(a)*r);A=.35+.65*pow(.5+.5*sin(a*3.+r*4.-t*.12),2.);}' }));
     let was = 0; g.userData.tick = t => { const dt = Math.min(.1, Math.max(0, t - was)); was = t; gate.calm += ((gate.G.visible ? 0 : 1) - gate.calm) * Math.min(1, dt * 3); core.rotation.y += dt * .09 * gate.calm; turn.value += dt * (.075 + .5 * gate.u.pull.value); core.userData.over.forEach(o => { o.visible = gate.u.po.value < .05; }); }; return g; // планета вправо, свечи влево
   },
-  academy() {
-    const g = new T.Group(); g.add(body(.95, { k: 1.4 }), cloud(skin(.98, 900, .028)));
-    const rs = [], per = [13, 13, 13, 13, 13, 12];
-    per.forEach((n, i) => {
-      const r = 1.55 + i * .3, q = new T.Group(); q.rotation.set(.35 + i * .52, i * .9, .2 * i);
-      for (const d of [0, .025]) q.add(loopLine(...ring(r + d), '#A38AE6', .85));
-      const L = [];
-      for (let k = 0; k < n; k++) { const a = k / n * 6.28318, on = (k === 2 || k === 7); L.push({ p: [Math.cos(a) * r, 0, Math.sin(a) * r], s: on ? .34 : .085, c: (on ? star : vio).toArray() }); if (on) L.push({ p: [Math.cos(a) * r, 0, Math.sin(a) * r], s: .95, c: vio.clone().multiplyScalar(.6).toArray() }); }
-      q.add(cloud(L)); g.add(q); rs.push(q);
-    });
-    g.userData.tick = t => rs.forEach((q, i) => { q.rotation.y = i * .9 + t * (.05 + .015 * i) * (i % 2 ? -1 : 1); }); return g;
-  },
-  community() {
-    const g = new T.Group(), sp = new T.Group(), c = []; g.add(sp);
-    for (let i = 0; i < 11; i++) { const y = 1 - 2 * (i + .5) / 11, a = i * 2.4, q = Math.sqrt(1 - y * y), r = i === 5 ? .82 : .3 + ((i * 37) % 10) / 26, d = i === 5 ? V(0, 0, 0) : V(Math.cos(a) * q, y * .72, Math.sin(a) * q).multiplyScalar(2.15 + (i % 3) * .3);
-      c.push([d, r]); const is = new T.Group(); is.position.copy(d); is.add(body(r, { q: 3 + i % 3, k: 1.3 }), cloud(skin(r * 1.03, 240 + r * 900, .03, v => (Math.sin(v[0] * 5 + i) + Math.sin(v[1] * 6) + Math.sin(v[2] * 5)) > .1 ? 1.2 : 0))); sp.add(is); }
-    const p = [], a = [];
-    for (let i = 0; i < 11; i++) for (let j = i + 1; j < 11; j++) { const D = c[i][0].distanceTo(c[j][0]); if (D > 2.65) continue;
-      for (let m = 0; m < 3; m++) { const mid = c[i][0].clone().add(c[j][0]).multiplyScalar(.5); mid.addScaledVector(mid.clone().normalize(), .5 + m * .18); const cv = new T.QuadraticBezierCurve3(c[i][0], mid, c[j][0]).getPoints(30), sd = rnd(); for (let k = 0; k < 30; k++) { p.push(...cv[k].toArray(), ...cv[k + 1].toArray()); a.push(k / 30, sd, (k + 1) / 30, sd); } } }
-    sp.add(loopLine(p, a, '#B7A0FF', .95)); g.userData.tick = t => { sp.rotation.y = t * .06; }; return g;
-  },
-  media() {
-    const g = new T.Group(), p = [], a = [], N = 44, K = 150; g.add(body(1.25, { k: 1.2 }));
-    for (let i = 0; i < N; i++) for (let k = 0; k < K; k++) for (const q of [k, k + 1]) { p.push(q / K * 6.28318, i / N * 2 - 1, i); a.push(q / K, (i % 9) / 9); }
-    const m = loopLine(p, a, '#A88CFF', .75);
-    m.material.vertexShader = `attribute vec2 at;varying vec2 v;uniform float t;void main(){v=at;float x=position.x,y=position.y;
-      float w=.34*sin(x*2.+t*.35+y*2.6)+.16*sin(x*5.-t*.5+y*5.);float la=y*1.12+w*.55;float r=1.95+.42*sin(x*3.+y*4.+t*.4)*cos(la);
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(vec3(cos(x)*cos(la),sin(la),sin(x)*cos(la))*r,1.);}`;
-    m.frustumCulled = false; g.add(m, cloud(skin(2.55, 420, .035))); g.userData.tick = t => { m.rotation.y = t * .05; }; return g;
-  },
-  home() {
-    const g = new T.Group(), sp = new T.Group(); g.add(sp);
-    const f = d => 1.62 + .22 * (Math.sin(d[0] * 3.1 + 1) * Math.sin(d[1] * 2.7) + Math.sin(d[2] * 4.3 + d[0] * 2)) * .8;
-    const geo = new T.IcosahedronGeometry(1, 9), P = geo.attributes.position; for (let i = 0; i < P.count; i++) { const d = [P.getX(i), P.getY(i), P.getZ(i)], r = f(d); P.setXYZ(i, d[0] * r, d[1] * r, d[2] * r); } geo.computeVertexNormals();
-    const m = body(1); m.children[0].geometry = geo; m.children[1].material.uniforms.r.value = 1.62; m.children[0].material.uniforms.k.value = .55; sp.add(m);
-    const L = skin(1, 2400, .026).map(q => { const l = Math.hypot(...q.p), d = q.p.map(x => x / l), r = f(d) * 1.012; return { ...q, p: d.map(x => x * r) }; }); sp.add(cloud(L));
-    const oct = new T.LatheGeometry([[.0001, 1], [.72, .5], [1, -.05], [.8, -.6]].map(q => new T.Vector2(...q)), 6).toNonIndexed(); oct.computeVertexNormals(); const im = new T.InstancedMesh(oct, new T.ShaderMaterial({ uniforms: { t: U.t }, vertexShader: `varying vec3 n,w;varying float y;void main(){y=position.y;vec4 q=modelMatrix*instanceMatrix*vec4(position,1.);w=q.xyz;n=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*q;}`,
-      fragmentShader: `varying vec3 n,w;varying float y;void main(){vec3 v=normalize(cameraPosition-w);float f=1.-max(dot(normalize(n),v),0.);gl_FragColor=vec4(mix(vec3(.24,.12,.72),vec3(.85,.76,1.),f*.7+.35*max(y,0.))*(.75+f),1.);}` }), 30), o = new T.Object3D();
-    for (let i = 0; i < 30; i++) { const y = 1 - (i + .3) / 30 * 1.25, a = i * 2.4, q = Math.sqrt(Math.max(0, 1 - y * y)), d = [Math.cos(a) * q, y, Math.sin(a) * q], D = V(...d), h = i === 0 ? .62 : .2 + ((i * 53) % 17) / 45; o.quaternion.setFromUnitVectors(V(0, 1, 0), D); o.position.copy(D).multiplyScalar(f(d) + h * .42); o.scale.set(h * .27, h, h * .27); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }
-    sp.add(im); g.userData.level = n => { im.count = n; }; g.userData.tick = t => { sp.rotation.y = t * .06; sp.rotation.z = .12; }; return g;
-  },
 };
-export function buildWorlds(lite, renderer) { return WORLDS.map(w => { const g = make[w.key](lite, renderer); g.position.copy(w.v); g.userData.w = w; return g; }); }
+// Trading — планета, остальные миры — острова (isles.js)
+export function buildWorlds(lite, renderer, sun, isles) { return WORLDS.map(w => { const g = w.enter ? make[w.key](lite, renderer) : isles[w.key](lite, sun); g.position.copy(w.v); g.userData.w = w; return g; }); }
 
 // Персонаж из точек света: тёмная подложка закрывает фон, свет идёт по контуру
 export function buildAvatar() {

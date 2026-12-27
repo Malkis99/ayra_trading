@@ -8,12 +8,15 @@ import { U, H, buildCrystal, buildOrbit, anchorOf, noise3D } from './crystal.js'
 import { bakeSky, buildSpace, buildNerves, buildWorlds, buildAvatar, buildSpark } from './worlds.js';
 import { buildGalaxy } from './galaxy.js';
 import { buildSky, dirOf } from './sky.js';
-import { buildBase } from './base.js';
+import { buildLake, boulders, EYE, TOP } from './base.js';
+import { buildCity, RIM } from './city.js';
+import { buildCitadel, buildTown, RISE, DIM, FLOOR } from './citadel.js';
+import { ISLES, bridges } from './isles.js';
 import { buildHole } from './hole.js';
 import { buildWarp } from './warp.js';
 import { buildTunnel } from './tunnel.js';
 import { createSound } from './sound.js';
-import { AGENTS, WORLDS, HOLE, STATS, titleFor, xpNext, EN, L } from './data.js';
+import { AGENTS, OWNER, WORLDS, HOLE, STATS, titleFor, xpNext, EN, L } from './data.js';
 
 // Сцена живёт сама по себе или внутри сайта AYRA Trading (?host=1): тогда вход и персонаж приходят от сайта.
 // Пароль сцена не видит никогда: форму показывает сайт, сюда приходят только имя, уровень и характеристики.
@@ -43,16 +46,23 @@ try { renderer = new T.WebGLRenderer({ canvas: $('gl'), antialias: false, alpha:
 renderer.autoClear = true; renderer.setClearColor(0x000000);
 const FOV = 40, scene = new T.Scene(), cam = new T.PerspectiveCamera(FOV, 1, .1, 900);
 const tall = innerWidth / innerHeight < .8;
-for (const w of WORLDS) w.v = V(w.pos[0] * (tall ? .56 : 1), -3.1, w.pos[1] * (tall ? 1.25 : 1));
+// Trading парит над озером, остальные миры стоят на своих островах вдали
+for (const w of WORLDS) { w.v = w.enter ? V(w.pos[0] * (tall ? .56 : 1), -3.1, w.pos[1] * (tall ? 1.25 : 1)) : V(...(tall ? w.posT : w.pos)); w.isle = !w.enter; }
 
 bakeSky(renderer, lite);
 const space = buildSpace(lite), cry = buildCrystal(lite), cu = cry.userData.u, orbit = buildOrbit(lite);
-const wake2 = { value: 0 }, nerves = buildNerves(lite, wake2), worlds = buildWorlds(lite, renderer), hero = buildAvatar(), spark = buildSpark();
+const wake2 = { value: 0 }, nerves = buildNerves(lite, wake2), hero = buildAvatar(), spark = buildSpark();
 hero.position.set(0, -2.85, 6.4);
 // пол-галактика и чёрная дыра: далеко за планетами, её диск не достаёт ни до одной орбиты
 const SK = { az: 0, el: 0, z: 1, zt: 1, va: 0, ve: 0, to: null, idle: 0, x: 0, y: 0 }; // взгляд на небо
-const SKY = { az: -80, el: tall ? 25 : 17.5, p: V(-20, 4.6, -4) }, sky = buildSky(lite, tall, SKY.az), base = buildBase(lite, tall, sky.userData.sun, sky.userData.dome, WORLDS), galaxy = buildGalaxy(lite, sky.userData.sun), hole = buildHole(lite, HOLE.v = tall ? V(15.5, 27, -118) : V(72, 16, -128), tall ? 3.8 : 3.9, .30), PLACES = [...WORLDS, HOLE];
-scene.add(sky, space, base, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
+const SKY = { az: tall ? -29 : -67, el: tall ? 25 : 17.5, p: V(-8, 4.6, -4) }, sky = buildSky(lite, tall, SKY.az), sun = sky.userData.sun, worlds = buildWorlds(lite, renderer, sun, ISLES);
+const lake = buildLake(lite, tall, sun, sky.userData.dome, WORLDS.filter(w => w.enter)), city = buildCity(lite, tall, sun), galaxy = buildGalaxy(lite, sun), hole = buildHole(lite, HOLE.v = tall ? V(27, 48, -205) : V(114, 27, -204), tall ? 6.3 : 6.1, .30), PLACES = [...WORLDS, HOLE];
+// камни-странники: два редких пояса вокруг города и несколько больших глыб вдали
+const drift = boulders(lite ? 46 : 90, i => { const h = k => { const x = Math.sin(i * 91.7 + k * 47.3) * 43758.5; return x - Math.floor(x); }, a = h(1) * 6.283, q = h(2); return i % 3 === 0 ? [Math.cos(a) * (100 + q * 85), 4 + (h(3) - .5) * 62, Math.sin(a) * (100 + q * 85), .7 + h(4) ** 3 * 3.6] : [Math.cos(a) * (56 + q * 26), TOP + 9 - h(3) * 38, Math.sin(a) * (56 + q * 26), .22 + h(4) ** 3 * 2.0]; }, sun, { orb: 1, fog: .0040 });
+// модель города большая, поэтому приходит отдельно: когда она загрузилась, башни поднимаются из платформы
+let built = 0; import(lite ? './city-lite.js' : './city-full.js').then(d => { const c = buildCitadel(d, sun, sky.userData.dome); city.add(c); renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { built = 1; }); return import('./isles-mesh.js'); })
+  .then(d => worlds.forEach(g => { const w = g.userData.w; if (!w.isle) return; const m = buildTown(d[w.key], sun, sky.userData.dome, w.v.y - 3.65); m.position.y = -3.65; g.add(m); })).catch(() => { built = 1; });
+scene.add(sky, space, lake, city, bridges(WORLDS.filter(w => w.isle), RIM, FLOOR), drift, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
 
 const comp = new EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }));
 const bloom = new UnrealBloomPass(new T.Vector2(4, 4), tall ? .22 : .26, .72, .34);
@@ -87,11 +97,12 @@ const tanH = Math.tan(FOV * Math.PI / 360);
 function pose(v) {
   const a = W / Hh, fitD = (w, h) => Math.max(h / tanH, w / (tanH * a));
   if (v === 'core') return { l: V(0, -.42, 0), p: V(0, .3, fitD(tall ? 3.15 : 2.45, 4.0)) };
-  if (v === 'all') { const d = fitD(tall ? 13.6 : 28, 19) * (tall ? 1.3 : 1.36); return tall ? { l: V(0, -11, 0), p: V(0, d * .30, d * .92) } : { l: V(0, -10.5, 0), p: V(0, d * .20, d * .98) }; }
+  if (v === 'all') { const d = tall ? 158 : fitD(56, 38), a = tall ? .24 : .17, y = d * (tall ? .22 : .17); return { l: V(0, tall ? -4 : -1.5, 0), p: V(Math.sin(a) * d, y, Math.cos(a) * d) }; }
   if (v === 'me') { const d = small() ? 8 : 5.2; return { l: V(0, small() ? -1.75 : -1.5, 6.4), p: V(0, -1.62, 6.4 + d) }; }
   if (v === 'sky') return { p: SKY.p.clone(), l: SKY.p.clone().addScaledVector(dirOf(SKY.az, SKY.el), 20) };
   if (v === 'horizon') { const d = fitD(hole.userData.R * (tall ? 5.2 : 8.6), hole.userData.R * 4.6), o = V(-HOLE.v.x, 0, -HOLE.v.z).normalize().applyAxisAngle(V(0, 1, 0), tall ? .1 : .32); return { l: HOLE.v.clone().add(V(0, hole.userData.R * .35, 0)), p: HOLE.v.clone().addScaledVector(o, d).add(V(0, d * .03, 0)) }; }
-  const w = WORLDS.find(w => w.key === v), o = V(w.v.x, 0, w.v.z).normalize().applyAxisAngle(V(0, 1, 0), .42), d = fitD(3.3, 4.6);
+  const w = WORLDS.find(w => w.key === v), o = V(w.v.x, 0, w.v.z).normalize().applyAxisAngle(V(0, 1, 0), w.isle ? .30 : .42), d = w.isle ? fitD(12, 15.5) : fitD(3.3, 4.6);
+  if (w.isle) { const q = v === 'academy' ? 1.28 : 1, y = v === 'academy' ? 4.6 : 1.5; return { l: w.v.clone().add(V(0, y, 0)), p: w.v.clone().addScaledVector(o, d * q).add(V(0, d * .20 + y - 1.5, 0)) }; } // остров, а за ним вдали город и AYRA
   return { l: w.v.clone().add(V(0, .62, 0)), p: w.v.clone().addScaledVector(o, d * 1.02).add(V(0, d * .13, 0)) };
 }
 function shift() { // сдвиг кадра, чтобы панель не закрывала объект
@@ -117,18 +128,27 @@ function go(v) {
 const tabs = [['core', 'AYRA'], ['all', L('Вселенная', 'Universe')], ...PLACES.map(w => [w.key, w.name]), ['me', L('Персонаж', 'Character')]];
 $('tabs').innerHTML = tabs.map(([v, n]) => `<button data-v="${v}">${n}</button>`).join('');
 $('places').innerHTML = tabs.map(([, n]) => `<option value="${n}">`).join('');
-$('team').innerHTML = AGENTS.map((a, i) => `<li><button data-a="${i}" aria-pressed="false"><i style="background:${a.tone};box-shadow:0 0 8px ${a.tone}"></i>${a.name}<span>${a.id.slice(5)}</span></button></li>`).join('');
+$('team').innerHTML = `<li><button data-a="owner" aria-pressed="false"><i style="background:#F2C46B;box-shadow:0 0 8px #F2C46B"></i>${OWNER.name}<span>CEO</span></button></li>` + AGENTS.map((a, i) => `<li><button data-a="${i}" aria-pressed="false"><i style="background:${a.tone};box-shadow:0 0 8px ${a.tone}"></i>${a.name}<span>${a.id.slice(5)}</span></button></li>`).join('');
 const fmt = n => n.toLocaleString(EN ? 'en-US' : 'ru-RU').replace(/,/g, ' '), total = cry.userData.count;
 const note = n => { $('note').innerHTML = n == null ? L('Внутри живёт душа AYRA. Огоньки вокруг неё — жители. <b>Золотой — твой.</b>', 'The soul of AYRA lives inside. The lights around it are residents. <b>The gold one is you.</b>') : L(`Жителей: ${fmt(n)}<br>Так душа AYRA разгорается с каждым новым человеком.`, `Residents: ${fmt(n)}<br>The soul of AYRA grows brighter with every new person.`); };
 note();
 const unread = () => { if (S.sign) S.sign.f.hold = false; S.sign = null; };
-const show = h => { unread(); $('body').innerHTML = h; $('panel').scrollTop = 0; $('panel').classList.add('on'); tell('card'); }, hide = () => { $('panel').classList.remove('on'); unread(); tell('nocard'); };
-function team() { document.querySelectorAll('#team button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.hi)); }
+const show = (h, id) => { unread(); $('body').innerHTML = h; $('panel').scrollTop = 0; $('panel').classList.toggle('doc', !!id); $('panel').classList.add('on'); tell('card'); }, hide = () => { $('panel').classList.remove('on'); unread(); tell('nocard'); };
+function team() { document.querySelectorAll('#team button').forEach((b, i) => b.setAttribute('aria-pressed', i - 1 === S.hi && S.hi >= 0)); }
+// паспорт сотрудника: портрет, номер, роль и статус, ниже то, за что он отвечает
+const MARK = '<svg viewBox="0 0 40 24" aria-hidden="true"><path d="M2 23 L20 1 L38 23 L32.4 23 L20 7.6 L7.6 23 Z" fill="currentColor"/></svg>', ICON = { id: 'M3 5h18v14H3zM7 9.5h4v5H7zM14 10h4M14 14h4', role: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16', st: 'M2 12h5l2.5-6 4 12 2.5-6H22' };
+const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+const FACE = a => a.face || a.name.slice(5).toLowerCase(), boss = a => (a === OWNER ? null : a.boss == null ? OWNER : AGENTS[a.boss]), key = a => (a === OWNER ? 'owner' : AGENTS.indexOf(a));
+function staff(a) {
+  const b = boss(a), code = `AYRA&lt;&lt;${FACE(a).toUpperCase()}&lt;&lt;${a.id.replace('AYRA-', '')}`;
+  show(`<section class="pass${a === OWNER ? ' gold' : ''}"><div><div class="hd">${MARK}<span>${a === OWNER ? L('Паспорт основателя AYRA', 'AYRA Founder Passport') : L('Паспорт сотрудника AYRA', 'AYRA Employee Passport')}</span></div><div class="who"><img src="./face-${FACE(a)}.jpg" width="420" height="496" alt="${L('Портрет', 'Portrait of')} ${a.name}"><div><h1>${a.name}</h1><p>${icon('id')}<span><small>ID</small>${a.id}</span></p><p>${icon('role')}<span><small>${L('Роль', 'Role')}</small>${a.role}</span></p><p>${icon('st')}<span class="ok">${L('Активен', 'Active')}</span></p></div></div><div class="mz" aria-hidden="true">${code}${'&lt;'.repeat(60)}</div></div></section>
+    <p class="lead">${a.text}</p><dl>${a === OWNER ? '' : `<div><dt>${L('Отдел', 'Department')}</dt><dd>${a.dep}</dd></div>`}${b ? `<div><dt>${L('Руководитель', 'Reports to')}</dt><dd><button data-a="${key(b)}">${b.name}</button></dd></div>` : ''}${a.now ? `<div><dt>${L('Режим', 'Mode')}</dt><dd>${a.now}</dd></div>` : ''}</dl><h2>${L('За что отвечает', 'Responsible for')}</h2><ul class="duty">${a.duty.map(([h, d]) => `<li><b>${h}</b>${d}</li>`).join('')}</ul><h2>${L('Границы', 'Limits')}</h2><p>${a.limit}</p>${a.next ? `<h2>${L('Что дальше', 'What is next')}</h2><p>${a.next}</p>` : ''}<h2>${L('Работает вместе с', 'Works with')}</h2><div class="row mates">${a.with.map(k => `<button class="btn" data-a="${k}">${AGENTS[k].name}</button>`).join('')}</div>`, 1);
+}
+function owner() { if (S.view !== 'core') go('core'); S.hi = -1; team(); staff(OWNER); document.querySelector('[data-a=owner]')?.setAttribute('aria-pressed', 'true'); $('enter').classList.add('off'); }
 function agent(i) {
   if (S.view !== 'core') go('core'); if (S.hi === i) { S.hi = -1; hide(); return team(); }
   S.hi = i; team(); const a = AGENTS[i]; { const b = S.yaw - a.at[0] * .8; S.aim = b + Math.PI * Math.round((cry.rotation.y - b) / Math.PI); }
-  const n = (i + 1) % AGENTS.length;
-  show(`<div class="id">${a.id}</div><h1>${a.name}</h1><div class="role">${a.role}</div><p class="lead">${a.text}</p><dl><div><dt>${L('Отдел', 'Department')}</dt><dd>${a.dep}</dd></div><div><dt>${L('Руководитель', 'Reports to')}</dt><dd>${a.boss == null ? L('Владелец', 'Owner') : `<button data-a="${a.boss}">${AGENTS[a.boss].name}</button>`}</dd></div><div><dt>${L('Статус', 'Status')}</dt><dd>${a.now}</dd></div></dl><h2>${L('За что отвечает', 'Responsible for')}</h2><ul class="duty">${a.duty.map(([h, d]) => `<li><b>${h}</b>${d}</li>`).join('')}</ul><h2>${L('Границы', 'Limits')}</h2><p>${a.limit}</p>${a.next ? `<h2>${L('Что дальше', 'What is next')}</h2><p>${a.next}</p>` : ''}<h2>${L('Работает вместе с', 'Works with')}</h2><div class="row mates">${a.with.map(k => `<button class="btn" data-a="${k}">${AGENTS[k].name}</button>`).join('')}</div>`);
+  staff(a);
   $('enter').classList.add('off');
 }
 function worldPanel(k) {
@@ -180,7 +200,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-v],[data-a],[data-b],[data-in]'); if (!b) return;
   if (b.dataset.in) return enterWorld(b.dataset.in);
   if (b.dataset.enter && !S.entered) { S.entered = true; spark.userData.head.copy(hero.position).add(V(0, 1, 0)); }
-  if (b.dataset.v) go(b.dataset.v); else if (b.dataset.a) agent(+b.dataset.a);
+  if (b.dataset.v) go(b.dataset.v); else if (b.dataset.a) b.dataset.a === 'owner' ? owner() : agent(+b.dataset.a);
   else { save.body = b.dataset.b; keep(); hero.userData.show(save.body); hero.userData.u.k.value = .02; document.querySelectorAll('[data-b]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
 });
 document.addEventListener('input', e => { if (e.target.id === 'nm') { save.name = e.target.value; keep(); } if (e.target.id === 'lvl') { save.lvl = +e.target.value; keep(); level(); } });
@@ -228,7 +248,7 @@ cv.addEventListener('wheel', e => { e.preventDefault(); const f = Math.exp(e.del
 function zoom(f) {
   if (S.k < 1 || S.warp) return; S.zoom *= f;
   if (S.view === 'core' && S.zoom > 1.7) { S.zoom = 1.7; go('all'); } else if (S.view === 'all' && S.zoom < .55) go(S.near || 'core');
-  S.zoom = Math.max(.5, Math.min(S.view === 'all' ? 2.3 : 1.75, S.zoom)); // на общем виде можно отлететь и увидеть весь остров над галактикой
+  S.zoom = Math.max(.5, Math.min(S.view === 'all' ? 1.55 : 1.75, S.zoom)); // на общем виде можно отлететь и увидеть острова вокруг города
 }
 // Небо держится за палец: точка под пальцем или под курсором остаётся на месте и при повороте, и при приближении
 const zlim = z => Math.max(.22, Math.min(1.2, z)), wrap = a => ((a + 540) % 360 + 360) % 360 - 180, ry = V(0, 0, 0);
@@ -252,7 +272,7 @@ function pick(x, y) {
 // ---------- подписи
 const mk = (h, c, at) => { const b = document.createElement('button'); b.className = 'tag ' + c; b.innerHTML = h; for (const k in at) b.dataset[k] = at[k]; $('tags').append(b); return { el: b, a: 0, x: 0, y: 0, init: 0 }; };
 const aT = AGENTS.map((a, i) => { const t = mk(`<b><i>AYRA<u> · ${a.id.slice(5)}</u></i> ${a.name.slice(5)}</b><em>${a.id}</em>`, 'a', { a: i }); t.path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); t.dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); t.dot.setAttribute('r', 5); t.dot.dataset.a = i; t.el.title = a.role; t.m = 1; t.s = a.at[0] < 0 ? 'l' : 'r'; $('lines').append(t.path, t.dot); return t; });
-const wT = PLACES.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone().add(V(0, w === HOLE ? -hole.userData.R * (tall ? 5 : 3.2) : w.key === 'trading' ? 4.3 : 3.7, 0)); return t; });
+const wT = PLACES.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone().add(V(0, w === HOLE ? -hole.userData.R * (tall ? 5 : 3.2) : w.isle ? worlds.find(g => g.userData.w === w).userData.top + 1 : 5.4, 0)); t.w = w; return t; });
 const cT = mk('<b>AYRA</b>', 'w', { v: 'core' }); cT.p = V(0, H + .3, 0); const mT = mk('<b></b>', 'w me', { v: 'me' });
 const anchor = AGENTS.map(a => anchorOf(a).multiplyScalar(1.02));
 const place = (t, x, y, a, dt) => { if (t.el.classList.contains('w')) x = Math.max(6, Math.min(W - t.el.offsetWidth - 6, x)); t.a = damp(t.a, a, 6, dt); if (!t.init) { t.x = x; t.y = y; t.init = 1; } t.el.style.opacity = t.a.toFixed(3); t.el.classList.toggle('on', t.a > .04); t.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
@@ -267,7 +287,7 @@ function labels(dt) {
   });
   // три подписи слева, три справа; сторону меняем только с запасом, чтобы ничего не мигало
   [...aT].sort((a, b) => a.nx + (a.s === 'l' ? -34 : 34) - b.nx - (b.s === 'l' ? -34 : 34)).forEach((t, n) => { t.ns = n < 3 ? 'l' : 'r'; });
-  aT.forEach((t, i) => { const move = t.nm !== t.m || t.ns !== t.s; if (move && t.a < .05) { t.m = t.nm; t.s = t.ns; t.init = 0; } t.vis = core && !move && (S.hi < 0 || S.hi === i) ? 1 : 0; });
+  aT.forEach((t, i) => { const move = t.nm !== t.m || t.ns !== t.s; if (move && t.a < .05) { t.m = t.nm; t.s = t.ns; t.init = 0; } t.vis = core && !move && (S.hi === i || (S.hi < 0 && !$('panel').classList.contains('on'))) ? 1 : 0; });
   // подписи стоят ровно: три общих ряда, слева и справа на одной высоте, и не качаются вместе с камнем
   const lh = sm ? 37 : 24, top = sm ? 120 : 66, low = Hh - (sm ? 178 : 166), left = !sm && S.hi < 0 && W > 1100 ? 286 : 12, mid = Math.max(top + lh + 74, Math.min(low - 74, cy)), step = Math.max(74, Math.min(hw * .47, mid - lh - top, low - mid));
   for (const s of ['l', 'r']) aT.filter(t => t.s === s).sort((a, b) => a.ay - b.ay).forEach((t, n) => { t.ty = Math.round(S.hi >= 0 ? Math.max(top, t.ay - lh) : mid + (n - 1) * step - lh); });
@@ -280,11 +300,15 @@ function labels(dt) {
   });
   const all = S.view === 'all' && S.k > .7;
   // подписи миров не ложатся друг на друга: если место занято, подпись отходит в сторону, и только потом прячется
-  if (all) { const taken = [[W - 70, 0, W, small() ? 108 : 66]]; [...wT, cT].map(t => ({ t, d: cam.position.distanceTo(t.p) - (t.free ? 5 : 0) })).sort((a, b) => a.d - b.d).forEach(({ t }, i) => {
-    const [x, y] = scr(t.p), w = t.el.offsetWidth / 2, h = t.el.offsetHeight, side = small() ? 40 : 46, c = [[0, 0], [-w - side, 34], [w + side, 34], [-w * .8, -12], [w * .8, -12], [0, -56], [-w - side, 78], [w + side, 78], [0, 122]], at = k => { const X = Math.max(6, Math.min(W - 2 * w - 6, x - w + c[k][0])), Y = y - (t === cT ? 34 : 46) + c[k][1]; return [X - 3, Y, X + 2 * w + 3, Y + h - 2]; }, ok = k => { const b = at(k); return ![...taken, ...wT.filter(q => q !== t).map(q => { const [X, Y] = scr(q.p); return [X - 15, Y - 4, X + 15, Y + 30]; })].some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]); };
+  if (all) { const taken = [[W - 70, 0, W, small() ? 108 : 66]], here = [...wT, cT].filter(t => { const [x, , z] = scr(t.p); t.out = z > 1 || x < -30 || x > W + 30; if (t.out) t.free = false; return !t.out; }); const gem = scr(q1.set(0, cry.position.y, 0)), gh = Math.abs(scr(q1.set(0, cry.position.y + H * S.cs, 0))[1] - gem[1]);
+    // сам камень и его имя неприкосновенны: чужие подписи обходят их
+    { const [x, y] = scr(cT.p), w = cT.el.offsetWidth / 2, h = cT.el.offsetHeight; cT.free = !cT.out; cT.gx = cT.gy = 0; taken.push([gem[0] - gh * .56, gem[1] - gh, gem[0] + gh * .56, gem[1] + gh * .9], [x - w - 3, y - 34, x + w + 3, y - 34 + h]); }
+    here.map(t => ({ t, d: cam.position.distanceTo(t.p) - (t.free ? 5 : 0) })).sort((a, b) => a.d - b.d).forEach(({ t }, i) => {
+    if (t === cT) return;
+    const [x, y] = scr(t.p), w = t.el.offsetWidth / 2, h = t.el.offsetHeight, side = small() ? 40 : 46, c = [[0, 0], [-w - side, 34], [w + side, 34], [-w * .8, -12], [w * .8, -12], [0, -56], [-w - side, 78], [w + side, 78], [0, 122]], at = k => { const X = Math.max(6, Math.min(W - 2 * w - 6, x - w + c[k][0])), Y = y - (t === cT ? 34 : 46) + c[k][1]; return [X - 3, Y, X + 2 * w + 3, Y + h - 2]; }, ok = k => { const b = at(k); return ![...taken, ...here.filter(q => q !== t && q !== cT).map(q => { const [X, Y] = scr(q.p); return [X - 15, Y - 4, X + 15, Y + 30]; })].some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]); };
     const n = ok(0) ? 0 : t.c && ok(t.c) ? t.c : t === cT ? -1 : (i ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 1, 2, 3, 4, 5, 6, 7]).find(ok) ?? -1; // у ближнего мира подпись уходит под планету
     t.free = n >= 0; if (t.free) { t.c = n; [t.gx, t.gy] = c[n]; taken.push(at(n)); } }); }
-  [...wT, cT].forEach(t => { const [x, y] = scr(t.p); if (t.a < .05) { t.ox = t.gx || 0; t.oy = t.gy || 0; } t.ox = damp(t.ox || 0, t.gx || 0, 6, dt); t.oy = damp(t.oy || 0, t.gy || 0, 6, dt); place(t, x - t.el.offsetWidth / 2 + t.ox, y - (t === cT ? 34 : 46) + t.oy, all && t.free ? 1 : 0, dt); });
+  cT.p.y = cry.position.y + (H + .3) * S.cs; [...wT, cT].forEach(t => { const [x, y, z] = scr(t.p); if (z > 1) return place(t, t.x, t.y, 0, 9); if (t.a < .05) { t.ox = t.gx || 0; t.oy = t.gy || 0; } t.ox = damp(t.ox || 0, t.gx || 0, 6, dt); t.oy = damp(t.oy || 0, t.gy || 0, 6, dt); place(t, x - t.el.offsetWidth / 2 + t.ox, y - (t === cT ? 34 : 46) + t.oy, all && t.free ? 1 : 0, dt); });
   const mine = all && S.entered; if (mine) mT.el.firstChild.textContent = (S.acc ? S.acc.name : save.name) || L('Ты', 'You');
   { const [x, y] = scr(spark.userData.head); place(mT, x - mT.el.offsetWidth / 2, y + 8, mine ? 1 : 0, dt); }
 }
@@ -382,7 +406,8 @@ function frame(dt) {
   S.wake = calm ? 1 : Math.min(1, S.wake + dt / (S.rv == null ? 3.4 : 2.2)); if (S.rv != null) { S.rv = Math.min(1, S.rv + dt / 1.7); const k = 1 - (1 - S.rv) ** 2.2, [x, y] = scr(V(0, 0, 0)); last.uniforms.rc.value = [x / W, 1 - y / Hh]; last.uniforms.rv.value = S.rv < 1 ? .015 + 1.75 * k * k : 9; if (S.rv >= 1) S.rv = null; } const wk = ease(S.wake); cu.wake.value = wk; orbit.userData.u.wake.value = Math.max(0, wk * 1.6 - .6); wake2.value = Math.max(0, wk * 1.8 - .8) * (S.view === 'me' ? .5 : 1);
   if (S.k < 1) { S.k = Math.min(1, S.k + dt / S.dur); S.yaw = S.pit = 0; S.zoom = 1; } // поворот и масштаб уже учтены в точке вылета S.from
   else if (!pts.size) { S.yaw += S.vy; S.pit += S.vp; S.vy *= Math.exp(-3.5 * dt); S.vp *= Math.exp(-3.5 * dt); }
-  if (S.view !== 'sky') S.pit = Math.max(-.42, Math.min(S.view === 'all' ? .55 : .8, S.pit)); if (S.view === 'me') { S.pit = Math.max(-.06, Math.min(.25, S.pit)); }
+  if (S.view !== 'sky') S.pit = Math.max(S.view === 'all' ? -.10 : -.42, Math.min(S.view === 'all' ? .55 : .8, S.pit)); // на общем виде камера не уходит под платформу: камень всегда на виду
+  if (S.view === 'me') { S.pit = Math.max(-.06, Math.min(.25, S.pit)); }
   const e = ease(S.k), F = S.fit, l = S.k < 1 ? S.from.l.clone().lerp(F.l, e) : F.l.clone(), p = S.k < 1 ? S.from.p.clone().lerp(F.p, e) : F.p.clone();
   if (S.k < 1) p.y += Math.sin(e * Math.PI) * Math.min(5, S.from.p.distanceTo(F.p) * .16);
   const d = p.sub(l), len = d.length() * S.zoom, sph = new T.Spherical().setFromVector3(d), drift = calm ? 0 : Math.sin(time * .16) * (S.view === 'me' ? .05 : .1) * (S.k < 1 ? e : 1);
@@ -390,21 +415,27 @@ function frame(dt) {
   sph.theta += (hr ? 0 : S.yaw) + drift; sph.phi = Math.max(.25, Math.min(2.2, sph.phi - S.pit)); sph.radius = len * (1 + .22 * cu.open.value); cam.position.setFromSpherical(sph).add(l); S.look.copy(l); cam.lookAt(l); skyward(e, dt);
   const [ox, oy] = shift(); S.off[0] = damp(S.off[0], ox, 4, dt); S.off[1] = damp(S.off[1], oy, 4, dt); cam.setViewOffset(W, Hh, S.off[0], S.off[1], W, Hh); if (S.warp && !S.warp.calm) warpFrame(dt); cam.updateMatrixWorld();
 
-  const aim = S.hi >= 0 && S.aim != null ? S.aim : Math.sin(time * .19) * .3; cry.rotation.y = damp(cry.rotation.y, S.view === 'core' ? aim : time * .05 % 6.283, S.view === 'core' ? 2 : .8, dt); cry.updateMatrixWorld();
+  const aim = S.hi >= 0 && S.aim != null ? S.aim : Math.sin(time * .19) * .3; cry.rotation.y = damp(cry.rotation.y, S.view === 'core' ? aim : time * .05 % 6.283, S.view === 'core' ? 2 : .8, dt); S.cs = damp(S.cs ?? 1, S.view === 'all' ? (tall ? 2.8 : 3.0) : WORLDS.some(w => w.isle && w.key === S.view) || S.view === 'horizon' ? 3 : 1, 1.7, dt); cry.scale.setScalar(S.cs); cry.position.y = (H + .9) * (S.cs - 1); // парит чуть выше, чтобы планета проходила под ним
+  orbit.scale.setScalar(1 + (S.cs - 1) * .78); orbit.position.y = cry.position.y; cry.updateMatrixWorld();
+  EYE.value.copy(cam.position); RISE.value = damp(RISE.value, built * (S.view === 'core' || S.view === 'me' ? .80 : S.view === 'sky' ? .08 : S.view === 'trading' ? .80 : .88), 1.5, dt); DIM.value = damp(DIM.value, S.view === 'core' ? .52 : S.view === 'me' ? .42 : S.view === 'trading' ? .72 : 1, 1.6, dt);
   cu.cam.value.copy(cam.position).applyMatrix4(tmpM.copy(cry.matrixWorld).invert());
   cu.open.value = damp(cu.open.value, S.open, 2.6, dt); cu.hi.value = S.hi >= 0 ? S.hi : cu.hi.value; cu.hia.value = damp(cu.hia.value, S.hi >= 0 ? 1 : 0, 5, dt);
   cu.dim.value = damp(cu.dim.value, S.view === 'me' ? .5 : 1, 2, dt); { const h = (time * .92) % 1; U.beat.value = calm ? .2 : Math.exp(-((h - .12) ** 2) * 160) + .55 * Math.exp(-((h - .34) ** 2) * 140); } cry.userData.gem.visible = cu.open.value < .23; cry.userData.shards.visible = cry.userData.free.visible = cu.open.value > .004;
   if (S.grow >= 0) { S.grow = Math.min(1, S.grow + dt / 8); const g = S.grow ** 2.2; cu.grow.value = g; note(Math.max(1, Math.round(g * total))); if (S.grow >= 1) { S.grow = -1; setTimeout(() => S.grow < 0 && note(), 1800); } }
   nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = galaxy.userData.k, h = hole.userData.k; g.value = damp(g.value, S.view === 'all' ? .95 : S.view === 'me' ? .4 : S.view === 'horizon' ? .8 : S.view === 'sky' ? 1.2 : 1, 2, dt); h.value = damp(h.value, (S.view === 'horizon' ? 1 : S.view === 'me' ? .35 : .85) * wk, 2, dt); hole.userData.tick(dt); space.userData.eye.copy(cam.position); sky.userData.tick(calm ? dt * .15 : dt, dA2.copy(S.look).sub(cam.position).normalize(), S.view === 'sky'); hole.visible = h.value > .01 && fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(reach); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
-  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' || S.view === 'sky' ? 0 : 1, 2.4, dt); worlds.forEach(w => { w.visible = S.ws > .02; { const u = w.userData; u.sc = damp(u.sc ?? 1, S.view === 'all' ? (tall ? 1.3 : 1.5) : S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); w.position.y = u.w.v.y + Math.max(0, u.sc - 1) * 2; } w.userData.tick(time); });
+  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' || S.view === 'sky' ? 0 : 1, 2.4, dt); worlds.forEach(w => { const u = w.userData; if (u.w.isle) { // остров, который заслонил бы камень, опускается ниже
+      q1.copy(cam.position).negate(); const f = Math.max(0, Math.min(1, tmp.copy(u.w.v).sub(cam.position).dot(q1) / q1.lengthSq())), l = tmp.copy(cam.position).addScaledVector(q1, f).distanceTo(u.w.v), hid = S.view === u.w.key || f <= 0 || f >= 1 ? 0 : 1 - Math.min(1, Math.max(0, (l - 17) / 16));
+      u.sink = damp(u.sink || 0, hid, 2, dt); w.position.y = u.w.v.y - u.sink * 42; w.visible = fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(isleS.set(w.position, 27)); }
+    else { w.visible = S.ws > .02; u.sc = damp(u.sc ?? 1, S.view === 'all' ? (tall ? 1.5 : 1.6) : S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); w.position.y = u.w.v.y; }
+    if (w.visible) u.tick(time); });
   hero.userData.u.k.value = damp(hero.userData.u.k.value, S.view === 'me' ? 1 : 0, S.view === 'me' ? 1.5 : 5, dt); hero.userData.tick(time, cam.position);
   // искра: кружит вокруг души, после входа летит за жителем
   const su = spark.userData, w = WORLDS.find(w => w.key === S.view);
-  spark.material.depthTest = S.entered; if (!S.entered) { const a = time * .5; tmp.set(Math.cos(a) * .72, .30 + .22 * Math.sin(a * .7), Math.sin(a) * .72); } else if (S.warp) tmp.copy(S.warp.w.v).addScaledVector(S.warp.b || V(0, 0, 0), 1.2); else if (w) { const a = time * .55; tmp.set(Math.cos(a) * 3.7, 1 + .5 * Math.sin(a * 1.3), Math.sin(a) * 3.7).add(w.v); } else { const a = time * .22; tmp.set(Math.cos(a) * 5.4, -.9 + .4 * Math.sin(a * 2), Math.sin(a) * 5.4); }
+  spark.material.depthTest = S.entered; if (!S.entered) { const a = time * .5; tmp.set(Math.cos(a) * .72, .30 + .22 * Math.sin(a * .7), Math.sin(a) * .72); } else if (S.warp) tmp.copy(S.warp.w.v).addScaledVector(S.warp.b || V(0, 0, 0), 1.2); else if (w) { const a = time * .55; const q = w.isle ? 9 : 3.7; tmp.set(Math.cos(a) * q, 1 + .5 * Math.sin(a * 1.3), Math.sin(a) * q).add(w.v); } else { const a = time * .22; tmp.set(Math.cos(a) * 5.4, -.9 + .4 * Math.sin(a * 2), Math.sin(a) * 5.4); }
   const h = su.head; S.entered ? h.lerp(tmp, 1 - Math.exp(-1.7 * dt)) : h.copy(tmp); su.step(h); su.u.k.value = damp(su.u.k.value, S.view === 'me' || S.warp?.t > .9 ? 0 : S.entered ? 1 : .55 * wk, 3, dt);
-  { const u = base.userData.water; u.sc.value = S.ws * (S.view === 'all' ? worlds[0].userData.sc : 1); u.wk.value = wk; } labels(dt); names();
+  { const u = lake.userData.water; u.sc.value = S.ws * (S.view === 'all' ? worlds[0].userData.sc : 1); u.cs.value = S.cs; u.wk.value = wk; } labels(dt); names();
 }
-const dA2 = V(0, 0, 0), tmpM = new T.Matrix4(), fr = new T.Frustum(), reach = new T.Sphere(HOLE.v, hole.userData.R * 12);
+const isleS = new T.Sphere(), dA2 = V(0, 0, 0), tmpM = new T.Matrix4(), fr = new T.Frustum(), reach = new T.Sphere(HOLE.v, hole.userData.R * 12);
 size(); addEventListener('resize', size); go(tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
 if (S.view === 'all') S.wake = 1;
 if (BACK) kindle();
@@ -414,9 +445,9 @@ function loop(now) {
   if (S.warp?.done) return; if (!window.__stop) requestAnimationFrame(loop); if (document.hidden) { lastT = now; return; }
   const raw = (now - lastT) / 1000; lastT = now; frame(Math.min(.05, Math.max(.001, raw))); comp.render();
   // если устройству тяжело — плавно снижаем чёткость
-  if (raw < .5 && now > 2500 && !S.warp) { slow += raw; if (++cnt === 50) { const m = slow / 50; if (m > .036 && dpr > 1.25) { dpr = Math.max(1.25, dpr * .86); size(); } slow = cnt = 0; } }
+  if (raw < .5 && now > 2500 && !S.warp) { slow += raw; if (++cnt === 50) { const m = slow / 50; if (m > .036 && dpr > (lite ? 1.1 : 1.25)) { dpr = Math.max(lite ? 1.1 : 1.25, dpr * .86); size(); } slow = cnt = 0; } }
 }
-window.__ayra = { sky, cam, sound, enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
+window.__ayra = { SK, sky, cam, sound, enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
 // шейдеры готовятся в фоне, чтобы интерфейс не замирал
 renderer.setRenderTarget(comp.renderTarget1);
 renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { renderer.setRenderTarget(null); lastT = performance.now(); requestAnimationFrame(loop); requestAnimationFrame(() => tell('shown')); });
