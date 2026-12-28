@@ -77,9 +77,10 @@ const skinGL = `uniform float seam;
   float g2(float x,float w){x/=w;return exp(-x*x);}
   vec3 veins(vec3 p,float ed,float aa){
     float nz=TX(p*.026).g,run=pow(fract(p.y*.35-t*.16+nz),7.);float w=.0065+aa*.6;vec3 c=mix(vec3(.50,.28,1.),vec3(1.,.92,1.),min(run,1.))*exp(-ed*ed/(w*w))*(.0065/w*.6+.4)*(.34+1.5*run)*2.1;
-    vec3 q=p+(TX(p*.060+.37).rgb-.5)*.62;float f=TX(q*.042+vec3(0.,t*.0004,0.)).r-.5,g=TX(q*.090+.21).g-.5,wa=pow(.5+.5*sin(abs(p.y)*3.2+nz*7.-t*1.7),4.),k=.0115+aa*.5;
-    float v=(exp(-f*f/(k*k))+.45*exp(-g*g/(k*k)))*smoothstep(.45,.62,TX(p*.031+.6).b)*(.16+wa*(.9+.7*beat))*(.0115/k);
-    return (c+mix(vec3(.46,.24,1.),vec3(1.,.90,1.),wa*.5)*v*2.5)*(.10+seam)*(.8+.6*beat);}`;
+    vec3 q=p+(TX(p*.060+.37).rgb-.5)*.62;float f=TX(q*.042+vec3(0.,t*.0004,0.)).r-.5,g=TX(q*.090+.21).g-.5,wa=pow(.5+.5*sin(abs(p.y)*3.2+nz*7.-t*1.7),4.),px=length(dFdx(p))+length(dFdy(p))+1e-5,k=.0075+px*.45; // расстояние до середины прожилки в мире, а не в значении шума: толщина ровная, пятен нет
+    f=abs(f)/max(length(vec2(dFdx(f),dFdy(f))),1e-6)*px*.6;g=abs(g)/max(length(vec2(dFdx(g),dFdy(g))),1e-6)*px*.6;
+    float v=(exp(-f*f/(k*k))+.45*exp(-g*g/(k*k)))*smoothstep(.45,.62,TX(p*.031+.6).b)*(.16+wa*(.9+.7*beat))*min(1.,.0075/k*1.4);
+    return (c+mix(vec3(.46,.24,1.),vec3(1.,.90,1.),wa*.5)*v*2.2)*(.10+seam)*(.8+.6*beat);}`;
 
 export function buildCrystal() {
   const g = new T.Group(), attr = (geo, k, a, n) => geo.setAttribute(k, new T.BufferAttribute(a, n));
