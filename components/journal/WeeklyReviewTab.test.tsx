@@ -202,6 +202,16 @@ describe("WeeklyReviewTab", () => {
     expect(screen.getByTestId("weekly-lessons").textContent).toContain(t.noLessons);
   });
 
+  it("does not call a mistake made once a repeated one", () => {
+    const trades = ["22", "23", "24"].map((day) =>
+      trade(day, `2026-12-${day}T10:00:00.000Z`, { mistakes: day === "22" ? ["fomo"] : [] })
+    );
+    renderTab({ activeTrades: trades });
+    expect(screen.queryByTestId("repeated-mistake-id")).toBeNull();
+    expect(screen.getByTestId("weekly-repeated-mistake").textContent).toContain(ru.journal.weeklyReview.repeatedMistakeNone);
+    expect(screen.getByTestId("weekly-mistakes").textContent).toContain(ru.journal.mistakes.fomo);
+  });
+
   it("prefers a repeated mistake pattern (kind mistake, gap < 0, n >= MIN_GROUP) over week.mistakes", () => {
     const patternTrades: Trade[] = [];
     for (let i = 0; i < 8; i++) {

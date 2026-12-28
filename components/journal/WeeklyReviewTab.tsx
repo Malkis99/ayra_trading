@@ -82,7 +82,7 @@ export function WeeklyReviewTab({
     week.closed >= 3
       ? repeatedPattern
         ? { id: repeatedPattern.key, n: repeatedPattern.n, r: repeatedPattern.total }
-        : week.mistakes[0] ?? null
+        : week.mistakes.find((mistake) => mistake.n > 1) ?? null
       : null;
   const isEmptyWeek =
     week.closed === 0 && week.entries === 0 && week.planned === 0 && !existingWeekPlan;
