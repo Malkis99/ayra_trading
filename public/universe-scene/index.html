@@ -25,6 +25,19 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 @media(max-width:420px){.host #logo svg{width:84px}.host #top{gap:5px;right:12px}.host #top .btn{padding:0 8px;font-size:12px}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+<link rel="modulepreload" href="./vendor/three.module.min.js" crossorigin>
+<link rel="modulepreload" href="./app.js"><link rel="modulepreload" href="./crystal.js"><link rel="modulepreload" href="./base.js"><link rel="modulepreload" href="./sky.js"><link rel="modulepreload" href="./arch.js"><link rel="modulepreload" href="./worlds.js"><link rel="modulepreload" href="./quality.js"><link rel="modulepreload" href="./pads.js">
+<style>
+/* первый кадр: снимок этой же сцены, пока видеокарта её собирает */
+#poster{position:fixed;inset:0;z-index:1;pointer-events:none;background:#05030B url(./poster-wide.jpg) center/auto 100% no-repeat;transition:opacity .9s}
+@media(max-aspect-ratio:4/5){#poster{background-image:url(./poster-tall.jpg);background-size:100% auto}}
+#poster.off{opacity:0}
+#poster i{position:absolute;left:50%;top:44.6%;width:44vh;height:44vh;margin:-22vh;border-radius:50%;background:radial-gradient(closest-side,rgba(214,190,255,.55),rgba(124,84,240,.22) 40%,transparent 72%);mix-blend-mode:screen;animation:beat 1.087s ease-in-out infinite}
+body.try #panel,body.try .tag:not(.a),body.try .con{opacity:.012!important;visibility:visible!important;pointer-events:none!important}
+#panel{will-change:transform,opacity}#lines{will-change:transform}
+@keyframes beat{0%,60%,100%{opacity:.10}14%{opacity:.85}36%{opacity:.45}}
+#poster b{position:absolute;left:0;bottom:0;height:2px;width:calc(var(--p,.12)*100%);background:linear-gradient(90deg,transparent,#A38AE6);transition:width 1.6s cubic-bezier(.2,.7,.3,1)}
+</style>
 </head>
 <body>
 <style>
@@ -53,6 +66,7 @@ html:has(.fold),body.fold{background:#05030B!important}.fold #there{display:none
 </style>
 <div id="site" hidden aria-hidden="true"><i></i><i></i><i></i></div>
 <canvas id="gl" tabindex="0" aria-label="Трёхмерная Вселенная AYRA. Тяни, чтобы повернуть, колесо или щипок меняют масштаб."></canvas>
+<div id="poster" aria-hidden="true"><i></i><b></b></div>
 
 <style>
 header{position:fixed;left:28px;top:24px;width:224px;pointer-events:none}
@@ -209,7 +223,7 @@ body::after{will-change:opacity}body.sky::after{opacity:.45}
   <form id="f" autocomplete="off"><input id="go" list="places" placeholder="Куда летим?" aria-label="Куда летим?"><datalist id="places"></datalist></form>
 </footer>
 <p id="msg" role="status"></p>
-<div id="there"><p>Так раскрывается сайт. Здесь это снимок страницы, живая откроется на самом сайте.</p><a class="btn" id="live" target="_blank" rel="noopener" href="/">Открыть сайт</a><button class="btn" id="home">Назад во Вселенную</button></div>
+<div id="there"><p>Так раскрывается сайт. Здесь это снимок страницы, живая откроется на самом сайте.</p><a class="btn" id="live" target="_blank" rel="noopener" href="/">Открыть тестовую версию</a><button class="btn" id="home">Назад во Вселенную</button></div>
 <div id="fail"><p>Не получилось запустить 3D на этом устройстве. Попробуй открыть страницу в Chrome или Safari последней версии.</p></div>
 <script type="module" src="./app.js"></script>
 </body>

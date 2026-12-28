@@ -5,13 +5,15 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { U, H, buildCrystal, buildOrbit, anchorOf, noise3D } from './crystal.js';
-import { bakeSky, buildSpace, buildNerves, buildWorlds, buildAvatar, buildSpark } from './worlds.js';
+import { bakeSky, buildSpace, buildNerves, buildStreams, buildWorlds, buildAvatar, buildSpark } from './worlds.js';
 import { buildGalaxy } from './galaxy.js';
 import { buildSky, dirOf } from './sky.js';
 import { buildLake, boulders, EYE, TOP } from './base.js';
-import { buildCity, RIM } from './city.js';
-import { buildCitadel, buildTown, RISE, DIM, FLOOR } from './citadel.js';
-import { ISLES, bridges } from './isles.js';
+import { buildCity } from './city.js';
+import { load, bakeEnv, buildCapital, buildTraffic, dressWorlds, setTier, RISE, DIM, AWAY } from './arch.js';
+import { createQuality, isWeak } from './quality.js';
+import { buildPads, PAD } from './pads.js';
+import { wilds } from './isles.js';
 import { buildHole } from './hole.js';
 import { buildWarp } from './warp.js';
 import { buildTunnel } from './tunnel.js';
@@ -22,7 +24,8 @@ import { AGENTS, OWNER, WORLDS, HOLE, STATS, titleFor, xpNext, EN, L } from './d
 // Пароль сцена не видит никогда: форму показывает сайт, сюда приходят только имя, уровень и характеристики.
 const HOST = new URLSearchParams(location.search).get('host') === '1' && window.parent !== window;
 const BACK = new URLSearchParams(location.search).get('back') === '1'; // вернулись с сайта
-const tell = type => { if (HOST) window.parent.postMessage({ ayra: type }, location.origin); };
+let quiet = false; // примерка панелей под снимком: сайту и камере о ней знать не нужно
+const tell = type => { if (HOST && !quiet) window.parent.postMessage({ ayra: type }, location.origin); };
 
 const $ = i => document.getElementById(i), V = (x, y, z) => new T.Vector3(x, y, z);
 const small = () => innerWidth <= 820, esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -44,33 +47,79 @@ const keep = () => { try { localStorage.setItem('ayra_universe', JSON.stringify(
 let renderer;
 try { renderer = new T.WebGLRenderer({ canvas: $('gl'), antialias: false, alpha: true, powerPreference: 'high-performance' }); } catch (e) { $('fail').style.display = 'grid'; throw e; }
 renderer.autoClear = true; renderer.setClearColor(0x000000);
-const FOV = 40, scene = new T.Scene(), cam = new T.PerspectiveCamera(FOV, 1, .1, 900);
-const tall = innerWidth / innerHeight < .8;
-// Trading парит над озером, остальные миры стоят на своих островах вдали
-for (const w of WORLDS) { w.v = w.enter ? V(w.pos[0] * (tall ? .56 : 1), -3.1, w.pos[1] * (tall ? 1.25 : 1)) : V(...(tall ? w.posT : w.pos)); w.isle = !w.enter; }
+const tall = innerWidth / innerHeight < .8; // узкий экран телефона
+const FOV = tall ? 56 : 40, scene = new T.Scene(), cam = new T.PerspectiveCamera(FOV, 1, .1, 900);
+// Размеры постоянны: Кристалл в CS раз больше своей модели (в V1.2 было 4; на узком экране чуть меньше, чтобы не закрывать подписи сотрудников) и всегда один и тот же, где бы ни была камера. PS: масштаб планет, в которые можно войти
+const CS = tall ? 4.4 : 4.8, CY = (H + .9) * (CS - 1), PS = 3.3;
+// Миры парят вокруг столицы на своих местах и сами никуда не двигаются. На узком экране у них своя расстановка: ближе и на разных высотах
+const HOVER = 13.4;
+for (const w of WORLDS) { w.base = V(...(tall ? w.posTall : w.pos)); w.dir = V(w.base.x, 0, w.base.z).normalize(); w.out = V(Math.sin(w.face), 0, Math.cos(w.face)); w.v = w.base.clone().add(V(0, w.enter ? HOVER : w.eye, 0)); w.at = w.v.clone(); }
 
-bakeSky(renderer, lite);
-const space = buildSpace(lite), cry = buildCrystal(lite), cu = cry.userData.u, orbit = buildOrbit(lite);
-const wake2 = { value: 0 }, nerves = buildNerves(lite, wake2), hero = buildAvatar(), spark = buildSpark();
-hero.position.set(0, -2.85, 6.4);
+const mark = (m => k => { m[k] = Math.round(performance.now()); })(window.__marks = {}); mark('gl');
+// тяжёлые картинки (туманность для граней, поверхность планеты) видеокарта считает в фоне: шейдеры собираются параллельно, страница не замирает
+const bakes = [], later = { rt: null, getRenderTarget: () => null, setRenderTarget(r) { this.rt = r; }, render(s, c) { bakes.push([s, c, this.rt]); } };
+// тяжёлые разовые шейдеры: число шагов отдаём числом снаружи. Сборка в несколько раз короче, результат до пикселя тот же
+const quick = m => { const f = m.fragmentShader, g = f.replace(/for\(int i=0;i<(\d);i\+\+\)\{s\+=a\*ns/, (q, n) => { m.uniforms.oc = { value: +n }; return 'for(int i=0;i<oc;i++){s+=a*ns'; }); if (g !== f) { m.fragmentShader = g.replace('float fb(', 'uniform int oc;float fb('); m.needsUpdate = true; } };
+const develop = async ([s, c, rt]) => { s.traverse(o => { if (o.material?.fragmentShader && !o.material.uniforms.oc) quick(o.material); }); renderer.setRenderTarget(rt); const ok = renderer.compileAsync(s, c).catch(() => {}); renderer.setRenderTarget(null); await ok; renderer.setRenderTarget(rt); renderer.render(s, c); renderer.setRenderTarget(null); };
+bakeSky(later, lite); const skyReady = develop(bakes.pop());
+const space = buildSpace(lite, CS), cry = buildCrystal(), cu = cry.userData.u, orbit = buildOrbit(lite);
+mark('crystal'); const wake2 = { value: 0 }, nerves = buildNerves(lite, wake2, CY - H * CS + .1), hero = buildAvatar(), spark = buildSpark();
+mark('hero'); hero.position.set(0, 7, 30); // персонаж парит над главной аллеей, Кристалл у него за спиной
+cry.scale.setScalar(CS); cry.position.y = CY; orbit.scale.setScalar(CS); orbit.position.y = CY;
+// точки света внутри камня и на его орбите растут вместе с ним, поэтому вблизи он выглядит как прежде
+const PXC = { value: 1 }; for (const g of [cry, orbit]) g.traverse(o => { if (o.material?.uniforms?.px === U.px) o.material.uniforms.px = PXC; });
 // пол-галактика и чёрная дыра: далеко за планетами, её диск не достаёт ни до одной орбиты
 const SK = { az: 0, el: 0, z: 1, zt: 1, va: 0, ve: 0, to: null, idle: 0, x: 0, y: 0 }; // взгляд на небо
-const SKY = { az: tall ? -29 : -67, el: tall ? 25 : 17.5, p: V(-8, 4.6, -4) }, sky = buildSky(lite, tall, SKY.az), sun = sky.userData.sun, worlds = buildWorlds(lite, renderer, sun, ISLES);
-const lake = buildLake(lite, tall, sun, sky.userData.dome, WORLDS.filter(w => w.enter)), city = buildCity(lite, tall, sun), galaxy = buildGalaxy(lite, sun), hole = buildHole(lite, HOLE.v = tall ? V(27, 48, -205) : V(114, 27, -204), tall ? 6.3 : 6.1, .30), PLACES = [...WORLDS, HOLE];
+const SKY = { az: tall ? -29 : -67, el: tall ? 25 : 17.5, p: V(-8, 214, -4) }, sky = buildSky(lite, tall, SKY.az), sun = sky.userData.sun, worlds = buildWorlds(lite, later), pads = buildPads(WORLDS, lite, sun);
+mark('sky+worlds'); pads.forEach(g => { const w = g.userData.w; g.position.copy(w.base); g.rotation.y = w.face; });
+worlds.forEach(g => g.scale.setScalar(PS));
+const envReady = Promise.all([bakeEnv(renderer, sun, sky.userData.dome, lite ? 128 : 256), ...bakes.map(develop)]);
+// от каждого мира к ближайшему каналу: низкая дуга, которая не поднимается над городом
+const busy = new Set(), routes = WORLDS.map(w => { const at = Math.atan2(w.base.z, w.base.x), k = [0, 1, 2, 3, 4, 5].map(k => (90 + 60 * k) * Math.PI / 180).filter(k => !busy.has(k)).sort((a, b) => Math.abs(Math.atan2(Math.sin(a - at), Math.cos(a - at))) - Math.abs(Math.atan2(Math.sin(b - at), Math.cos(b - at))))[0]; busy.add(k); const A = V(Math.cos(k) * 67.6, -5.3, Math.sin(k) * 67.6), D = w.base.clone().addScaledVector(w.dir, -PAD.R * PAD.K * 1.04).add(V(0, -.6, 0)), L = A.distanceTo(D); return [A, A.clone().add(V(Math.cos(k), .10, Math.sin(k)).multiplyScalar(L * .38)), D.clone().addScaledVector(w.dir, -L * .34).add(V(0, L * .05, 0)), D]; }), streams = buildStreams(routes, lite);
+const lake = buildLake(lite, tall, sun, sky.userData.dome, WORLDS.filter(w => w.enter)), city = buildCity(lite, tall, sun), galaxy = buildGalaxy(lite, sun), hole = buildHole(lite, HOLE.v = tall ? V(27, 48, -205) : V(114, 27, -204), tall ? 6.3 : 6.1, .30), PLACES = [...WORLDS, HOLE]; mark('lake+galaxy');
 // камни-странники: два редких пояса вокруг города и несколько больших глыб вдали
-const drift = boulders(lite ? 46 : 90, i => { const h = k => { const x = Math.sin(i * 91.7 + k * 47.3) * 43758.5; return x - Math.floor(x); }, a = h(1) * 6.283, q = h(2); return i % 3 === 0 ? [Math.cos(a) * (100 + q * 85), 4 + (h(3) - .5) * 62, Math.sin(a) * (100 + q * 85), .7 + h(4) ** 3 * 3.6] : [Math.cos(a) * (56 + q * 26), TOP + 9 - h(3) * 38, Math.sin(a) * (56 + q * 26), .22 + h(4) ** 3 * 2.0]; }, sun, { orb: 1, fog: .0040 });
-// модель города большая, поэтому приходит отдельно: когда она загрузилась, башни поднимаются из платформы
-let built = 0; import(lite ? './city-lite.js' : './city-full.js').then(d => { const c = buildCitadel(d, sun, sky.userData.dome); city.add(c); renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { built = 1; }); return import('./isles-mesh.js'); })
-  .then(d => worlds.forEach(g => { const w = g.userData.w; if (!w.isle) return; const m = buildTown(d[w.key], sun, sky.userData.dome, w.v.y - 3.65); m.position.y = -3.65; g.add(m); })).catch(() => { built = 1; });
-scene.add(sky, space, lake, city, bridges(WORLDS.filter(w => w.isle), RIM, FLOOR), drift, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
+const drift = boulders(lite ? 46 : 90, i => { const h = k => { const x = Math.sin(i * 91.7 + k * 47.3) * 43758.5; return x - Math.floor(x); }, a = h(1) * 6.283, q = h(2); return i % 3 === 0 ? [Math.cos(a) * (165 + q * 80), 4 + (h(3) - .5) * 80, Math.sin(a) * (165 + q * 80), .9 + h(4) ** 3 * 4.2] : [Math.cos(a) * (72 + q * 18), TOP - 6 - h(3) * 40, Math.sin(a) * (72 + q * 18), .25 + h(4) ** 3 * 2.0]; }, sun, { orb: 1, fog: .0040 });
+// модель города большая, поэтому приходит отдельно. full для HIGH и ULTRA, lite для остальных; при смене уровня новая модель заменяет старую
+let firstTown = null, built = 0, capital = null, kit = ''; const dome = sky.userData.dome, traffic = buildTraffic(lite), loadMs = { model: 0, shown: 0 }; city.add(traffic);
+async function models(k) {
+  if (kit === k) return; const was = kit; kit = k; const t0 = performance.now();
+  try {
+    const d = await import(k === 'full' ? './models-full.js' : './models-lite.js').then(load); if (kit !== k) return; const c = buildCapital(d.city, sun), w = dressWorlds(pads, d, sun), box = new T.Group(); box.add(c, ...w.parts); box.position.y = city.position.y;
+    await envReady; await prepare([box]); const reveal = await firstTown; if (kit !== k) return; if (capital) { city.remove(capital); capital.userData.free(); } city.add(capital = c); w.swap(); await prepare(pads); loadMs.model = Math.round(performance.now() - t0); loadMs.kit = k; built = 1; reveal();
+  } catch (e) { console.error(e); kit = was; built = 1; (await firstTown)?.(); }
+}
+// Видеокарта собирает шейдеры и забирает модели заранее, по одной детали на крошечном кадре. Поэтому первый прилёт в любой мир идёт без рывка
+const tiny = new T.WebGLRenderTarget(16, 16, { type: T.HalfFloatType, samples: 4 }), eyeW = new T.PerspectiveCamera(90, 1, .1, 5000); eyeW.position.z = 400; eyeW.layers.set(9);
+const leaves = L => { const out = []; for (const r of L) r.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine) && !o.userData.warm) out.push(o); }); return out; };
+const build = roots => { renderer.setRenderTarget(tiny); const p = Promise.all(roots.map(r => renderer.compileAsync(r, cam, scene).catch(() => {}))); renderer.setRenderTarget(null); return p; }, warmed = new Set();
+async function prepare(roots, ok = build(roots)) {
+  let step = 0; if (tiny.samples !== comp.renderTarget1.samples) { tiny.samples = comp.renderTarget1.samples; tiny.dispose(); }  const gl = renderer.getContext(), L = leaves(roots); await ok; const own = o => o.material.vertexShader + o.material.fragmentShader + o.type + Object.keys(o.geometry.attributes); // одинаковые шейдеры ждать второй раз незачем
+  for (const o of L) {
+    o.userData.warm = 1; const up = [], f = o.frustumCulled; let top = o; for (let p = o; p; p = p.parent) { up.push([p, p.visible]); p.visible = true; top = p; } const m = o.layers.mask; o.layers.set(9); o.frustumCulled = false;
+    const sc = top.isScene ? top : Object.assign(new T.Scene(), { children: [top] }), n = renderer.info.autoReset; renderer.info.autoReset = false; renderer.setRenderTarget(tiny); renderer.render(sc, eyeW); renderer.setRenderTarget(null); renderer.info.autoReset = n; o.layers.mask = m; o.frustumCulled = f; for (const [p, v] of up) p.visible = v;
+    const k = own(o), big = (o.geometry.attributes.position?.count || 0) > 30000; if (warmed.has(k) && !big) continue; warmed.add(k); if (++step % 3 && !big) continue; // по три шейдера за раз
+    const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); await tick(); for (let i = 0; i < 300 && gl.clientWaitSync(s, 0, 0) === gl.TIMEOUT_EXPIRED; i++) await tick(); gl.deleteSync(s);
+  }
+}
+// тоннель времени собираем при запуске, пока мир ещё появляется, а не после прилёта в Trading
+async function readyTunnel() {
+  if (calm || tunnel) return; const c = {}, spy = { getRenderTarget: () => null, getClearAlpha: () => 0, setClearAlpha() {}, setRenderTarget() {}, clear() {}, render(a, b) { c.s = a; c.c = b; } }; const q = buildTunnel(lite, tall); q.render(spy, 64, 64);
+  renderer.setRenderTarget(q.rt); const ok = renderer.compileAsync(c.s, c.c).catch(() => {}); renderer.setRenderTarget(null); await ok; if (!tunnel) { tunnel = q; warp.uniforms.tp.value = q.rt.texture; tube(); }
+}
+const tick = (() => { const c = new MessageChannel(), q = []; c.port1.onmessage = () => q.shift()?.(); return () => new Promise(r => { q.push(r); setTimeout(() => c.port2.postMessage(0), 1); }); })();
+const wild = wilds(tall ? [[-120, -40, -210, 9], [150, 30, -240, 11], [-170, 30, 130, 9]] : [[-230, 30, -130, 11], [196, -46, -196, 9], [226, 10, 96, 8], [-176, -44, 176, 9]], lite, sun);
+scene.add(sky, space, lake, city, ...pads, streams, wild, drift, galaxy, hole, cry, orbit, nerves, ...worlds, hero, spark);
 
-const comp = new EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }));
+mark('scene'); const comp = new EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 0 }));
 const bloom = new UnrealBloomPass(new T.Vector2(4, 4), tall ? .22 : .26, .72, .34);
 bloom.bloomTintColors = [[.96, .92, 1], [.87, .81, 1], [.76, .68, 1], [.69, .59, 1], [.64, .54, 1]].map(c => new T.Vector3(...c));
-const last = new ShaderPass({ uniforms: { tDiffuse: { value: null }, t: U.t, as: { value: 1 }, py: { value: .001 }, ex: { value: 0 }, rv: { value: 9 }, rc: { value: [.5, .5] }, nt: { value: noise3D() } },
+const DV = { value: new T.Vector2(1, 1) }, DM = { value: new T.Vector2(1, 1) }; // какая часть буфера занята кадром: чёткость меняется без перевыделения памяти
+const last = new ShaderPass({ uniforms: { tDiffuse: { value: null }, bl: { value: null }, dv: DV, dm: DM, tx: { value: new T.Vector2() }, sh: { value: 0 }, t: U.t, as: { value: 1 }, py: { value: .001 }, ex: { value: 0 }, rv: { value: 9 }, rc: { value: [.5, .5] }, nt: { value: noise3D() } },
   vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform float t,as,py,ex,rv;uniform vec2 rc;uniform highp sampler3D nt;void main(){vec2 q=v-.5;float r=dot(q,q);
-    vec3 c=texture2D(tDiffuse,v).rgb;
+  fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse,bl;uniform vec2 dv,dm,tx;uniform float t,as,py,ex,rv,sh;vec3 px(vec2 u){vec3 c=texture2D(tDiffuse,min(u,dm)).rgb;return vec3(c.r>=0.?min(c.r,40.):0.,c.g>=0.?min(c.g,40.):0.,c.b>=0.?min(c.b,40.):0.);}uniform vec2 rc;uniform highp sampler3D nt;void main(){vec2 q=v-.5;float r=dot(q,q);
+    vec2 w=v*dv;vec3 c=px(w);
+    if(sh>0.){vec3 a=px(w+vec2(tx.x,0.)),b=px(max(w-vec2(tx.x,0.),0.)),d=px(w+vec2(0.,tx.y)),e=px(max(w-vec2(0.,tx.y),0.)),lo=min(c,min(min(a,b),min(d,e))),hi=max(c,max(max(a,b),max(d,e)));c=clamp(c+(c-(a+b+d+e)*.25)*sh,lo,hi);} // кадр меньше экрана: возвращаем чёткость граней без ореолов
+    c+=texture2D(bl,v).rgb;
     if(rv<8.){float d=length((v-rc)*vec2(as,1.));c=c*smoothstep(rv,rv*.35,d)+vec3(.42,.26,1.)*exp(-pow(abs(d-rv*.8)*7.,2.))*.05*smoothstep(1.3,.2,rv);} // мир открывается от огонька
     c*=1.-r*1.05;c*=1.5;float L=max(c.r,max(c.g,c.b))+1e-5,M=1.-exp(-L);c=mix(c/L*M,1.-exp(-c),smoothstep(.55,1.6,L));{float l=dot(c,vec3(.3,.55,.15));c=max(mix(vec3(l),c,1.+.75*exp(-l*3.5)),0.);}c=pow(c,vec3(1./2.2));c=max(c-.02,0.)*1.02;
     c+=(fract(sin(dot(gl_FragCoord.xy+fract(t)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.016;
@@ -78,47 +127,65 @@ const last = new ShaderPass({ uniforms: { tDiffuse: { value: null }, t: U.t, as:
     float al=1.;if(ex>0.){vec2 p=q*vec2(as,1.);float R=length(p),a=atan(p.y,p.x);vec2 e=vec2(cos(a),sin(a));float E=ex*(1.+(textureLod(nt,vec3(e*.10,t*.06),0.).r-.5)*.10+(textureLod(nt,vec3(e*.24,t*.14),0.).g-.5)*.04),k=R-E;
       al=smoothstep(-py*1.5,py*1.5,k);float g=1./(1.+abs(k)*(k>0.?16.:34.)/(.35+ex)),f=pow(g,5.)*.38+pow(1./(1.+abs(k)*210.),2.)*.7;f*=smoothstep(1.7,.9,ex);c=c*al+mix(vec3(.45,.22,1.),vec3(1.,.95,1.),clamp(pow(1./(1.+abs(k)*90.),2.)*1.3,0.,1.))*f;al=max(al,min(f,1.)*.55);}
     gl_FragColor=vec4(c,al);}` });
-// защита: один битый пиксель на чужой видеокарте не должен гасить весь кадр
-const clean = new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader: 'varying vec2 v;uniform sampler2D tDiffuse;void main(){vec3 c=texture2D(tDiffuse,v).rgb;c.r=c.r>=0.?min(c.r,12.):0.;c.g=c.g>=0.?min(c.g,12.):0.;c.b=c.b>=0.?min(c.b,12.):0.;gl_FragColor=vec4(c,1.);}' });
+// защита: один битый пиксель на чужой видеокарте не должен гасить весь кадр. Проверка стоит прямо в свечении и в последнем проходе
+{ const m = bloom.materialHighPassFilter, k = 'vec4 texel = texture2D( tDiffuse, vUv );'; if (!m.fragmentShader.includes(k)) throw new Error('bloom'); m.uniforms.dv = DV; m.uniforms.dm = DM; m.fragmentShader = 'uniform vec2 dv,dm;' + m.fragmentShader.replace(k, k.replace('vUv', 'min(vUv*dv,dm)') + ' texel.r=texel.r>=0.?min(texel.r,12.):0.;texel.g=texel.g>=0.?min(texel.g,12.):0.;texel.b=texel.b>=0.?min(texel.b,12.):0.;texel.a=1.;'); m.needsUpdate = true; }
+// свечение считаем как прежде, но складываем с кадром в последнем проходе. Раньше ради этого большой кадр со сглаживанием собирался дважды
+{ const blend = bloom.fsQuad.render.bind(bloom.fsQuad); bloom.fsQuad.render = r => { if (bloom.fsQuad.material !== bloom.blendMaterial) blend(r); }; last.uniforms.bl.value = bloom.renderTargetsHorizontal[0].texture; }
 const seen = new RenderPass(scene, cam), warp = buildWarp(U.t); let tunnel = null;
-const glow = bloom.strength, tube = () => { const u = warp.uniforms; if (!tunnel) { tunnel = buildTunnel(lite, tall); u.tp.value = tunnel.rt.texture; } const v = tunnel.u; v.d.value = u.d.value; v.sp.value = u.s.value; v.turn.value = u.turn.value; const k = dpr * Math.min(1, Math.sqrt(2.8e6 / (W * Hh * dpr * dpr))); tunnel.render(renderer, Math.round(W * k), Math.round(Hh * k)); };
-comp.addPass(seen); comp.addPass(clean); comp.addPass(warp); comp.addPass(bloom); comp.addPass(last);
-let dpr = Math.min(devicePixelRatio || 1, 2), W = 1, Hh = 1;
-function size() {
-  W = innerWidth; Hh = innerHeight; renderer.setPixelRatio(dpr); renderer.setSize(W, Hh, false); comp.setPixelRatio(dpr); comp.setSize(W, Hh);
-  bloom.setSize(W * dpr * .5, Hh * dpr * .5); cam.aspect = W / Hh; cam.updateProjectionMatrix(); for (const p of [warp, last]) p.uniforms.py.value = 1 / (Hh * dpr); warp.uniforms.asp.value = last.uniforms.as.value = W / Hh;
-  U.px.value = Hh * dpr / (2 * Math.tan(FOV * Math.PI / 360)); if (S.view) S.fit = pose(S.view);
+{ const m = warp.material; m.uniforms.dv = DV; m.uniforms.dm = DM; m.fragmentShader = m.fragmentShader.replaceAll('texture2D(tDiffuse,', 'SC(').replace('uniform sampler2D tDiffuse,tp;', 'uniform sampler2D tDiffuse,tp;uniform vec2 dv,dm;vec4 SC(vec2 u){return texture2D(tDiffuse,min(u*dv,dm));}'); }
+const glow = bloom.strength, tube = () => { const u = warp.uniforms; if (!tunnel) { tunnel = buildTunnel(lite, tall); u.tp.value = tunnel.rt.texture; } const v = tunnel.u; v.d.value = u.d.value; v.sp.value = u.s.value; v.turn.value = u.turn.value; const k = res * DV.value.y * Math.min(1, Math.sqrt(2.8e6 / (W * Hh * res * res))); tunnel.render(renderer, Math.round(W * k), Math.round(Hh * k)); };
+comp.addPass(seen); comp.addPass(warp); comp.addPass(bloom); comp.addPass(last);
+let dpr = 1, res = 1, W = 1, Hh = 1; // dpr: чёткость холста, res: чёткость самой картинки. Их задаёт quality.js; холст при подстройке не трогаем, поэтому нет заминки
+function size() { W = innerWidth; Hh = innerHeight; renderer.setPixelRatio(dpr); renderer.setSize(W, Hh, false); cam.aspect = W / Hh; cam.updateProjectionMatrix(); warp.uniforms.asp.value = last.uniforms.as.value = W / Hh; last.uniforms.py.value = 1 / (Hh * dpr); grain(); if (S.view) S.fit = pose(S.view); }
+let FW = 1, FH = 1, RH = 1, part_ = 1; // FW×FH: буфер кадра, RH: сколько строк в нём занято сейчас
+function grain() { FW = Math.max(2, Math.round(W * res)); FH = Math.max(2, Math.round(Hh * res)); comp._pixelRatio = 1; comp.setSize(FW, FH); bloom.setSize(FW * Q.bloom, FH * Q.bloom); last.uniforms.bl.value = bloom.renderTargetsHorizontal[0].texture; crop(part_); }
+function crop(k) {
+  part_ = k; const w = Math.max(2, Math.round(FW * k)), h = RH = Math.max(2, Math.round(FH * k)); for (const r of [comp.renderTarget1, comp.renderTarget2]) { r.viewport.set(0, 0, w, h); r.scissor.set(0, 0, w, h); }
+  DV.value.set(w / FW, h / FH); DM.value.set((w - .5) / FW, (h - .5) / FH); last.uniforms.tx.value.set(1 / FW, 1 / FH); const up = Hh * dpr / h; last.uniforms.sh.value = up > 1.04 ? Math.min(.85, .30 + (up - 1) * 1.1) : 0;
+  warp.uniforms.py.value = 1 / h; U.px.value = h / (2 * Math.tan(FOV * Math.PI / 360)); PXC.value = U.px.value * CS;
 }
 
 // ---------- виды: {p: камера, l: куда смотрит}
-const S = { acc: null, view: '', fit: null, from: null, k: 1, dur: 1, yaw: 0, pit: 0, zoom: 1, vy: 0, vp: 0, off: [0, 0], open: 0, hi: -1, entered: false, drag: 0, wake: 0, grow: -1 };
+const holeY = HOLE.v.y, S = { acc: null, view: '', fit: null, from: null, k: 1, dur: 1, yaw: 0, pit: 0, zoom: 1, vy: 0, vp: 0, off: [0, 0], open: 0, hi: -1, entered: false, drag: 0, wake: 0, grow: -1 };
 const tanH = Math.tan(FOV * Math.PI / 360);
 function pose(v) {
   const a = W / Hh, fitD = (w, h) => Math.max(h / tanH, w / (tanH * a));
-  if (v === 'core') return { l: V(0, -.42, 0), p: V(0, .3, fitD(tall ? 3.15 : 2.45, 4.0)) };
-  if (v === 'all') { const d = tall ? 158 : fitD(56, 38), a = tall ? .24 : .17, y = d * (tall ? .22 : .17); return { l: V(0, tall ? -4 : -1.5, 0), p: V(Math.sin(a) * d, y, Math.cos(a) * d) }; }
-  if (v === 'me') { const d = small() ? 8 : 5.2; return { l: V(0, small() ? -1.75 : -1.5, 6.4), p: V(0, -1.62, 6.4 + d) }; }
+  if (v === 'core') return { l: V(0, CY - .28 * CS, 0), p: V(0, CY + .3 * CS, Math.min(45, fitD(tall ? 3.0 : 2.45, 4.0) * CS)) };
+  if (v === 'all') { const d = tall ? 366 : Math.max(232, fitD(160, 80)), a = tall ? .05 : .07; return { l: V(0, tall ? 0 : 2, 0), p: V(Math.sin(a) * d, d * (tall ? .27 : .235) + (tall ? 0 : 3), Math.cos(a) * d) }; }
+  if (v === 'me') { const d = small() ? (tall ? 5.6 : 8) : 5.2, h = hero.position; return { l: h.clone().add(V(0, small() ? 1.1 : 1.35, 0)), p: h.clone().add(V(0, 1.23, d)) }; }
   if (v === 'sky') return { p: SKY.p.clone(), l: SKY.p.clone().addScaledVector(dirOf(SKY.az, SKY.el), 20) };
-  if (v === 'horizon') { const d = fitD(hole.userData.R * (tall ? 5.2 : 8.6), hole.userData.R * 4.6), o = V(-HOLE.v.x, 0, -HOLE.v.z).normalize().applyAxisAngle(V(0, 1, 0), tall ? .1 : .32); return { l: HOLE.v.clone().add(V(0, hole.userData.R * .35, 0)), p: HOLE.v.clone().addScaledVector(o, d).add(V(0, d * .03, 0)) }; }
-  const w = WORLDS.find(w => w.key === v), o = V(w.v.x, 0, w.v.z).normalize().applyAxisAngle(V(0, 1, 0), w.isle ? .30 : .42), d = w.isle ? fitD(12, 15.5) : fitD(3.3, 4.6);
-  if (w.isle) { const q = v === 'academy' ? 1.28 : 1, y = v === 'academy' ? 4.6 : 1.5; return { l: w.v.clone().add(V(0, y, 0)), p: w.v.clone().addScaledVector(o, d * q).add(V(0, d * .20 + y - 1.5, 0)) }; } // остров, а за ним вдали город и AYRA
-  return { l: w.v.clone().add(V(0, .62, 0)), p: w.v.clone().addScaledVector(o, d * 1.02).add(V(0, d * .13, 0)) };
+  if (v === 'horizon') { const h = V(HOLE.v.x, holeY, HOLE.v.z), d = fitD(hole.userData.R * (tall ? 5.2 : 8.6), hole.userData.R * 4.6), o = V(-HOLE.v.x, 0, -HOLE.v.z).normalize().applyAxisAngle(V(0, 1, 0), tall ? -.68 : .12); return { l: h.clone().add(V(0, hole.userData.R * .35, 0)), p: h.clone().addScaledVector(o, d).add(V(0, d * .03, 0)) }; }
+  const w = WORLDS.find(w => w.key === v), o = w.out, d = w.enter ? fitD(5.5, 6.3) * PS : fitD(20, 23) * (w.far || 1);
+  if (!w.enter) return { l: w.v.clone(), p: w.v.clone().addScaledVector(o, d).add(V(0, d * .22, 0)) }; // платформа, а за ней вдали город и AYRA
+  return { l: w.v.clone().add(V(0, -2.3, 0)), p: w.v.clone().addScaledVector(o, d * .97).add(V(0, d * .24, 0)) }; // сверху видно и планету, и биржу под ней
+}
+// Маршрут камеры: настоящий полёт в настоящем пространстве. Из сердца города камера сначала поднимается над башнями, между мирами идёт по широкой дуге
+function route(a, b, sky) {
+  const ra = Math.hypot(a.x, a.z), rb = Math.hypot(b.x, b.z), A = Math.atan2(a.x, a.z), dA = Math.atan2(Math.sin(Math.atan2(b.x, b.z) - A), Math.cos(Math.atan2(b.x, b.z) - A)), at = (k, r, y) => V(Math.sin(A + dA * k) * r, y, Math.cos(A + dA * k) * r), ia = ra < 60 && a.y < 80, ib = rb < 60 && b.y < 80, n = [];
+  if (!sky) {
+    if (ia && ib) { if (Math.abs(dA) > .4) n.push(at(.33, ra + (rb - ra) * .33, Math.max(a.y, b.y) + 3), at(.67, ra + (rb - ra) * .67, Math.max(a.y, b.y) + 3)); }
+    else if (ia) n.push(at(.10, Math.min(ra, 43), 66), at(.36, 82, Math.max(86, b.y * .6)));
+    else if (ib) n.push(at(.64, 82, Math.max(86, a.y * .6)), at(.90, Math.min(rb, 43), 66));
+    else if (Math.abs(dA) > .35) { const h = 14 + 26 * Math.abs(dA) / Math.PI; for (const k of [.33, .67]) n.push(at(k, Math.max(ra + (rb - ra) * k, 168), a.y + (b.y - a.y) * k + h)); }
+  }
+  const curve = () => new T.CatmullRomCurve3([a.clone(), ...n, b.clone()], false, 'centripetal'), P = V(0, 0, 0); let c = curve();
+  if (n.length) for (let i = 0; i < 8; i++) { let hit = 0; for (let j = 2; j < 39 && !hit; j++) { c.getPoint(j / 40, P); P.y -= 6; if (WORLDS.some(w => w.base.distanceTo(P) < 30)) hit = 1; } if (!hit) break; for (const q of n) q.y += 11; c = curve(); } // мир на пути: берём выше
+  return c;
 }
 function shift() { // сдвиг кадра, чтобы панель не закрывала объект
-  const on = $('panel').classList.contains('on'); if (!on) return [0, 0];
+  const on = $('panel').classList.contains('on'); if (!on || quiet) return [0, 0];
   return small() ? [0, Hh * (S.view === 'core' ? .13 : .21)] : [Math.min(200, W * .15), 0];
 }
 function go(v) {
   if (v === S.view || S.warp) return;
   if (v === 'me' && HOST && !S.acc) return tell('login');
-  S.from = { p: cam.position.clone(), l: S.look ? S.look.clone() : V(0, 0, 0), f: cam.fov }; const first = !S.view; S.turn = v === 'sky' || S.view === 'sky'; if (v === 'sky') { S.was = S.view; Object.assign(SK, { az: SKY.az, el: SKY.el, z: 1, zt: 1, va: 0, ve: 0, to: null, idle: 0 }); }
-  S.view = v; S.fit = pose(v); S.k = first || calm ? 1 : 0; S.dur = S.from.p.distanceTo(S.fit.p) > 14 ? 3 : 2.3;
-  S.vy = S.vp = 0; S.hi = -1;
-  if (v !== 'core' && S.open) toggleOpen();
+  S.from = { p: cam.position.clone(), l: S.look ? S.look.clone() : V(0, 0, 0), f: cam.fov }; const first = !S.view; S.turn = true; S.lift0 = S.lift; if (v === 'sky') { S.was = S.view; Object.assign(SK, { az: SKY.az, el: SKY.el, z: 1, zt: 1, va: 0, ve: 0, to: null, idle: 0 }); }
+  S.view = v; S.fit = pose(v); S.k = first || calm ? 1 : 0; S.path = route(S.from.p, S.fit.p, v === 'sky' || S.was2 === 'sky'); S.was2 = v; S.dur = Math.max(2.2, Math.min(4.4, 2 + S.path.getLength() / 140));
+  S.vy = S.vp = 0; S.hi = -1; if (!first) quality.flight(v);
+  if (v !== 'core' && S.open) toggleOpen(); if (!first) unveil(); if (v === 'me') body();
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.v === v; b.setAttribute('aria-current', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm ? 'auto' : 'smooth' }); });
   if (v === 'me') passport(); else if (PLACES.some(w => w.key === v)) worldPanel(v); else hide();
-  if (!calm && !tunnel && WORLDS.some(w => w.key === v && w.enter)) setTimeout(tube, first ? 600 : S.dur * 1000 + 200); // готовим тоннель заранее
+  if (!calm && !tunnel && WORLDS.some(w => w.key === v && w.enter)) setTimeout(tube, first ? 600 : S.dur * 1000 + 200); // если запуск ещё не успел подготовить тоннель
   document.body.dataset.v = v; $('enter').classList.toggle('off', v !== 'core'); $('enter').textContent = enterText();
   document.body.classList.toggle('far', v === 'horizon'); $('open').style.display = $('grow').style.display = v === 'core' ? '' : 'none'; team(); chime(v);
   document.body.classList.toggle('sky', v === 'sky'); $('sky').setAttribute('aria-pressed', v === 'sky'); $('sky').setAttribute('aria-label', v === 'sky' ? L('Вернуться с неба', 'Back from the sky') : L('Смотреть на небо', 'Look at the sky')); $('sky').title = $('sky').ariaLabel;
@@ -176,7 +243,7 @@ function level() {
     const f = a ? a.figures : [l * 11 + 4, l * 17 + 3, Math.min(l * 2 + 1, 60)];
     $('fig').innerHTML = [L('сделок', 'trades'), L('заданий', 'quests'), L('дней серия', 'day streak')].map((n, i) => `<div><b>${fmt(f[i])}</b><span>${n}</span></div>`).join('');
   }
-  hero.userData.level(l); worlds.find(w => w.userData.w.key === 'home').userData.level(Math.min(30, l));
+  hero.userData.level(l); pads.find(w => w.userData.w.key === 'home').userData.level(Math.min(30, l));
 }
 // Сообщения от сайта: проверяем и отправителя, и каждое поле
 const num = (v, d = 0) => (Number.isFinite(+v) ? Math.max(0, Math.floor(+v)) : d);
@@ -193,11 +260,11 @@ if (HOST) addEventListener('message', e => {
   if (e.data.ayra === 'reveal' && S.warp) { if (S.warp.calm) arrive(); else S.warp.ready = true; }
   if (e.data.ayra === 'account') { setAccount(e.data.account); if (S.acc && e.data.appear) go('me'); }
 });
-hero.userData.show(save.body in hero.userData.sets ? save.body : 'liora'); level();
-function toggleOpen() { S.open = S.open ? 0 : 1; $('open').textContent = S.open ? L('Собрать', 'Close') : L('Раскрыть', 'Open'); $('open').setAttribute('aria-pressed', !!S.open); }
+hero.userData.show(save.body === 'base' ? 'base' : 'liora'); level();
+function toggleOpen() { unveil(); S.open = S.open ? 0 : 1; $('open').textContent = S.open ? L('Собрать', 'Close') : L('Раскрыть', 'Open'); $('open').setAttribute('aria-pressed', !!S.open); }
 
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-v],[data-a],[data-b],[data-in]'); if (!b) return;
+  const b = e.target.closest('[data-v],[data-a],[data-b],[data-in]'); if (!b) return; unveil();
   if (b.dataset.in) return enterWorld(b.dataset.in);
   if (b.dataset.enter && !S.entered) { S.entered = true; spark.userData.head.copy(hero.position).add(V(0, 1, 0)); }
   if (b.dataset.v) go(b.dataset.v); else if (b.dataset.a) b.dataset.a === 'owner' ? owner() : agent(+b.dataset.a);
@@ -231,7 +298,7 @@ const cv = $('gl');
 const HAND = '#gl,.tag,.con,#lines circle', onHand = e => e.target instanceof Element && e.target.closest(HAND);
 addEventListener('pointerdown', e => {
   if (!onHand(e)) return; if (e.target === cv) cv.setPointerCapture(e.pointerId); if (e.isPrimary) pts.clear(); if (!pts.size) { moved = 0; two = false; } pts.set(e.pointerId, [e.clientX, e.clientY]);
-  S.vy = S.vp = SK.va = SK.ve = 0; SK.to = null; SK.zt = SK.z; if (pts.size > 1) { two = true; pinch = span(); } // второй палец останавливает вращение: дальше только масштаб
+  unveil(); S.vy = S.vp = SK.va = SK.ve = 0; SK.to = null; SK.zt = SK.z; if (pts.size > 1) { two = true; pinch = span(); } // второй палец останавливает вращение: дальше только масштаб
 });
 const span = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; };
 addEventListener('pointermove', e => {
@@ -246,9 +313,9 @@ addEventListener('pointerup', up); addEventListener('pointercancel', up);
 addEventListener('click', e => { if (e.detail && onHand(e) && (moved >= 7 || two)) { e.stopPropagation(); e.preventDefault(); } }, true);
 cv.addEventListener('wheel', e => { e.preventDefault(); const f = Math.exp(e.deltaY * .0011); if (S.view === 'sky') { if (S.k >= 1) { SK.zt = zlim(SK.zt * f); SK.x = e.clientX; SK.y = e.clientY; SK.to = null; } } else zoom(f); }, { passive: false });
 function zoom(f) {
-  if (S.k < 1 || S.warp) return; S.zoom *= f;
-  if (S.view === 'core' && S.zoom > 1.7) { S.zoom = 1.7; go('all'); } else if (S.view === 'all' && S.zoom < .55) go(S.near || 'core');
-  S.zoom = Math.max(.5, Math.min(S.view === 'all' ? 1.55 : 1.75, S.zoom)); // на общем виде можно отлететь и увидеть острова вокруг города
+  unveil();  if (S.k < 1 || S.warp) return; S.zoom *= f;
+  if (S.view === 'core' && S.zoom > 1.32) { S.zoom = 1.32; go('all'); } else if (S.view === 'all' && S.zoom < .55) go(S.near || 'core');
+  S.zoom = Math.max(.5, Math.min(S.view === 'all' ? 1.45 : S.view === 'core' ? 1.32 : 1.6, S.zoom)); // на общем виде можно отлететь и увидеть острова вокруг города
 }
 // Небо держится за палец: точка под пальцем или под курсором остаётся на месте и при повороте, и при приближении
 const zlim = z => Math.max(.22, Math.min(1.2, z)), wrap = a => ((a + 540) % 360 + 360) % 360 - 180, ry = V(0, 0, 0);
@@ -259,35 +326,38 @@ function skyRay(x, y) { // направление на небо в точке э
 }
 function skyGrab(x0, y0, x1, y1, z) {
   if (S.k < 1 || S.warp) return; const [ta, te] = skyRay(x0, y0); SK.z = SK.zt = zlim(z); SK.idle = 0;
-  for (let i = 0; i < 5; i++) { const [a, e] = skyRay(x1, y1); SK.az += Math.max(-25, Math.min(25, wrap(ta - a))); SK.el = Math.max(-8, Math.min(78, SK.el + te - e)); }
+  for (let i = 0; i < 5; i++) { const [a, e] = skyRay(x1, y1); SK.az += Math.max(-25, Math.min(25, wrap(ta - a))); SK.el = Math.max(-3, Math.min(78, SK.el + te - e)); }
 }
 const scr = (p, o = V(0, 0, 0)) => { o.copy(p).project(cam); return [(o.x * .5 + .5) * W, (-o.y * .5 + .5) * Hh, o.z]; };
 function pick(x, y) {
   let best = null, m = 1e9; const test = (v, p, r) => { const [a, b, z] = scr(p), d = Math.hypot(a - x, b - y); if (z < 1 && d < r && d < m) { m = d; best = v; } };
   if (S.view === 'sky') { for (const c of cons) if (c.f.shown > .4) test(c, q1.copy(cam.position).addScaledVector(c.f.D, 100), Hh * Math.tan(c.f.size * 1.1 * Math.PI / 180) / (2 * Math.tan(cam.fov * Math.PI / 360))); if (best) read(best); return; }
   if (S.view === 'core' || S.view === 'me' || S.warp) return;
-  test('core', V(0, 0, 0), 60); for (const w of WORLDS) if (w.key !== S.view) test(w.key, w.v, 70); if (S.view !== 'horizon') test('horizon', HOLE.v, 60); if (best) go(best);
+  test('core', V(0, CY, 0), 60); for (const w of WORLDS) if (w.key !== S.view) test(w.key, w.at, 70); if (S.view !== 'horizon') test('horizon', HOLE.v, 60); if (best) go(best);
 }
 
 // ---------- подписи
 const mk = (h, c, at) => { const b = document.createElement('button'); b.className = 'tag ' + c; b.innerHTML = h; for (const k in at) b.dataset[k] = at[k]; $('tags').append(b); return { el: b, a: 0, x: 0, y: 0, init: 0 }; };
 const aT = AGENTS.map((a, i) => { const t = mk(`<b><i>AYRA<u> · ${a.id.slice(5)}</u></i> ${a.name.slice(5)}</b><em>${a.id}</em>`, 'a', { a: i }); t.path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); t.dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); t.dot.setAttribute('r', 5); t.dot.dataset.a = i; t.el.title = a.role; t.m = 1; t.s = a.at[0] < 0 ? 'l' : 'r'; $('lines').append(t.path, t.dot); return t; });
-const wT = PLACES.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone().add(V(0, w === HOLE ? -hole.userData.R * (tall ? 5 : 3.2) : w.isle ? worlds.find(g => g.userData.w === w).userData.top + 1 : 5.4, 0)); t.w = w; return t; });
-const cT = mk('<b>AYRA</b>', 'w', { v: 'core' }); cT.p = V(0, H + .3, 0); const mT = mk('<b></b>', 'w me', { v: 'me' });
+const wT = PLACES.map(w => { const t = mk(`<b>${w.name}</b><em>${w.title}</em>`, 'w', { v: w.key }); t.p = w.v.clone(); if (w === HOLE) t.p.y -= hole.userData.R * (tall ? 5 : 3.2); t.w = w; return t; });
+const cT = mk('<b>AYRA</b>', 'w', { v: 'core' }); cT.p = V(0, CY + (H + .3) * CS, 0); const mT = mk('<b></b>', 'w me', { v: 'me' });
 const anchor = AGENTS.map(a => anchorOf(a).multiplyScalar(1.02));
-const place = (t, x, y, a, dt) => { if (t.el.classList.contains('w')) x = Math.max(6, Math.min(W - t.el.offsetWidth - 6, x)); t.a = damp(t.a, a, 6, dt); if (!t.init) { t.x = x; t.y = y; t.init = 1; } t.el.style.opacity = t.a.toFixed(3); t.el.classList.toggle('on', t.a > .04); t.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
+const place = (t, x, y, a, dt) => { if (!a && t.a < .004 && t.off) return; t.off = !a && t.a < .004; if (t.el.classList.contains('w')) x = Math.max(6, Math.min(W - t.el.offsetWidth - 6, x)); t.a = damp(t.a, a, 6, dt); if (!t.init) { t.x = x; t.y = y; t.init = 1; } t.el.style.opacity = t.a.toFixed(3); t.el.classList.toggle('on', t.a > .04); t.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
 const tmp = V(0, 0, 0), q1 = V(0, 0, 0);
 function labels(dt) {
   const core = S.view === 'core' && S.k > .8 && S.wake > .8 && !S.open, sm = small(), tw = sm ? 92 : 142;
-  const [cx, cy] = scr(q1.set(0, 0, 0)), hw = Math.abs(scr(q1.set(0, H, 0))[1] - cy), eye = q1.copy(cam.position).setY(0).normalize().clone();
+  const [cx, cy] = scr(q1.set(0, CY, 0)), hw = Math.abs(scr(q1.set(0, CY + H * CS, 0))[1] - cy), eye = q1.copy(cam.position).setY(0).normalize().clone();
   // у каждого агента две одинаковые зоны на противоположных гранях: подпись держится за ту, что смотрит на зрителя, поэтому видна с любой стороны
+  // вдали от Кристалла подписи сотрудников и линии к ним не считаем: раньше браузер перерисовывал их в каждом кадре полёта
+  const busyA = core || aT.some(t => t.a > .004); if (busyA !== S.lines) { S.lines = busyA; $('lines').style.display = busyA ? '' : 'none'; if (!busyA) aT.forEach(t => place(t, t.x, t.y, 0, 9)); }
+  if (busyA) {
   aT.forEach((t, i) => {
     const f = q1.copy(anchor[i]).setY(0).normalize().applyAxisAngle(V(0, 1, 0), cry.rotation.y).dot(eye); t.nm = f * t.m < -.10 ? -t.m : t.m;
     tmp.copy(anchor[i]); tmp.x *= t.nm; tmp.z *= t.nm; t.nx = scr(tmp.applyMatrix4(cry.matrixWorld))[0]; tmp.copy(anchor[i]); tmp.x *= t.m; tmp.z *= t.m; [t.ax, t.ay] = scr(tmp.applyMatrix4(cry.matrixWorld));
   });
   // три подписи слева, три справа; сторону меняем только с запасом, чтобы ничего не мигало
   [...aT].sort((a, b) => a.nx + (a.s === 'l' ? -34 : 34) - b.nx - (b.s === 'l' ? -34 : 34)).forEach((t, n) => { t.ns = n < 3 ? 'l' : 'r'; });
-  aT.forEach((t, i) => { const move = t.nm !== t.m || t.ns !== t.s; if (move && t.a < .05) { t.m = t.nm; t.s = t.ns; t.init = 0; } t.vis = core && !move && (S.hi === i || (S.hi < 0 && !$('panel').classList.contains('on'))) ? 1 : 0; });
+  aT.forEach((t, i) => { const move = t.nm !== t.m || t.ns !== t.s; if (move && t.a < .05) { t.m = t.nm; t.s = t.ns; t.init = 0; } t.vis = core && !move && (S.hi === i || (S.hi < 0 && (quiet || !$('panel').classList.contains('on')))) ? 1 : 0; });
   // подписи стоят ровно: три общих ряда, слева и справа на одной высоте, и не качаются вместе с камнем
   const lh = sm ? 37 : 24, top = sm ? 120 : 66, low = Hh - (sm ? 178 : 166), left = !sm && S.hi < 0 && W > 1100 ? 286 : 12, mid = Math.max(top + lh + 74, Math.min(low - 74, cy)), step = Math.max(74, Math.min(hw * .47, mid - lh - top, low - mid));
   for (const s of ['l', 'r']) aT.filter(t => t.s === s).sort((a, b) => a.ay - b.ay).forEach((t, n) => { t.ty = Math.round(S.hi >= 0 ? Math.max(top, t.ay - lh) : mid + (n - 1) * step - lh); });
@@ -297,18 +367,18 @@ function labels(dt) {
     // выноска: ровная черта под именем и один излом под 45° прямо к точке на камне
     const ly = Math.round(t.y + lh) + .5, near = sg < 0 ? t.x + tw : t.x, far = sg < 0 ? t.x : t.x + tw, dx = t.ax - near, dy = t.ay - ly, dr = Math.sign(dx) || 1, bx = t.ax - dr * Math.min(Math.abs(dx), Math.abs(dy)), vx = t.ax - bx, L = Math.hypot(vx, dy) || 1, R = sm ? 3.5 : 4.5;
     t.path.setAttribute('d', `M${far} ${ly}H${near}` + (Math.abs(dy) < 1 ? `H${t.ax - dr * R}` : `H${bx}L${t.ax - vx / L * R} ${t.ay - dy / L * R}`)); t.path.style.opacity = t.a * .65; t.dot.setAttribute('r', R); t.dot.setAttribute('cx', t.ax); t.dot.setAttribute('cy', t.ay); t.dot.style.opacity = t.a * .85;
-  });
+  }); }
   const all = S.view === 'all' && S.k > .7;
   // подписи миров не ложатся друг на друга: если место занято, подпись отходит в сторону, и только потом прячется
-  if (all) { const taken = [[W - 70, 0, W, small() ? 108 : 66]], here = [...wT, cT].filter(t => { const [x, , z] = scr(t.p); t.out = z > 1 || x < -30 || x > W + 30; if (t.out) t.free = false; return !t.out; }); const gem = scr(q1.set(0, cry.position.y, 0)), gh = Math.abs(scr(q1.set(0, cry.position.y + H * S.cs, 0))[1] - gem[1]);
+  if (all) { const taken = [[W - (small() ? 70 : 190), 0, W, small() ? 108 : 66]], here = [...wT, cT].filter(t => { const [x, , z] = scr(t.p); t.out = z > 1 || x < -30 || x > W + 30; if (t.out) t.free = false; return !t.out; }); const gem = scr(q1.set(0, cry.position.y, 0)), gh = Math.abs(scr(q1.set(0, CY + H * CS, 0))[1] - gem[1]);
     // сам камень и его имя неприкосновенны: чужие подписи обходят их
-    { const [x, y] = scr(cT.p), w = cT.el.offsetWidth / 2, h = cT.el.offsetHeight; cT.free = !cT.out; cT.gx = cT.gy = 0; taken.push([gem[0] - gh * .56, gem[1] - gh, gem[0] + gh * .56, gem[1] + gh * .9], [x - w - 3, y - 34, x + w + 3, y - 34 + h]); }
+    { const [x, y] = scr(cT.p), w = cT.el.offsetWidth / 2, h = cT.el.offsetHeight; cT.free = !cT.out; cT.gx = cT.gy = 0; taken.push([gem[0] - gh * .56, gem[1] - gh, gem[0] + gh * .56, gem[1] + gh * .9], [x - w - 3, y - 58, x + w + 3, y - 58 + h]); }
     here.map(t => ({ t, d: cam.position.distanceTo(t.p) - (t.free ? 5 : 0) })).sort((a, b) => a.d - b.d).forEach(({ t }, i) => {
     if (t === cT) return;
-    const [x, y] = scr(t.p), w = t.el.offsetWidth / 2, h = t.el.offsetHeight, side = small() ? 40 : 46, c = [[0, 0], [-w - side, 34], [w + side, 34], [-w * .8, -12], [w * .8, -12], [0, -56], [-w - side, 78], [w + side, 78], [0, 122]], at = k => { const X = Math.max(6, Math.min(W - 2 * w - 6, x - w + c[k][0])), Y = y - (t === cT ? 34 : 46) + c[k][1]; return [X - 3, Y, X + 2 * w + 3, Y + h - 2]; }, ok = k => { const b = at(k); return ![...taken, ...here.filter(q => q !== t && q !== cT).map(q => { const [X, Y] = scr(q.p); return [X - 15, Y - 4, X + 15, Y + 30]; })].some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]); };
+    const [x, y] = scr(t.p), w = t.el.offsetWidth / 2, h = t.el.offsetHeight, side = small() ? 40 : 46, c = [[0, 0], [-w - side, 34], [w + side, 34], [-w * .8, -12], [w * .8, -12], [0, -56], [-w - side, 78], [w + side, 78], [0, 122]], at = k => { const X = Math.max(6, Math.min(W - 2 * w - 6, x - w + c[k][0])), Y = y - (t === cT ? 34 : t.dn ? 2 : 46) + c[k][1]; return [X - 3, Y, X + 2 * w + 3, Y + h - 2]; }, ok = k => { const b = at(k); return ![...taken, ...here.filter(q => q !== t && q !== cT).map(q => { const [X, Y] = scr(q.p); return [X - 15, Y - 4, X + 15, Y + 30]; })].some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]); };
     const n = ok(0) ? 0 : t.c && ok(t.c) ? t.c : t === cT ? -1 : (i ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 1, 2, 3, 4, 5, 6, 7]).find(ok) ?? -1; // у ближнего мира подпись уходит под планету
     t.free = n >= 0; if (t.free) { t.c = n; [t.gx, t.gy] = c[n]; taken.push(at(n)); } }); }
-  cT.p.y = cry.position.y + (H + .3) * S.cs; [...wT, cT].forEach(t => { const [x, y, z] = scr(t.p); if (z > 1) return place(t, t.x, t.y, 0, 9); if (t.a < .05) { t.ox = t.gx || 0; t.oy = t.gy || 0; } t.ox = damp(t.ox || 0, t.gx || 0, 6, dt); t.oy = damp(t.oy || 0, t.gy || 0, 6, dt); place(t, x - t.el.offsetWidth / 2 + t.ox, y - (t === cT ? 34 : 46) + t.oy, all && t.free ? 1 : 0, dt); });
+  [...wT, cT].forEach(t => { const [x, y, z] = scr(t.p); if (z > 1) return place(t, t.x, t.y, 0, 9); if (t.a < .05) { t.ox = t.gx || 0; t.oy = t.gy || 0; } t.ox = damp(t.ox || 0, t.gx || 0, 6, dt); t.oy = damp(t.oy || 0, t.gy || 0, 6, dt); place(t, x - t.el.offsetWidth / 2 + t.ox, y - (t === cT ? 58 : t.dn ? 2 : 46) + t.oy, all && t.free ? 1 : 0, dt); });
   const mine = all && S.entered; if (mine) mT.el.firstChild.textContent = (S.acc ? S.acc.name : save.name) || L('Ты', 'You');
   { const [x, y] = scr(spark.userData.head); place(mT, x - mT.el.offsetWidth / 2, y + 8, mine ? 1 : 0, dt); }
 }
@@ -341,9 +411,9 @@ function enterWorld(key) {
     S.warp = { w, calm: true }; hide(); document.body.classList.add('warp'); tell('enter'); if (!HOST) { prepareSite(); openSite(); arrive(); } return;
   }
   if (S.k < 1) S.k = 1; hide(); tell('warp'); sound.flight(); document.body.classList.add('warp');
-  const g = worlds.find(o => o.userData.w === w).userData.gate, a = cam.position.clone().sub(w.v), len = a.length(); a.normalize();
+  const g = worlds.find(o => o.userData.w === w).userData.gate, r = g.R * PS, a = cam.position.clone().sub(w.v), len = a.length(); a.normalize();
   const b = a.clone().applyAxisAngle(V(0, 1, 0), .62).add(V(0, .20, 0)).normalize(); g.aim(b); g.G.visible = true;
-  S.warp = { w, g, a, b, len, l: S.look.clone(), t: 0, d: 0, s: 0, full: 0, out: 0, ready: false }; warp.enabled = true; S.vy = S.vp = 0;
+  S.warp = { w, g, r, a, b, len, l: S.look.clone(), t: 0, d: 0, s: 0, full: 0, out: 0, ready: false }; warp.enabled = true; S.vy = S.vp = 0;
   if (!HOST) prepareSite();
 }
 function warpFrame(dt) {
@@ -351,16 +421,16 @@ function warpFrame(dt) {
   const near = ease(clamp01(t / 2.3)), fly = clamp01((t - 1.95) / 1.65), f = fly ** 1.7;
   if (!q.full) {
     // волна по планете → кора расходится → свечи затягивает → камера влетает внутрь
-    g.wave.value = clamp01(t / 1.5); g.po.value = t < .5 ? 0 : .50 * back((t - .5) / 1.3) + .34 * f; g.pull.value = clamp01((t - .7) / 2.1); g.tp.value = u.tp.value; g.res.value = [W * dpr, Hh * dpr];
-    const len = (q.len * (1 - .34 * near)) ** (1 - f) * (q.g.R * .62) ** f, // равномерное приближение: внутри разлома камера не проскакивает стены
-      dir = q.a.clone().lerp(q.b, .45 * near + .55 * ease(clamp01((t - 1.5) / 1.6))).normalize(), sh = .012 * fly * (1 - fly * .5);
+    g.wave.value = clamp01(t / 1.5); g.po.value = t < .5 ? 0 : .50 * back((t - .5) / 1.3) + .34 * f; g.pull.value = clamp01((t - .7) / 2.1); g.tp.value = u.tp.value; g.res.value = [FW * DV.value.x, RH];
+    const len = (q.len * (1 - .34 * near)) ** (1 - f) * (q.r * .62) ** f, // равномерное приближение: внутри разлома камера не проскакивает стены
+      dir = q.a.clone().lerp(q.b, .45 * near + .55 * ease(clamp01((t - 1.5) / 1.6))).normalize(), sh = .012 * PS * fly * (1 - fly * .5);
     cam.position.copy(q.w.v).addScaledVector(dir, len); cam.position.x += Math.sin(t * 47) * sh; cam.position.y += Math.cos(t * 53) * sh; cam.lookAt(tmp.copy(q.l).lerp(q.w.v, near));
     cam.fov = FOV + 40 * f; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-    const [x, y] = scr(tmp.copy(q.w.v).addScaledVector(q.b, q.g.R * .3)); u.c.value = g.c.value = [x / W * (1 - f) + .5 * f, (1 - y / Hh) * (1 - f) + .5 * f];
-    u.dash.value = .10 * f * (1 - f * .3); u.mx.value = ease(clamp01((q.g.R * 1.0 - len) / (q.g.R * .32)));
+    const [x, y] = scr(tmp.copy(q.w.v).addScaledVector(q.b, q.r * .3)); u.c.value = g.c.value = [x / W * (1 - f) + .5 * f, (1 - y / Hh) * (1 - f) + .5 * f];
+    u.dash.value = .10 * f * (1 - f * .3); u.mx.value = ease(clamp01((q.r * 1.0 - len) / (q.r * .32)));
   }
   u.me.value = damp(u.me.value, S.entered ? 1 : 0, 3, dt); q.s = damp(q.s, q.out > .35 ? .25 : fly > .3 ? 1 : .15, q.out ? 2.2 : 1.5, dt); q.d += (1.2 + 11 * q.s) * dt; u.s.value = q.s; u.d.value = q.d; u.turn.value += dt * .05 * q.s;
-  if (fly >= 1 && !q.full) { q.full = t; u.mx.value = 1; u.dash.value = 0; seen.enabled = clean.enabled = false; tell('enter'); }
+  if (fly >= 1 && !q.full) { q.full = t; u.mx.value = 1; u.dash.value = 0; seen.enabled = false; tell('enter'); }
   const min = calm ? .2 : 3.1; // столько летим; если сайт ещё грузится — летим дольше
   if (q.full && !q.go && t - q.full > min - .7 && (q.ready || t - q.full > 14)) q.go = t;
   if (q.go) { u.light.value = damp(u.light.value, 1, 1.6, dt); if (t - q.go > .7) { if (!q.out) { document.body.classList.add('through'); tell('opening'); sound.fade(); if (!HOST) openSite(); } q.out += dt / 1.75; const e = q.out; last.uniforms.ex.value = .012 + 1.75 * (.12 * e + .88 * e ** 2.7); if (e >= 1) arrive(); } }
@@ -370,8 +440,8 @@ function arrive() { S.warp.done = true; document.body.classList.add('there'); te
 function kindle() { if (calm) { S.wake = 1; return; } S.wake = .32; S.rv = 0; S.off = [0, 0]; cam.setViewOffset(W, Hh, 0, 0, W, Hh); cam.lookAt(S.fit.l); cam.updateMatrixWorld(); last.uniforms.rv.value = 0; }
 function backHome() { // только в примере: сайт — это снимок, поэтому сворачиваем его здесь же
   document.body.classList.add('fold'); setTimeout(() => {
-    S.warp?.g?.reset(); S.warp = null; bloom.strength = glow; warp.enabled = false; seen.enabled = clean.enabled = true; last.uniforms.ex.value = 0; warp.uniforms.mx.value = warp.uniforms.dash.value = warp.uniforms.light.value = 0; cam.fov = FOV; cam.updateProjectionMatrix();
-    document.body.classList.remove('warp', 'through', 'there', 'fold'); document.body.classList.add('lit'); setTimeout(() => document.body.classList.remove('lit'), 1000); $('site').hidden = true; sound.back(); S.view = ''; S.from = null; S.yaw = S.pit = 0; S.zoom = 1; go('core'); cam.position.copy(S.fit.p); S.ws = 0; kindle(); lastT = performance.now(); requestAnimationFrame(loop);
+    S.warp?.g?.reset(); S.warp = null; bloom.strength = glow; warp.enabled = false; seen.enabled = true; last.uniforms.ex.value = 0; warp.uniforms.mx.value = warp.uniforms.dash.value = warp.uniforms.light.value = 0; cam.fov = FOV; cam.updateProjectionMatrix();
+    document.body.classList.remove('warp', 'through', 'there', 'fold'); document.body.classList.add('lit'); setTimeout(() => document.body.classList.remove('lit'), 1000); $('site').hidden = true; sound.back(); S.view = ''; S.from = null; S.yaw = S.pit = 0; S.zoom = 1; go('core'); cam.position.copy(S.fit.p); kindle(); lastT = performance.now(); requestAnimationFrame(loop);
   }, calm ? 0 : 680);
 }
 // Пример без сайта: в конце тоннеля раскрывается снимок настоящей страницы
@@ -380,8 +450,33 @@ function prepareSite() {
   document.querySelectorAll('#site i').forEach(i => { i.style.backgroundImage = `url(${img.src})`; });
 }
 function openSite() { $('site').hidden = false; }
+// ---------- первый кадр: пока видеокарта собирает сцену, на экране её же снимок в том же ракурсе (poster-*.jpg), затем он плавно уступает место живой сцене
+cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { S.mx = e.clientX; S.my = e.clientY; } }, { passive: true }); cv.addEventListener('pointerleave', () => { S.mx = null; }); // AYRA чувствует, что на неё смотрят
+let time = 0; const poster = $('poster'); let veiled = !!poster && !BACK && !calm && (!location.hash || location.hash === '#core'), t0 = 0;
+if (!veiled) poster?.remove(); else S.wake = 1;
+const step = k => poster?.style.setProperty('--p', k);
+function unveil() { if (!veiled) return; veiled = false; undress(); t0 = time; loadMs.live = Math.round(performance.now()); poster.classList.add('off'); setTimeout(() => poster.remove(), 1000); }
+const body = () => hero.userData.load().then(g => prepare([g])).catch(console.error); // персонажи
+// Браузер тоже готовит свою работу один раз: панели, паспорт и подписи примеряются почти прозрачными под снимком, пока собираются шейдеры
+function undress() { if (!quiet) return; quiet = false; document.body.classList.remove('try'); $('panel').setAttribute('aria-live', 'polite'); $('panel').classList.remove('on', 'doc'); $('body').innerHTML = ''; }
+async function dress() {
+  if (!veiled) return; const wait = ms => new Promise(r => setTimeout(r, ms)); quiet = true; $('panel').setAttribute('aria-live', 'off'); document.body.classList.add('try');
+  for (const f of [() => worldPanel('trading'), () => staff(AGENTS[0]), passport, () => worldPanel('horizon'), hide]) { if (!veiled) return; f(); await wait(f === hide ? 520 : 170); } undress();
+}
+// ---------- репетиция: под снимком сцена по разу показывается со всех мест в настоящем размере. Видеокарта делает всю первую работу здесь, а не в первом перелёте
+async function rehearse() {
+  const gl = renderer.getContext(), way = ['all', ...WORLDS.map(w => w.key), 'horizon', 'sky'];
+  const full = part_; try { for (const v of way) {
+    if (!veiled || S.view !== 'core') return;
+    const P = pose(v), keep = [cam.position.clone(), cam.quaternion.clone()], on = [], see = (o, q) => { on.push([o, o.visible]); o.visible = q; };
+    for (const o of [city, lake, cry, orbit, nerves, streams, drift, wild, ...pads, ...worlds, space.userData.dust]) see(o, v !== 'sky'); for (const g of pads) { const u = g.userData, near = u.w.key === v; if (u.dist) { see(u.near, near); see(u.dist, !near); } }
+    cam.position.copy(P.p); cam.lookAt(P.l); cam.updateMatrixWorld(); EYE.value.copy(P.p); space.userData.eye.copy(P.p); renderer.info.reset(); crop(Math.min(full, .4)); comp.render(); crop(full);
+    for (const [o, q] of on.reverse()) o.visible = q; cam.position.copy(keep[0]); cam.quaternion.copy(keep[1]); cam.updateMatrixWorld();
+    const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); for (let k = 0; k < 400 && gl.clientWaitSync(s, 0, 0) === gl.TIMEOUT_EXPIRED; k++) await tick(); gl.deleteSync(s);
+  } } finally { crop(full); }
+}
 // ---------- кадр
-S.look = V(0, 0, 0); let time = 0;
+S.look = V(0, 0, 0);
 // Небо: камера стоит на месте и поворачивается, как взгляд. Перелёт туда и обратно поворачивает её плавно, без рывка через себя
 const q2 = new T.Quaternion(), dA = V(0, 0, 0), dB = V(0, 0, 0), skyFov = () => (W / Hh < .8 ? 66 : 58);
 function skyward(e, dt) {
@@ -391,65 +486,76 @@ function skyward(e, dt) {
       SK.idle += dt; if (pts.size) SK.idle = 0;
       if (S.k >= 1) {
         if (SK.to) { SK.az += wrap(SK.to[0] - SK.az) * (1 - Math.exp(-2.6 * dt)); SK.el = damp(SK.el, SK.to[1], 2.6, dt); SK.z = SK.zt = damp(SK.z, SK.to[2], 2.6, dt); }
-        else { if (!pts.size) { SK.az += SK.va * dt; SK.el = Math.max(-8, Math.min(78, SK.el + SK.ve * dt)); SK.va *= Math.exp(-5.5 * dt); SK.ve *= Math.exp(-5.5 * dt); } if (Math.abs(SK.zt - SK.z) > 1e-4) { const t = SK.zt; skyGrab(SK.x, SK.y, SK.x, SK.y, damp(SK.z, t, 11, dt)); SK.zt = t; } if (SK.idle > 5 && !calm) SK.az += dt * .22 * Math.min(1, (SK.idle - 5) / 4) * SK.z; } // если не трогать, небо само медленно плывёт
+        else { if (!pts.size) { SK.az += SK.va * dt; SK.el = Math.max(-3, Math.min(78, SK.el + SK.ve * dt)); SK.va *= Math.exp(-5.5 * dt); SK.ve *= Math.exp(-5.5 * dt); } if (Math.abs(SK.zt - SK.z) > 1e-4) { const t = SK.zt; skyGrab(SK.x, SK.y, SK.x, SK.y, damp(SK.z, t, 11, dt)); SK.zt = t; } if (SK.idle > 5 && !calm) SK.az += dt * .22 * Math.min(1, (SK.idle - 5) / 4) * SK.z; } // если не трогать, небо само медленно плывёт
       }
-      dB.copy(dirOf(SK.az, SK.el)); cam.position.copy(S.k < 1 ? tmp.copy(S.from.p).lerp(S.fit.p, e) : S.fit.p); if (S.k < 1) cam.position.y += Math.sin(e * Math.PI) * 1.6;
+      dB.copy(dirOf(SK.az, SK.el)); cam.position.copy(S.k < 1 ? S.path.getPointAt(e, tmp) : S.fit.p);
     }
     else dB.copy(S.look).sub(cam.position).normalize();
     if (S.k < 1) { dA.copy(S.from.l).sub(S.from.p).normalize(); q2.setFromUnitVectors(dA, dB); dA.applyQuaternion(new T.Quaternion().slerp(q2, e)); } else { dA.copy(dB); if (!on) S.turn = false; }
     const far = on ? 20 : S.look.distanceTo(cam.position); S.look.copy(cam.position).addScaledVector(dA, far); cam.lookAt(S.look);
   }
-  if (!S.warp) { const w = S.k < 1 ? S.from.f + (f - S.from.f) * e : on ? f : FOV; sky.userData.zoom.value = on ? (Math.tan(f * Math.PI / 360) / Math.tan(skyFov() * Math.PI / 360)) ** .62 : 1; if (Math.abs(w - cam.fov) > 1e-4 || S.px !== w) { S.px = cam.fov = w; U.px.value = Hh * dpr / (2 * Math.tan(w * Math.PI / 360)); } }
+  if (!S.warp) { const w = S.k < 1 ? S.from.f + (f - S.from.f) * e : on ? f : FOV; sky.userData.zoom.value = on ? (Math.tan(f * Math.PI / 360) / Math.tan(skyFov() * Math.PI / 360)) ** .62 : 1; if (Math.abs(w - cam.fov) > 1e-4 || S.px !== w || S.rh !== RH) { S.px = cam.fov = w; S.rh = RH; U.px.value = RH / (2 * Math.tan(w * Math.PI / 360)); PXC.value = U.px.value * CS; } }
 }
 function frame(dt) {
   time += calm ? dt * .15 : dt; U.t.value = time;
-  S.wake = calm ? 1 : Math.min(1, S.wake + dt / (S.rv == null ? 3.4 : 2.2)); if (S.rv != null) { S.rv = Math.min(1, S.rv + dt / 1.7); const k = 1 - (1 - S.rv) ** 2.2, [x, y] = scr(V(0, 0, 0)); last.uniforms.rc.value = [x / W, 1 - y / Hh]; last.uniforms.rv.value = S.rv < 1 ? .015 + 1.75 * k * k : 9; if (S.rv >= 1) S.rv = null; } const wk = ease(S.wake); cu.wake.value = wk; orbit.userData.u.wake.value = Math.max(0, wk * 1.6 - .6); wake2.value = Math.max(0, wk * 1.8 - .8) * (S.view === 'me' ? .5 : 1);
+  S.wake = calm ? 1 : Math.min(1, S.wake + dt / (S.rv == null ? 3.4 : 2.2)); if (S.rv != null) { S.rv = Math.min(1, S.rv + dt / 1.7); const k = 1 - (1 - S.rv) ** 2.2, [x, y] = scr(V(0, CY, 0)); last.uniforms.rc.value = [x / W, 1 - y / Hh]; last.uniforms.rv.value = S.rv < 1 ? .015 + 1.75 * k * k : 9; if (S.rv >= 1) S.rv = null; } const wk = ease(S.wake); cu.wake.value = wk; orbit.userData.u.wake.value = Math.max(0, wk * 1.6 - .6); wake2.value = Math.max(0, wk * 1.8 - .8) * (S.view === 'me' ? .5 : 1);
   if (S.k < 1) { S.k = Math.min(1, S.k + dt / S.dur); S.yaw = S.pit = 0; S.zoom = 1; } // поворот и масштаб уже учтены в точке вылета S.from
   else if (!pts.size) { S.yaw += S.vy; S.pit += S.vp; S.vy *= Math.exp(-3.5 * dt); S.vp *= Math.exp(-3.5 * dt); }
   if (S.view !== 'sky') S.pit = Math.max(S.view === 'all' ? -.10 : -.42, Math.min(S.view === 'all' ? .55 : .8, S.pit)); // на общем виде камера не уходит под платформу: камень всегда на виду
   if (S.view === 'me') { S.pit = Math.max(-.06, Math.min(.25, S.pit)); }
-  const e = ease(S.k), F = S.fit, l = S.k < 1 ? S.from.l.clone().lerp(F.l, e) : F.l.clone(), p = S.k < 1 ? S.from.p.clone().lerp(F.p, e) : F.p.clone();
-  if (S.k < 1) p.y += Math.sin(e * Math.PI) * Math.min(5, S.from.p.distanceTo(F.p) * .16);
-  const d = p.sub(l), len = d.length() * S.zoom, sph = new T.Spherical().setFromVector3(d), drift = calm ? 0 : Math.sin(time * .16) * (S.view === 'me' ? .05 : .1) * (S.k < 1 ? e : 1);
+  const e = ease(S.k), F = S.fit, l = S.k < 1 ? S.from.l.clone().lerp(F.l, e) : F.l.clone(), p = S.k < 1 && S.path ? S.path.getPointAt(e, V(0, 0, 0)) : F.p.clone();
+  const d = p.sub(l), len = d.length() * S.zoom, sph = new T.Spherical().setFromVector3(d), sway = calm || veiled ? 0 : Math.sin((time - t0) * .16) * (S.view === 'me' ? .05 : .1) * (S.k < 1 ? e : 1);
   const hr = S.view === 'me' ? 1 : 0; hero.rotation.y = damp(hero.rotation.y, hr ? -S.yaw : 0, 9, dt); // персонажа вращаем, а не камеру
-  sph.theta += (hr ? 0 : S.yaw) + drift; sph.phi = Math.max(.25, Math.min(2.2, sph.phi - S.pit)); sph.radius = len * (1 + .22 * cu.open.value); cam.position.setFromSpherical(sph).add(l); S.look.copy(l); cam.lookAt(l); skyward(e, dt);
+  sph.theta += (hr ? 0 : S.yaw) + sway; if (S.k >= 1) sph.phi = Math.max(.25, Math.min(2.2, sph.phi - S.pit)); sph.radius = len * (1 + (S.view === 'core' ? .10 : 0) * cu.open.value); if (S.view === 'core' && S.k >= 1) { const r = Math.min(47, sph.radius); sph.radius = r; const lo = (r * Math.sin(sph.phi) < 23 ? -3.2 : r * Math.sin(sph.phi) < 37 ? 1.8 : 8.2) - l.y; S.lo = damp(S.lo ?? lo, lo, 5, dt); sph.phi = Math.min(sph.phi, Math.acos(Math.max(-1, S.lo / r))); } // внутри города камера не опускается в дома и не доходит до башен
+  cam.position.setFromSpherical(sph).add(l); S.look.copy(l); cam.lookAt(l); skyward(e, dt);
   const [ox, oy] = shift(); S.off[0] = damp(S.off[0], ox, 4, dt); S.off[1] = damp(S.off[1], oy, 4, dt); cam.setViewOffset(W, Hh, S.off[0], S.off[1], W, Hh); if (S.warp && !S.warp.calm) warpFrame(dt); cam.updateMatrixWorld();
 
-  const aim = S.hi >= 0 && S.aim != null ? S.aim : Math.sin(time * .19) * .3; cry.rotation.y = damp(cry.rotation.y, S.view === 'core' ? aim : time * .05 % 6.283, S.view === 'core' ? 2 : .8, dt); S.cs = damp(S.cs ?? 1, S.view === 'all' ? (tall ? 2.8 : 3.0) : WORLDS.some(w => w.isle && w.key === S.view) || S.view === 'horizon' ? 3 : 1, 1.7, dt); cry.scale.setScalar(S.cs); cry.position.y = (H + .9) * (S.cs - 1); // парит чуть выше, чтобы планета проходила под ним
-  orbit.scale.setScalar(1 + (S.cs - 1) * .78); orbit.position.y = cry.position.y; cry.updateMatrixWorld();
-  EYE.value.copy(cam.position); RISE.value = damp(RISE.value, built * (S.view === 'core' || S.view === 'me' ? .80 : S.view === 'sky' ? .08 : S.view === 'trading' ? .80 : .88), 1.5, dt); DIM.value = damp(DIM.value, S.view === 'core' ? .52 : S.view === 'me' ? .42 : S.view === 'trading' ? .72 : 1, 1.6, dt);
+  const aim = S.hi >= 0 && S.aim != null ? S.aim : veiled ? 0 : Math.sin((time - t0) * .19) * .3; cry.rotation.y = damp(cry.rotation.y, S.view === 'core' ? aim : time * .05 % 6.283, S.view === 'core' ? 2 : .8, dt); cry.updateMatrixWorld();
+  EYE.value.copy(cam.position); RISE.value = damp(RISE.value, built, 1.2, dt); DIM.value = damp(DIM.value, built * (S.view === 'core' ? .74 : S.view === 'me' ? .55 : 1), 1.4, dt); AWAY.value = Math.max(0, cam.position.length() - 120);
   cu.cam.value.copy(cam.position).applyMatrix4(tmpM.copy(cry.matrixWorld).invert());
-  cu.open.value = damp(cu.open.value, S.open, 2.6, dt); cu.hi.value = S.hi >= 0 ? S.hi : cu.hi.value; cu.hia.value = damp(cu.hia.value, S.hi >= 0 ? 1 : 0, 5, dt);
-  cu.dim.value = damp(cu.dim.value, S.view === 'me' ? .5 : 1, 2, dt); { const h = (time * .92) % 1; U.beat.value = calm ? .2 : Math.exp(-((h - .12) ** 2) * 160) + .55 * Math.exp(-((h - .34) ** 2) * 140); } cry.userData.gem.visible = cu.open.value < .23; cry.userData.shards.visible = cry.userData.free.visible = cu.open.value > .004;
+  { const w = S.open ? 2.5 : 3.1, n = Math.max(1, Math.ceil(dt * 90)), h = dt / n; for (let i = 0; i < n; i++) { S.ov = (S.ov || 0) + ((S.open - cu.open.value) * w * w - 2 * w * (S.ov || 0)) * h; cu.open.value += S.ov * h; } if (Math.abs(S.open - cu.open.value) < 4e-4 && Math.abs(S.ov) < 1e-3) { cu.open.value = S.open; S.ov = 0; } cu.open.value = Math.max(0, Math.min(1, cu.open.value)); } // раскрывается и закрывается с мягким началом и мягкой остановкой cu.hi.value = S.hi >= 0 ? S.hi : cu.hi.value; cu.hia.value = damp(cu.hia.value, S.hi >= 0 ? 1 : 0, 5, dt);
+  cu.dim.value = damp(cu.dim.value, S.view === 'me' ? .5 : 1, 2, dt); { const h = (time * .92) % 1; U.beat.value = calm ? .2 : Math.exp(-((h - .12) ** 2) * 160) + .55 * Math.exp(-((h - .34) ** 2) * 140); } { const o = cu.open.value, c = cry.userData; c.gem.visible = c.core.visible = o < .25; c.shards.visible = c.free.visible = o > .004; c.links.visible = o > .004;
+    let near = S.hi >= 0; if (!near && S.view === 'core' && S.mx != null) { const [x, y] = scr(q1.set(0, CY, 0)), h = Math.abs(scr(q1.set(0, CY + H * CS, 0))[1] - y); near = Math.abs(S.mx - x) / (h * .60) + Math.abs(S.my - y) / h < 1; } c.tick(dt, time, near, S.grow >= 0 || document.activeElement === $('go')); }
   if (S.grow >= 0) { S.grow = Math.min(1, S.grow + dt / 8); const g = S.grow ** 2.2; cu.grow.value = g; note(Math.max(1, Math.round(g * total))); if (S.grow >= 1) { S.grow = -1; setTimeout(() => S.grow < 0 && note(), 1800); } }
-  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? 1 : 0, 2, dt); { const g = galaxy.userData.k, h = hole.userData.k; g.value = damp(g.value, S.view === 'all' ? .95 : S.view === 'me' ? .4 : S.view === 'horizon' ? .8 : S.view === 'sky' ? 1.2 : 1, 2, dt); h.value = damp(h.value, (S.view === 'horizon' ? 1 : S.view === 'me' ? .35 : .85) * wk, 2, dt); hole.userData.tick(dt); space.userData.eye.copy(cam.position); sky.userData.tick(calm ? dt * .15 : dt, dA2.copy(S.look).sub(cam.position).normalize(), S.view === 'sky'); hole.visible = h.value > .01 && fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(reach); } orbit.userData.tick(time); orbit.visible = S.view === 'core' || S.k < 1 || S.view === 'all';
-  S.ws = damp(S.ws ?? 0, S.view === 'core' || S.view === 'me' || S.view === 'sky' ? 0 : 1, 2.4, dt); worlds.forEach(w => { const u = w.userData; if (u.w.isle) { // остров, который заслонил бы камень, опускается ниже
-      q1.copy(cam.position).negate(); const f = Math.max(0, Math.min(1, tmp.copy(u.w.v).sub(cam.position).dot(q1) / q1.lengthSq())), l = tmp.copy(cam.position).addScaledVector(q1, f).distanceTo(u.w.v), hid = S.view === u.w.key || f <= 0 || f >= 1 ? 0 : 1 - Math.min(1, Math.max(0, (l - 17) / 16));
-      u.sink = damp(u.sink || 0, hid, 2, dt); w.position.y = u.w.v.y - u.sink * 42; w.visible = fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(isleS.set(w.position, 27)); }
-    else { w.visible = S.ws > .02; u.sc = damp(u.sc ?? 1, S.view === 'all' ? (tall ? 1.5 : 1.6) : S.view === u.w.key ? 1 : .5, 2, dt); w.scale.setScalar(Math.max(.001, S.ws * u.sc)); w.position.y = u.w.v.y; }
-    if (w.visible) u.tick(time); });
+  nerves.material.uniforms.fade.value = damp(nerves.material.uniforms.fade.value, S.view === 'core' || S.view === 'me' ? .6 : 0, 2, dt); { const g = galaxy.userData.k, h = hole.userData.k; g.value = damp(g.value, S.view === 'all' ? .95 : S.view === 'me' ? .4 : S.view === 'horizon' ? .8 : S.view === 'sky' ? 1.2 : 1, 2, dt); h.value = damp(h.value, (S.view === 'horizon' ? 1 : S.view === 'me' ? .35 : .85) * wk, 2, dt); hole.userData.tick(dt); space.userData.eye.copy(cam.position); sky.userData.tick(calm ? dt * .15 : dt, dA2.copy(S.look).sub(cam.position).normalize(), S.view === 'sky'); hole.visible = h.value > .01 && fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(reach); } orbit.userData.tick(time);
+  // небо поднимается вместе с камерой: солнце и чёрная дыра далеко, поэтому с высоты они видны там же, где и снизу
+  { const up = SKY.p.y - 4.6, k = S.view === 'sky' ? (S.k < 1 ? S.lift0 + (1 - S.lift0) * e : 1) : S.k < 1 ? S.lift0 * (1 - e) : 0; if (k !== S.lift) { S.lift = k; for (const q of high) q.o.value.y = q.y + up * k; HOLE.v.y = holeY + up * k; } }
+  // то, чего в кадре нет, не считаем совсем: на небе не нужны город и миры, вдали миру хватает облегчённой модели
+  const calmSky = S.view === 'sky' && S.k >= 1; for (const o of [city, lake, cry, orbit, nerves, streams, drift, wild, spark]) o.visible = !calmSky; orbit.visible &&= orbit.userData.u.wake.value > .001; space.userData.dust.visible = !calmSky;
+  fr.setFromProjectionMatrix(tmpM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+  pads.forEach(g => { const u = g.userData, w = u.w; g.position.y = w.base.y + .4 * Math.sin(time * .35 + w.base.x); w.at.copy(g.position); w.at.y += w.v.y - w.base.y; const D = cam.position.distanceTo(g.position); g.visible = !calmSky && fr.intersectsSphere(isleS.set(g.position, 44)); if (u.dist) { const far = D > Q.lod; u.near.visible = !far; u.dist.visible = far; } if (g.visible) u.tick(time); });
+  worlds.forEach(g => { const u = g.userData, w = u.w; g.position.copy(pads[WORLDS.indexOf(w)].position); g.position.y += HOVER; w.at.copy(g.position); g.visible = !calmSky && fr.intersectsSphere(isleS.set(g.position, 5 * PS)); if (g.visible) u.tick(time); });
+  wT.forEach(t => { if (t.w !== HOLE) { const g = pads[WORLDS.indexOf(t.w)]; t.p.copy(t.w.at); t.dn = tall && t.w.base.y < -14; t.p.y = g.position.y + (t.dn ? -LOW[t.w.key] : g.userData.top) * PAD.K + (t.dn ? -1.5 : 1.5); } else t.p.y = HOLE.v.y - hole.userData.R * (tall ? 5 : 3.2); });
+  { const u = streams.userData.u; u.k.value = damp(u.k.value, built * wk * (S.view === 'me' ? .25 : S.view === 'core' ? .5 : 1), 2, dt); }
   hero.userData.u.k.value = damp(hero.userData.u.k.value, S.view === 'me' ? 1 : 0, S.view === 'me' ? 1.5 : 5, dt); hero.userData.tick(time, cam.position);
   // искра: кружит вокруг души, после входа летит за жителем
   const su = spark.userData, w = WORLDS.find(w => w.key === S.view);
-  spark.material.depthTest = S.entered; if (!S.entered) { const a = time * .5; tmp.set(Math.cos(a) * .72, .30 + .22 * Math.sin(a * .7), Math.sin(a) * .72); } else if (S.warp) tmp.copy(S.warp.w.v).addScaledVector(S.warp.b || V(0, 0, 0), 1.2); else if (w) { const a = time * .55; const q = w.isle ? 9 : 3.7; tmp.set(Math.cos(a) * q, 1 + .5 * Math.sin(a * 1.3), Math.sin(a) * q).add(w.v); } else { const a = time * .22; tmp.set(Math.cos(a) * 5.4, -.9 + .4 * Math.sin(a * 2), Math.sin(a) * 5.4); }
+  spark.material.depthTest = S.entered; if (!S.entered) { const a = time * .5; tmp.set(Math.cos(a) * .72, .30 + .22 * Math.sin(a * .7), Math.sin(a) * .72).multiplyScalar(CS); tmp.y += CY; } else if (S.warp) tmp.copy(S.warp.w.v).addScaledVector(S.warp.b || V(0, 0, 0), 1.2); else if (w) { const a = time * .55; const q = w.enter ? 3.7 * PS : 13; tmp.set(Math.cos(a) * q, 1 + .5 * Math.sin(a * 1.3), Math.sin(a) * q).add(w.v); } else { const a = time * .22; tmp.set(Math.cos(a) * 17, CY - 3.6 + 1.6 * Math.sin(a * 2), Math.sin(a) * 17); }
   const h = su.head; S.entered ? h.lerp(tmp, 1 - Math.exp(-1.7 * dt)) : h.copy(tmp); su.step(h); su.u.k.value = damp(su.u.k.value, S.view === 'me' || S.warp?.t > .9 ? 0 : S.entered ? 1 : .55 * wk, 3, dt);
-  { const u = lake.userData.water; u.sc.value = S.ws * (S.view === 'all' ? worlds[0].userData.sc : 1); u.cs.value = S.cs; u.wk.value = wk; } labels(dt); names();
+  { const u = lake.userData.water; u.sc.value = 0; u.cs.value = CS; u.wk.value = wk; } labels(dt); names();
 }
+// где кончается основание каждого мира (для подписи снизу) и что поднимается вместе с небом
+const LOW = { trading: 13.5, academy: 13, community: 14.5, media: 13, home: 12.8 }, high = []; for (const [g, n] of [[sky, 'C'], [hole, 'O']]) g.traverse(o => { const v = o.material?.uniforms?.[n]; if (v?.value?.isVector3 && !high.some(q => q.o === v)) high.push({ o: v, y: v.value.y }); }); S.lift = 0;
 const isleS = new T.Sphere(), dA2 = V(0, 0, 0), tmpM = new T.Matrix4(), fr = new T.Frustum(), reach = new T.Sphere(HOLE.v, hole.userData.R * 12);
-size(); addEventListener('resize', size); go(tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
+// ---------- уровни графики: что именно меняется, описано в quality.js
+const Q = { bloom: .5, lod: 130 }, quality = createQuality({ lite, tall, renderer, comp, bloom, base: glow, note: L, Q, set: q => { if (q.name) { setTier(q.mat); models(q.kit); cry.userData.tier(q.mat); } dpr = q.canvas; res = q.res; part_ = q.scale; size(); }, scale: crop, ready: () => !!built && S.wake >= 1, dust: { mote: space.userData.mote, ring: space.userData.dust, falls: city, galaxy, hole, traffic, pads, worlds }, info: () => ({ tris: renderer.info.render.triangles, calls: renderer.info.render.calls, W, H: Hh, dpr: res, load: loadMs }), fly: v => go(v), busy: () => S.k < 1 || !built || veiled, view: () => S.view, panel: hide });
+addEventListener('resize', () => quality.refit()); go(tabs.some(t => '#' + t[0] === location.hash) ? location.hash.slice(1) : 'core'); cam.position.copy(S.fit.p);
 if (S.view === 'all') S.wake = 1;
 if (BACK) kindle();
 
-let lastT = 0, slow = 0, cnt = 0;
+let lastT = 0;
 function loop(now) {
-  if (S.warp?.done) return; if (!window.__stop) requestAnimationFrame(loop); if (document.hidden) { lastT = now; return; }
-  const raw = (now - lastT) / 1000; lastT = now; frame(Math.min(.05, Math.max(.001, raw))); comp.render();
-  // если устройству тяжело — плавно снижаем чёткость
-  if (raw < .5 && now > 2500 && !S.warp) { slow += raw; if (++cnt === 50) { const m = slow / 50; if (m > .036 && dpr > (lite ? 1.1 : 1.25)) { dpr = Math.max(lite ? 1.1 : 1.25, dpr * .86); size(); } slow = cnt = 0; } }
+  if (S.warp?.done) return; if (!window.__stop) requestAnimationFrame(loop); if (document.hidden) { lastT = now; quality.skip(); return; }
+  if (quality.skipFrame(now, lastT)) return; const raw = (now - lastT) / 1000; lastT = now; const t0 = performance.now(); quality.begin(); frame(Math.min(.05, Math.max(.001, raw))); comp.render(); quality.end(raw, performance.now() - t0, !!S.warp);
 }
-window.__ayra = { SK, sky, cam, sound, enterWorld, S, go, frame, comp, agent, toggleOpen, renderer };
+window.__ayra = { get veiled() { return veiled; }, unveil, SK, sky, cam, sound, enterWorld, S, go, frame, comp, agent, toggleOpen, renderer, quality, WORLDS, loadMs, pads, city };
 // шейдеры готовятся в фоне, чтобы интерфейс не замирал
-renderer.setRenderTarget(comp.renderTarget1);
-renderer.compileAsync(scene, cam).catch(() => {}).finally(() => { renderer.setRenderTarget(null); lastT = performance.now(); requestAnimationFrame(loop); requestAnimationFrame(() => tell('shown')); });
+// Запуск по шагам: сразу небо, за ним Кристалл с озером, потом галактика, а город с мирами появляется целиком, когда готов
+const start = () => { if (lastT) return; lastT = performance.now(); loadMs.shown = Math.round(lastT); step(.35); requestAnimationFrame(loop); requestAnimationFrame(() => tell('shown')); dress().catch(console.error); };
+loadMs.code = Math.round(performance.now());
+{ const first = [sky, space], heart = [cry, orbit, spark, lake], town = [city, ...pads, ...worlds, streams, nerves], rest = scene.children.filter(o => ![...first, ...heart, ...town].includes(o)), mask = L => { for (const o of leaves(L)) { o.userData.mask = o.layers.mask; o.layers.mask = 0; } }, show = L => { for (const r of L) r.traverse(o => { if (o.userData.mask !== undefined) { o.layers.mask = o.userData.mask; delete o.userData.mask; } }); }, limit = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]).catch(console.error);
+  mask(heart); mask(town); mask(rest); // пока деталь не готова, её не рисуем
+  const c1 = build(first), c2 = build(heart), c3 = build(rest), c4 = build(town), gem = Promise.all([skyReady, prepare(heart, c2)]); prepare(first, c1).finally(start); setTimeout(start, 8000); limit(gem, 9000).then(() => { show(heart); step(.6); loadMs.gem = Math.round(performance.now()); });
+  const all = limit(gem.then(() => prepare(rest, c3)).then(() => { step(.75); loadMs.far = Math.round(performance.now()); }), 12000).then(() => show(rest)); firstTown = envReady.then(() => all).then(() => limit(prepare(town, c4).then(readyTunnel), 9000)).then(() => () => { show(town); if (loadMs.ready) return; loadMs.ready = Math.round(performance.now()); if (veiled) { step(1); RISE.value = 1; DIM.value = .74; nerves.material.uniforms.fade.value = .6; (isWeak(renderer) ? Promise.resolve() : rehearse().catch(console.error)).then(() => setTimeout(unveil, 250)); } setTimeout(body, 1500); }); }
 tell('ready');
 $('home').onclick = backHome;
