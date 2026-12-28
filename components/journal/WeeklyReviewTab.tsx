@@ -30,7 +30,7 @@ export function WeeklyReviewTab({
   const { dict, lang, showToast } = useApp();
   const t = dict.journal.weeklyReview;
   const mistakeNames = dict.journal.mistakes as Record<string, string>;
-  const mistakeName = (id: string) => mistakeNames[id] ?? id;
+  const mistakeName = (id: string) => (Object.hasOwn(mistakeNames, id) ? mistakeNames[id] : id);
   const tz = gameState.profile?.timezone || "UTC";
   const liveTrades = activeTrades ?? (isDemoMode ? getDemoTrades() : trades);
 
@@ -40,8 +40,9 @@ export function WeeklyReviewTab({
   const [saveFailed, setSaveFailed] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const first = liveTrades.length
-    ? liveTrades
+  const kept = liveTrades.filter((trade) => !trade.deletedAt);
+  const first = kept.length
+    ? kept
         .map((trade) => mondayOfKey(resultDay(trade, tz)))
         .reduce((earliest, week) => (week < earliest ? week : earliest))
     : today;
@@ -204,7 +205,7 @@ export function WeeklyReviewTab({
         <div>
           <dt className="text-mu">{t.netR}</dt>
           <dd className="font-semibold tabular-nums" data-testid="weekly-net-r">
-            {week.closed === 0 ? t.noData : rValue(week.netR)}
+            {week.unknown >= week.closed ? t.noData : rValue(week.netR)}
           </dd>
         </div>
         <div>
