@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { useBeforeUnloadWhenDirty } from "@/lib/journal/use-before-unload";
 import { useApp } from "@/lib/context";
 import { formatString } from "@/lib/i18n";
 import { useGame } from "@/lib/game-context";
@@ -73,6 +74,10 @@ export function NoteModal({
       cancelButtonRef.current.focus();
     }
   }, [confirmAction]);
+
+  // Защита от несохранённых данных в форме заметки
+  const noteDirty = isOpen && Boolean(title.trim() || body.trim() || tags.length > 0);
+  useBeforeUnloadWhenDirty(noteDirty);
 
   useEffect(() => {
     if (!isOpen) {

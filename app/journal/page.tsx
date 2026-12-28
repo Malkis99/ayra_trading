@@ -16,6 +16,7 @@ import { StrategiesTab } from "@/components/journal/StrategiesTab";
 import { NoTradeTab } from "@/components/journal/NoTradeTab";
 import { TradingPlanTab } from "@/components/journal/TradingPlanTab";
 import { NotesTab } from "@/components/journal/NotesTab";
+import { WeeklyReviewTab } from "@/components/journal/WeeklyReviewTab";
 import { canReviewScore, persistReviewedTrade, reviewScore, type QuickTradePatch, type ScoreFeedback } from "@/lib/journal/score-review";
 import { journalRepository } from "@/lib/journal/cloud";
 import { getDemoTrades, DEMO_ACCOUNT } from "@/lib/journal/demo-trades";
@@ -776,6 +777,7 @@ export default function JournalPage() {
       )}
 
       {activeTab === "notes" && <NotesTab />}
+      {activeTab === "review" && <WeeklyReviewTab isDemoMode={isDemoMode} activeTrades={activeTrades} />}
       </div>
         </div>
 

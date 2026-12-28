@@ -59,6 +59,7 @@ import { defaultAccountId } from "@/lib/journal/preferences";
 import { editorInstant, editorTime, editorTimeZone } from "@/lib/journal/editor-time";
 import { validEditorNumber } from "@/lib/journal/editor-number";
 import { defaultRiskPercent, realizedR } from "@/lib/journal/professional-trades";
+import { useBeforeUnloadWhenDirty } from "@/lib/journal/use-before-unload";
 
 interface AddTradeModalProps {
   isOpen: boolean;
@@ -661,6 +662,9 @@ export function AddTradeModal({ isOpen, onClose, initialTrade, initialOpenedAt }
   };
 
   const handleSaveRef = useRef(handleSave);
+  // Защита от несохранённых данных в форме сделки
+  const tradeDirty = isOpen && Boolean(instrument.trim() || pnlInput.trim() || rInput.trim() || notes.trim() || entryReason.trim());
+  useBeforeUnloadWhenDirty(tradeDirty);
   handleSaveRef.current = handleSave;
   const onKeyDown = useCallback((e: React.KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
