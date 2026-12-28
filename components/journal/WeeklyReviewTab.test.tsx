@@ -375,6 +375,25 @@ describe("WeeklyReviewTab", () => {
     expect(netR.textContent).toContain("R");
   });
 
+  it("says no data, not 0 R, when no closed trade has a result in R; one known result is enough", () => {
+    const noR = (day: string) => trade(day, `2026-12-${day}T10:00:00.000Z`, { rMultiple: undefined, pnlMoney: 250 });
+    renderTab({ activeTrades: [noR("22"), noR("23")] });
+    expect(screen.getByTestId("weekly-net-r").textContent).toBe(ru.journal.weeklyReview.noData);
+    cleanup();
+    renderTab({ activeTrades: [noR("22"), trade("23", "2026-12-23T10:00:00.000Z", { rMultiple: 2 })] });
+    expect(screen.getByTestId("weekly-net-r").textContent).toBe("2 R");
+  });
+
+  it("a deleted old trade does not open empty weeks for browsing", () => {
+    renderTab({ activeTrades: [trade("gone", "2024-03-05T10:00:00.000Z", { deletedAt: NOW_ISO }), trade("now", "2026-12-22T10:00:00.000Z")] });
+    expect((screen.getByTestId("weekly-prev-week") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("an own mistake called like a built-in word is shown as it is", () => {
+    renderTab({ activeTrades: [trade("a", "2026-12-22T10:00:00.000Z", { mistakes: ["constructor"] })] });
+    expect(screen.getByTestId("weekly-mistakes").textContent).toContain("constructor");
+  });
+
   it("shows planned days count instead of no-data when plan facts are ready", () => {
     h.plans = [plan("2026-12-22")];
     renderTab({ activeTrades: [] });
