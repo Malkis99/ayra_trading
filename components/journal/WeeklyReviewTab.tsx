@@ -29,12 +29,14 @@ export function WeeklyReviewTab({
   const { gameState } = useGame();
   const { dict, lang, showToast } = useApp();
   const t = dict.journal.weeklyReview;
+  const mistakeNames = dict.journal.mistakes as Record<string, string>;
+  const mistakeName = (id: string) => mistakeNames[id] ?? id;
   const tz = gameState.profile?.timezone || "UTC";
   const liveTrades = activeTrades ?? (isDemoMode ? getDemoTrades() : trades);
 
   const today = mondayOfKey(dayKeyInZone(new Date(), tz));
   const [picked, setPicked] = useState(() => mondayOfKey(dayKeyInZone(new Date(), tz)));
-  const [action, setAction] = useState("");
+  const [typed, setTyped] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -67,6 +69,11 @@ export function WeeklyReviewTab({
   };
   const weekFacts = weekPlanFacts(factsWeek, plans, liveTrades, context);
 
+  const targetWeek = addDaysToKey(picked, 7);
+  const nextWeekPlan = weekPlans.find((w) => w.weekStartDate === targetWeek && !w.deletedAt);
+  // what is already saved for that week stays in sight, so an empty field never wipes it
+  const action = typed ?? nextWeekPlan?.focus ?? "";
+
   const fewTrades = week.closed < 3;
   const repeatedPattern = patterns.found.find(
     (pattern) => pattern.kind === "mistake" && pattern.gap < 0 && pattern.n >= MIN_GROUP
@@ -86,22 +93,27 @@ export function WeeklyReviewTab({
   const num = (value: number) => formatNumber(lang, value, { maximumFractionDigits: 2 });
   const rValue = (value: number | null) => (value === null ? t.noData : `${num(value)} R`);
 
+  const show = (monday: string) => {
+    setPicked(monday);
+    setTyped(null);
+    setSaved(false);
+    setSaveFailed(false);
+  };
+
   const move = (days: number) => {
     const next = tryAddDaysToKey(picked, days);
     if (!next || next < first || next > today) return;
-    setPicked(next);
+    show(next);
   };
 
   const handleSave = async () => {
-    if (isDemoMode) return;
+    if (isDemoMode || !action.trim()) return;
     setSaveFailed(false);
     setSaved(false);
     try {
-      const targetWeek = addDaysToKey(picked, 7);
       const saveNow = new Date().toISOString();
-      const existing = weekPlans.find((w) => w.weekStartDate === targetWeek && !w.deletedAt);
-      const nextPlan: WeekPlan = existing
-        ? { ...existing, focus: action.trim(), updatedAt: saveNow }
+      const nextPlan: WeekPlan = nextWeekPlan
+        ? { ...nextWeekPlan, focus: action.trim(), updatedAt: saveNow }
         : {
             weekStartDate: targetWeek,
             goals: [""],
@@ -141,7 +153,7 @@ export function WeeklyReviewTab({
             size="sm"
             variant="secondary"
             disabled={picked === today || navigationLimited}
-            onClick={() => setPicked(today)}
+            onClick={() => show(today)}
             data-testid="weekly-this-week"
           >
             {t.thisWeek}
@@ -289,7 +301,7 @@ export function WeeklyReviewTab({
           <h3 className="text-sm font-semibold">{t.repeatedMistake}</h3>
           {repeated ? (
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-              <span className="font-semibold" data-testid="repeated-mistake-id">{repeated.id}</span>
+              <span className="font-semibold" data-testid="repeated-mistake-id">{mistakeName(repeated.id)}</span>
               <span data-testid="repeated-mistake-count">
                 {formatString(t.repeatedMistakeCount, { n: repeated.n })}
               </span>
@@ -309,7 +321,7 @@ export function WeeklyReviewTab({
           <ul className="space-y-1 text-sm">
             {week.mistakes.map((mistake) => (
               <li key={mistake.id} className="flex flex-wrap gap-x-3">
-                <span className="font-semibold">{mistake.id}</span>
+                <span className="font-semibold">{mistakeName(mistake.id)}</span>
                 <span>{formatString(t.repeatedMistakeCount, { n: mistake.n })}</span>
                 <span>{formatString(t.repeatedMistakeR, { r: num(mistake.r) })}</span>
               </li>
@@ -371,13 +383,13 @@ export function WeeklyReviewTab({
           placeholder={t.nextWeekActionPlaceholder}
           value={action}
           onChange={(event) => {
-            setAction(event.target.value);
+            setTyped(event.target.value);
             setSaved(false);
             setSaveFailed(false);
           }}
         />
         {!isDemoMode && (
-          <Button size="sm" onClick={handleSave} data-testid="weekly-save-action">
+          <Button size="sm" disabled={!action.trim()} onClick={handleSave} data-testid="weekly-save-action">
             {t.saveNextWeekAction}
           </Button>
         )}

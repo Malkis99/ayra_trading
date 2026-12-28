@@ -194,7 +194,7 @@ describe("WeeklyReviewTab", () => {
     expect(screen.getByTestId("weekly-closed").textContent).toBe("3");
     expect(screen.queryByTestId("weekly-few-trades")).toBeNull();
     expect(screen.getByTestId("weekly-repeated-mistake")).toBeTruthy();
-    expect(screen.getByTestId("repeated-mistake-id").textContent).toBe("fomo");
+    expect(screen.getByTestId("repeated-mistake-id").textContent).toBe(ru.journal.mistakes.fomo);
     expect(screen.getByTestId("repeated-mistake-count").textContent).toBe(
       t.repeatedMistakeCount.replace("{n}", "3")
     );
@@ -222,7 +222,7 @@ describe("WeeklyReviewTab", () => {
       trade("cur3", "2026-12-24T10:00:00.000Z", { mistakes: ["ignored_plan"] }),
     ];
     renderTab({ activeTrades: [...patternTrades, ...current] });
-    expect(screen.getByTestId("repeated-mistake-id").textContent).toBe("fomo");
+    expect(screen.getByTestId("repeated-mistake-id").textContent).toBe(ru.journal.mistakes.fomo);
     expect(screen.getByTestId("repeated-mistake-count").textContent).toBe(
       ru.journal.weeklyReview.repeatedMistakeCount.replace("{n}", "8")
     );
@@ -301,6 +301,43 @@ describe("WeeklyReviewTab", () => {
       createdAt: "2026-12-20T09:00:00.000Z",
       updatedAt: NOW_ISO,
     });
+  });
+
+  it("keeps the saved focus in sight and never wipes it with an empty field", () => {
+    h.weekPlans = [
+      { weekStartDate: "2026-12-28", goals: [], focus: "Old focus", createdAt: NOW_ISO, updatedAt: NOW_ISO },
+      { weekStartDate: "2026-12-21", goals: [], focus: "This week", createdAt: NOW_ISO, updatedAt: NOW_ISO },
+    ];
+    renderTab({ activeTrades: [trade("old", "2026-12-15T10:00:00.000Z")] });
+    const input = screen.getByLabelText(ru.journal.weeklyReview.nextWeekAction) as HTMLInputElement;
+    const save = () => screen.getByTestId("weekly-save-action") as HTMLButtonElement;
+    expect(input.value).toBe("Old focus");
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(save().disabled).toBe(true);
+    fireEvent.click(save());
+    expect(h.saveWeekPlan).not.toHaveBeenCalled();
+    // another week has its own next week: words typed for one week do not move to another
+    fireEvent.change(input, { target: { value: "Typed here" } });
+    fireEvent.click(screen.getByTestId("weekly-prev-week"));
+    expect(input.value).toBe("This week");
+    expect(save().disabled).toBe(false);
+  });
+
+  it("cannot save an empty action when the next week has no plan", () => {
+    renderTab({ activeTrades: [] });
+    expect((screen.getByTestId("weekly-save-action") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("names mistakes in the language of the reader, an unknown one keeps its key", () => {
+    const trades = ["22", "23", "24"].map((day) =>
+      trade(day, `2026-12-${day}T10:00:00.000Z`, { mistakes: ["ignored_plan", ...(day === "22" ? ["own_mistake"] : [])] })
+    );
+    renderTab({ activeTrades: trades });
+    expect(screen.getByTestId("repeated-mistake-id").textContent).toBe(ru.journal.mistakes.ignored_plan);
+    const list = screen.getByTestId("weekly-mistakes").textContent ?? "";
+    expect(list).toContain(ru.journal.mistakes.ignored_plan);
+    expect(list).toContain("own_mistake");
+    expect(list).not.toContain("ignored_plan");
   });
 
   it("does not show the empty-week state when a week plan already exists", () => {
