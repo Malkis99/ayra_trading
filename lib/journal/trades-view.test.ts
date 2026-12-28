@@ -5,8 +5,8 @@ const usd: Account = { id: "usd", name: "USD", type: "personal", currency: "USD"
 const eur: Account = { ...usd, id: "eur", currency: "EUR", startBalance: 20000 };
 const trade = (id: string, extra: Partial<Trade> = {}): Trade => ({ id, accountId: "usd", instrument: "EURUSD", direction: "long", status: "closed", openedAt: "2026-11-01T03:30:00Z", pnlMoney: 100, rMultiple: 1, result: "win", emotions: [], mistakes: [], verification: "imported", source: "import", schemaVersion: 5, createdAt: "2026-11-01T03:30:00Z", updatedAt: "2026-11-01T03:30:00Z", ...extra });
 describe("J2.1 navigation and read-only trade presentation", () => {
-  it("orders all seven tabs and keeps analytics deep links compatible", () => {
-    expect(JOURNAL_TABS).toEqual(["dashboard", "trades", "plan", "notes", "reports", "strategies", "accounts"]);
+  it("orders all eight tabs and keeps analytics deep links compatible", () => {
+    expect(JOURNAL_TABS).toEqual(["dashboard", "trades", "plan", "notes", "reports", "strategies", "accounts", "review"]);
     expect(journalTab("analytics")).toBe("dashboard"); expect(journalTab("dashboard")).toBe("dashboard");
     expect(journalTab(null)).toBe("dashboard"); expect(journalTab("garbage")).toBe("dashboard");
   });

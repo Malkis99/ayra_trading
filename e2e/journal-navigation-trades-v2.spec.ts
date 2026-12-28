@@ -6,10 +6,10 @@ import { ru } from "../lib/i18n/dictionaries/ru";
 
 test.use({ reducedMotion: "reduce" });
 
-test("J2.1: seven tabs, canonical/legacy URLs, reload, Back/Forward and keyboard", async ({ page }) => {
+test("J2.1: eight tabs, canonical/legacy URLs, reload, Back/Forward and keyboard", async ({ page }) => {
   await seedJournalV2(page); await page.goto("/journal");
   const tabs = page.locator('[role="tablist"][aria-label="Журнал"]');
-  await expect(tabs.getByRole("tab")).toHaveText(["Дешборд", "Сделки", "План", "Заметки", "Отчёты", "Стратегии", "Счета"]);
+  await expect(tabs.getByRole("tab")).toHaveText(["Дешборд", "Сделки", "План", "Заметки", "Отчёты", "Стратегии", "Счета", "Обзор"]);
   await expect(tabs.getByRole("tab", { name: "Дешборд" })).toHaveAttribute("aria-selected", "true");
   await tabs.getByRole("tab", { name: "Сделки" }).click(); await tabs.getByRole("tab", { name: "Заметки" }).click();
   await page.goBack(); await expect(tabs.getByRole("tab", { name: "Сделки" })).toHaveAttribute("aria-selected", "true");
@@ -18,7 +18,7 @@ test("J2.1: seven tabs, canonical/legacy URLs, reload, Back/Forward and keyboard
   await page.goto("/journal?tab=analytics&keep=1#anchor"); await expect(page).toHaveURL(/tab=dashboard&keep=1#anchor$/);
   const first = tabs.getByRole("tab", { name: "Дешборд" }); await first.focus(); await page.keyboard.press("ArrowRight");
   await expect(tabs.getByRole("tab", { name: "Сделки" })).toBeFocused(); await page.keyboard.press("End");
-  await expect(tabs.getByRole("tab", { name: "Счета" })).toBeFocused(); await page.keyboard.press("Home"); await expect(first).toBeFocused();
+  await expect(tabs.getByRole("tab", { name: "Обзор" })).toBeFocused(); await page.keyboard.press("Home"); await expect(first).toBeFocused();
 });
 
 test("J2.1: filters, account and source records survive real view changes; days expand by keyboard", async ({ page }) => {
