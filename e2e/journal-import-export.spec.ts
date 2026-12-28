@@ -50,7 +50,7 @@ test.describe("Journal tabs", () => {
     await seed(page);
     await page.goto("/journal?tab=trades");
     const tabs = page.getByRole("tablist", { name: "Журнал" }).getByRole("tab");
-    await expect(tabs).toHaveText(["Дешборд", "Сделки", "План", "Заметки", "Отчёты", "Стратегии", "Счета"]);
+    await expect(tabs).toHaveText(["Дешборд", "Сделки", "План", "Заметки", "Отчёты", "Стратегии", "Счета", "Обзор"]);
     const boxes = await tabs.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
     expect(new Set(boxes.map((b) => Math.round(b.top))).size).toBe(1);
     await expect(page.getByRole("tab", { name: /Ещё/ })).toHaveCount(0);
