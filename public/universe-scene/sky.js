@@ -16,22 +16,22 @@ const card = (D, s, frag, u = {}, order = -9.5, mode = additive) => { const m = 
 
 // ---------- туманность: два слоя сменяют друг друга, каждый раз с новым узором и оттенком
 const TINT = [[.52, .34, 1], [.24, .44, 1], [.92, .34, .80], [.20, .62, .86], [.70, .36, 1], [1, .46, .52]].map(c => V(...c));
+export const skyGL = `uniform sampler2D env;uniform mat3 A,B;uniform vec3 ca,cb;uniform float w0,up;
+      vec3 skyT(vec3 n){return texture2D(env,vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(n.y,-1.,1.))/3.1415927+.5)).rgb;}
+      vec3 tint(vec3 c,vec3 q,float h){float l=dot(c,vec3(.32,.36,.32));return mix(c,q*l*2.1,.62*h);}
+      vec3 skyAt(vec3 n){float h=smoothstep(.04,.42,n.y);vec3 c=mix(tint(skyT(A*n),ca,h),tint(skyT(B*n),cb,h),w0);
+        c=mix(vec3(dot(c,vec3(.32,.36,.32))),c,.86)*.64;c*=1.+up*(.30+.70*h); // небо тёмное и спокойное, цвет только в туманностях
+        c*=mix(.42,1.,smoothstep(-.35,.02,n.y));                                // внизу космос глубже и темнее
+        {float l=dot(c,vec3(.32,.36,.32));c=mix(c,vec3(.40,.30,1.)*l*1.45,.62*(1.-h));}return c+vec3(.0065,.0050,.0190)*exp(-abs(n.y)*8.)*(.8+.7*up);}`;
 function dome() {
-  const u = { env: U.env, A: { value: new T.Matrix3() }, B: { value: new T.Matrix3() }, ca: { value: TINT[0].clone() }, cb: { value: TINT[1].clone() }, w: { value: 0 }, up: { value: 0 } };
+  const u = { env: U.env, A: { value: new T.Matrix3() }, B: { value: new T.Matrix3() }, ca: { value: TINT[0].clone() }, cb: { value: TINT[1].clone() }, w0: { value: 0 }, up: { value: 0 } };
   const m = new T.Mesh(new T.SphereGeometry(400, 48, 32), new T.ShaderMaterial({ uniforms: u, side: T.BackSide, depthWrite: false,
     vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);}',
-    fragmentShader: `varying vec3 d;uniform sampler2D env;uniform mat3 A,B;uniform vec3 ca,cb;uniform float w,up;
-      vec3 sky(vec3 n){return texture2D(env,vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(n.y,-1.,1.))/3.1415927+.5)).rgb;}
-      vec3 tint(vec3 c,vec3 q,float h){float l=dot(c,vec3(.32,.36,.32));return mix(c,q*l*2.1,.62*h);}
-      void main(){vec3 n=normalize(d);float h=smoothstep(.04,.42,n.y);vec3 c=mix(tint(sky(A*n),ca,h),tint(sky(B*n),cb,h),w);
-        c=mix(vec3(dot(c,vec3(.32,.36,.32))),c,.86)*.64;c*=1.+up*(.30+.70*h); // небо тёмное и спокойное, цвет только в туманностях
-        
-        {float l=dot(c,vec3(.32,.36,.32));c=mix(c,vec3(.40,.30,1.)*l*1.45,.62*(1.-h));}c+=vec3(.0065,.0050,.0190)*exp(-abs(n.y)*8.)*(.8+.7*up);c*=mix(.42,1.,smoothstep(-.35,.02,n.y));  // внизу космос глубже и темнее
-        gl_FragColor=vec4(c,1.);}` }));
+    fragmentShader: `varying vec3 d;${skyGL}void main(){gl_FragColor=vec4(skyAt(normalize(d)),1.);}` }));
   m.frustumCulled = false; m.renderOrder = -10;
   const spin = M => { const e = new T.Euler((rnd() - .5) * .9, rnd() * 6.283, (rnd() - .5) * .9); M.setFromMatrix4(new T.Matrix4().makeRotationFromEuler(e)); }; let f = 0, n = 1;
   m.userData = { u, tick(dt) { // 55 секунд на один облик, затем слой, который сейчас не виден, получает новый
-    const a = f; f = (f + dt / 110) % 1; const w = .5 - .5 * Math.cos(f * 6.28318); u.w.value = w * w * (3 - 2 * w);
+    const a = f; f = (f + dt / 110) % 1; const w = .5 - .5 * Math.cos(f * 6.28318); u.w0.value = w * w * (3 - 2 * w);
     if (a > f) { spin(u.B.value); u.cb.value.copy(TINT[n = (n + 1) % TINT.length]); } if (a < .5 && f >= .5) { spin(u.A.value); u.ca.value.copy(TINT[n = (n + 1) % TINT.length]); } } };
   spin(u.B.value); return m;
 }
@@ -62,14 +62,44 @@ const uni = (D, size, tilt, roll, a, b, wind, sd) => card(D, size, `uniform vec3
     float core=exp(-h*h*190.)*1.1+exp(-length(vec2(p.x,p.y/max(ed,.42)))*13.)*.42;vec3 c=mix(a,b,smoothstep(.04,.55,r))*I*.95+mix(vec3(1.,.93,.86),a,.25)*core;
     float gr=TX(vec3(g*14.+q.w,.5)).r;c+=b*smoothstep(.80,.95,gr)*disk*arm*1.6;gl_FragColor=vec4(c*k,1.);}`, { a: { value: V(...a) }, b: { value: V(...b) }, q: { value: new T.Vector4(tilt, roll, wind, sd) } }, -9.7);
 
-// ---------- солнце
-const sunCard = (D, size) => card(D, size * 13, `void main(){float r=length(v)*13.,a=atan(v.y,v.x);vec2 e=vec2(cos(a),sin(a));
-    float z=sqrt(max(1.-r*r,0.));vec3 q=vec3(v*13.,z);float g=TX(q*.22+vec3(0.,t*.004,0.)).r*.6+TX(q*.60-vec3(t*.008,0.,0.)).g*.4,fw=fwidth(r),disk=smoothstep(1.+fw,1.-fw*1.5,r);
-    vec3 S=mix(vec3(1.,.62,.36),vec3(1.,.95,.86),pow(z,.45))*(1.05+.55*g)*disk*1.5;
-    float o=max(r-1.,0.),ray=TX(vec3(e*.34,t*.010)).r*.6+TX(vec3(e*.95,t*.018+.4)).g*.4;
-    float co=exp(-o*2.4)*.85+exp(-o*.62)*.26*(.35+1.3*ray)+.055/(1.+o*o*.16)*(.5+ray);co*=(1.-disk)*smoothstep(13.,6.5,r);
-    vec3 c=S+mix(vec3(1.,.80,.58),vec3(.92,.42,.62),smoothstep(.2,3.4,o))*co;c=mix(c,vec3(.62,.36,1.)*dot(c,vec3(.4)),smoothstep(3.,9.,o)*.7);
-    c+=vec3(1.,.82,.66)*exp(-abs(v.y)*13.*3.2)*exp(-abs(v.x)*13.*.42)*.20;gl_FragColor=vec4(c*k,1.);}`, {}, -9.6);
+// ---------- Солнце: живая звезда. Поверхность кипит гранулами, темнеют пятна, светятся активные области,
+// по краю поднимаются протуберанцы и магнитные петли, время от времени петля рвётся и улетает выбросом
+const SM = 2.9; // поле вокруг диска в радиусах
+const sunCard = (D, size) => { const far = 430, m = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ ...over, uniforms: { t: U.t, nt: NT, k: { value: 1 }, C: { value: D.clone().multiplyScalar(far) }, s: { value: Math.tan(size * rad) * far * SM } },
+  vertexShader: `uniform vec3 C;uniform float s;varying vec2 v;void main(){v=position.xy*${SM};vec3 d=normalize(C-cameraPosition),r=normalize(cross(d,vec3(0.,1.,0.))),u=cross(r,d);gl_Position=projectionMatrix*viewMatrix*vec4(C+(r*position.x+u*position.y)*s,1.);}`,
+  fragmentShader: `precision highp float;varying vec2 v;uniform float t,k;${TX}
+    float h(float n){return fract(sin(n*12.9898)*43758.5453);}
+    float fb(vec3 p){return TX(p).r*.50+TX(p*2.13+.31).g*.27+TX(p*4.41+.67).b*.15+TX(p*9.07+.13).r*.08;}
+    vec3 fire(float x){return x<.5?mix(vec3(.10,.008,.002),vec3(.86,.17,.018),smoothstep(0.,.5,x)):mix(vec3(.86,.17,.018),mix(vec3(1.,.52,.10),vec3(1.,.90,.66),smoothstep(.80,1.05,x)),smoothstep(.5,.80,x));}
+    void main(){float r=length(v),fw=fwidth(r),o=max(r-1.,0.);vec2 e=v/max(r,1e-4);vec3 c=vec3(0.);float al=smoothstep(1.+fw,1.-fw,r);
+      if(r<1.+fw){float z=sqrt(max(1.-r*r,0.));vec3 p=vec3(v,z);{float a=.32,s=sin(a),g=cos(a);p.xy=mat2(g,-s,s,g)*p.xy;}float lat=p.y;{float a=t*.012*(1.-.25*lat*lat),s=sin(a),g=cos(a);p.xz=mat2(g,-s,s,g)*p.xz;}
+        vec3 w=vec3(TX(p*.30+t*.0016).rg,TX(p*.30+.5).b)-.5,q=p+w*.16;
+        float big=fb(q*.15+vec3(0.,t*.0010,0.)),mid=fb(q*.52+w*.10-vec3(t*.0022,0.,0.));
+        float gr=1.-abs(2.*TX(q*1.05+w*.25+vec3(0.,0.,t*.006)).r-1.),g2=1.-abs(2.*TX(q*2.3+vec3(t*.009,0.,0.)).g-1.),lod=clamp(1.4-fw*46.,0.,1.);
+        float belt=smoothstep(.62,.30,abs(abs(lat)-.33)),act=smoothstep(.52,.70,TX(p*.105+vec3(.21,t*.0006,.4)).g)*belt;
+        float sn=TX(p*.46+w*.05+vec3(.6,.1,t*.0009)).r+(TX(p*3.1).r-.5)*.055,sp=smoothstep(.745,.835,sn)*act,pen=smoothstep(.690,.765,sn)*act;
+        float x=.52+(big-.5)*1.15+(mid-.5)*.95+(pow(gr,2.2)*.30-.13)*lod+(pow(g2,3.)*.20-.07)*lod;
+        float th=pow(1.-abs(2.*TX(q*.21+vec3(.8,0.,t*.0012)).b-1.),16.);x-=th*.26*(1.-act);               // тёмные волокна
+        float ve=pow(1.-abs(2.*TX(q*.62+w*.5+vec3(0.,t*.004,.2)).g-1.),7.);x+=act*(.05+.34*ve);           // яркие активные области
+        x=mix(x,.30+.30*pow(g2,2.)+.10*gr,pen*.72);x=mix(x,.05+.05*gr,sp);
+        // вспышка: раз в несколько секунд одна из активных областей разгорается двумя лентами
+        float T=t*.085,F=fract(T),fl=smoothstep(0.,.06,F)*exp(-F*7.),n=floor(T);vec2 fp=vec2(h(n+3.)*1.1-.55,(h(n+7.)-.5)*.75);float fd=length(v-fp+w.xy*.10),rb=exp(-pow((dot(v-fp,vec2(cos(n),sin(n)))+w.x*.12),2.)*2600.)+exp(-pow((dot(v-fp,vec2(cos(n),sin(n)))-.05-.05*F+w.y*.12),2.)*2600.);
+        float mu=mix(.40,1.,pow(z,.55));c=fire(clamp(x*mix(.80,1.06,mu),0.,1.05))*(.34+.62*x)*mu+vec3(1.,.90,.72)*fl*(exp(-fd*fd*60.)*.75+rb*exp(-fd*fd*70.)*1.5);
+        c+=vec3(1.,.26,.05)*pow(1.-z,4.5)*.62;}
+      // спикулы: короткая огненная щетина по краю
+      float sh=.010+.034*pow(fb(vec3(e*1.9,t*.012)),2.);c+=vec3(1.,.34,.07)*exp(-o/sh)*step(1.-fw,r)*(1.-al)*1.05;
+      if(r>1.-fw&&r<1.75){ // протуберанцы: плазма тянется вверх рваными языками там, где Солнце неспокойно
+        float ac=smoothstep(.54,.74,TX(vec3(e*.115+.3,t*.0024)).g),hh=.05+.34*ac;vec3 q=vec3(e*.62,o*.17-t*.0045);q+=(TX(vec3(e*.17,o*.30-t*.005)).rgb-.5)*.10;
+        float f=TX(q).r*.52+TX(q*2.2+.3).g*.31+TX(q*4.6).b*.17,de=smoothstep(.40,.74,f+(1.-o/hh)*.13)*exp(-o/hh*1.9)*ac;c+=mix(vec3(1.,.22,.045),vec3(1.,.70,.32),de)*de*1.35;
+        for(int i=0;i<5;i++){float fi=float(i),T=t*(.020+.006*fi)+fi*.23,F=fract(T),n=floor(T)*7.1+fi*3.7,a=6.2831853*h(n),gw=smoothstep(0.,.38,F),br=smoothstep(.72,1.,F),R=(.085+.15*h(n+1.))*(1.+br*1.5),S=R*(.7+.9*h(n+2.))*(.25+.75*gw)*(1.+br*1.2);
+          vec2 u=vec2(cos(a),sin(a)),p=vec2(dot(v,vec2(-u.y,u.x)),dot(v,u)-1.);p.y+=p.x*p.x*.5;p+=(TX(vec3(p*.42+n*.1,t*.008)).rg-.5)*(.045+.14*br)+(TX(vec3(p*1.6+n*.2,t*.012)).gb-.5)*.010;float an=atan(p.y/S,p.x/R),L=length(vec2(p.x/R,p.y/S)),st=.45+.55*pow(.5+.5*sin((L-1.)*74.+sin(an*2.+n)*2.2+TX(vec3(an*.10,n*.1,t*.004)).r*5.),1.6),fw2=fw/R;
+          float ar=(exp(-pow((L-1.)*8.5,2.))*st+exp(-pow((L-.80)*13.,2.))*.35)*(.35+.95*TX(vec3(an*.16-t*.022,L*.9,n*.1)).r*1.4);ar*=smoothstep(-.02,.03,p.y)*smoothstep(0.,.12,F)*(1.-br)*(1.-br*.4);c+=mix(vec3(1.,.30,.07),vec3(1.,.82,.52),ar*.7)*ar*1.25;}
+      }
+      { // корона: мягкие потоки, без звёздных лучей; изредка в ней летит выброс
+        float ry=fb(vec3(e*.20,o*.10-t*.0030)),r2=fb(vec3(e*.48,o*.16-t*.005)),co=exp(-o*5.0)*.30*(.6+.8*ry)+exp(-o*1.7)*.085*pow(ry*1.35,2.)*(.8+.4*r2);
+        float T=t*.018+.35,F=fract(T),a=6.2831853*h(floor(T)+11.),R=.15+F*1.9,da=dot(e,vec2(cos(a),sin(a)));co+=exp(-pow((o-R*(.75+.25*da))*(9.-4.*F),2.))*smoothstep(.55,.98,da)*(1.-F)*smoothstep(0.,.1,F)*.15*(.4+r2*1.3);
+        co*=smoothstep(${SM},1.7,r)*(1.-al);c+=mix(vec3(1.,.62,.30),vec3(.95,.42,.46),smoothstep(.1,1.4,o))*co;}
+      gl_FragColor=vec4(max(c,0.)*k,al);}` })); m.frustumCulled = false; m.renderOrder = -9.6; return m; };
 
 // ---------- планеты: шар с облаками, тень, светящийся край; у большой кольца
 const planet = (D, size, l, o) => card(D, size * (o.ring ? 2.5 : 1.45), `uniform vec3 l,c1,c2,c3,at;uniform vec4 q;uniform float R,ring;
@@ -180,7 +210,7 @@ const deep = (D, size) => card(D, size, `float h(float n){return fract(sin(n)*43
 
 // Всё небо. mid — куда смотрит камера в режиме неба; на высоком экране предметы стоят друг над другом
 export function buildSky(lite, tall, mid) {
-  const G = new T.Group(), at = (a, e, ta = a, te = e) => (tall ? dirOf(mid + ta, te) : dirOf(mid + a, e)), sun = at(27, 11, 8, 8), D = dome(), S = stars(lite), Me = meteors();
+  const G = new T.Group(), at = (a, e, ta = a, te = e) => (tall ? dirOf(mid + ta, te) : dirOf(mid + a, e)), sun = at(24, 9.5, 8, 10), D = dome(), S = stars(lite), Me = meteors();
   const ice = [.55, .78, 1], pearl = [.92, .86, 1], rose = [1, .62, .78], teal = [.34, .82, .92], peach = [1, .76, .58], vio = [.58, .40, 1];
   const uns = [uni(at(12, 39, 9, 55), 7, .52, .5, pearl, ice, 2.3, .13), uni(at(-49, 46, -34, 60), 4.6, .13, -.5, peach, rose, 2, .37), uni(at(78, 33, 58, 34), 6, .78, 1.2, rose, vio, 2.8, .61),
     uni(at(-118, 34), 9, .62, -.35, pearl, teal, 2.4, .83), uni(at(150, 47), 4, .30, .9, peach, vio, 2.1, .29), uni(at(-160, 24), 3, .9, 0, ice, pearl, 2.6, .47), uni(at(32, 57, 24, 50), 1.7, .22, .7, ice, vio, 2.2, .19), uni(at(128, 20), 2.2, .55, -.8, rose, peach, 2.4, .91), uni(at(172, 33), 2.6, .74, .3, teal, ice, 2.7, .57), uni(dirOf(tall ? -6 : -10, tall ? 10.5 : 13.6), 1.5, .4, .4, pearl, ice, 2.2, .71)];
@@ -191,8 +221,8 @@ export function buildSky(lite, tall, mid) {
   const figs = [figure(at(2, 23, 1, 24), tall ? 7.2 : 7.8, 0, 0, 24), figure(at(43, 30, 40, 44), 7.6, 1, 6, 27), figure(at(-72, 29, -44, 28), 7.8, 2, 11, 25), figure(at(135, 30), 8.4, 3, 3, 28), figure(at(-128, 56), 8, 5, 9, 26)];
   pls.push(planet(at(-12, 17, -13, 32), .62, [.80, -.10, .42], { roll: .1, lean: .1, spin: .01, c: [[.44, .30, .26], [.80, .62, .54], [1, .90, .82]], at: [1, .70, .62] }));
   const rare = [comet(at(-97, 21, 31, 17)), cluster(at(-88, 40, -26, 66), 5.2), nebula(at(116, 57, 110, 52), 2.4), deep(at(-6, 63, -2, 73), 9)], lights = [aurora(mid - 82, mid + 4, 3.5, 17, .2), aurora(mid - 74, mid - 6, 6, 21, 1.7), aurora(mid + 128, mid + 214, 4, 20, 3.1)]; let glow = 0;
-  const Su = sunCard(sun, tall ? 1.3 : 1.7); G.add(D, S, ...uns, ...rare, ...lights, Su, ...pls, ...figs, Me); let up = 0;
-  G.userData = { sun, figs, zoom: ZM, meteor: Me.userData.fire, tick(dt, look, sky) { up += ((sky ? 1 : 0) - up) * (1 - Math.exp(-1.6 * dt)); D.userData.u.up.value = S.userData.u.up.value = up; D.userData.tick(dt); Me.userData.tick(dt, look, sky); figs.forEach(f => { f.userData.u.up.value = up; f.userData.tick(dt, 3); }); [...uns, ...rare].forEach(m => { m.material.uniforms.k.value = .55 + .45 * up; });
+  const Su = sunCard(sun, tall ? 3.4 : 5.2); G.add(D, S, ...uns, ...rare, ...lights, Su, ...pls, ...figs, Me); let up = 0;
+  G.userData = { sun, figs, dome: D.userData.u, zoom: ZM, meteor: Me.userData.fire, tick(dt, look, sky) { up += ((sky ? 1 : 0) - up) * (1 - Math.exp(-1.6 * dt)); D.userData.u.up.value = S.userData.u.up.value = up; D.userData.tick(dt); Me.userData.tick(dt, look, sky); figs.forEach(f => { f.userData.u.up.value = up; f.userData.tick(dt, 3); }); [...uns, ...rare].forEach(m => { m.material.uniforms.k.value = .55 + .45 * up; });
     glow += dt; lights.forEach((m, i) => { const w = .5 + .5 * Math.sin(glow * .055 + 1.1 + i * 1.9); m.material.uniforms.k.value = (.10 + .34 * w * w) * (.45 + .55 * up); }); } };
   return G;
 }
