@@ -2,7 +2,7 @@ import type { Account, Trade } from "./types";
 import { sortTrades, type SortDir, type TradeSortKey } from "./overview";
 import { getLocalDateString } from "./stats";
 
-export const JOURNAL_TABS = ["dashboard", "trades", "plan", "notes", "reports", "strategies", "accounts"] as const;
+export const JOURNAL_TABS = ["dashboard", "trades", "plan", "notes", "reports", "strategies", "accounts", "review"] as const;
 export type JournalTab = typeof JOURNAL_TABS[number];
 export function journalTab(value: string | null): JournalTab {
   if (value === "analytics") return "dashboard";
