@@ -1,5 +1,5 @@
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ru } from "@/lib/i18n/dictionaries/ru";
 import { defaultSettings } from "@/lib/notifications/types";
@@ -58,7 +58,7 @@ describe("NotificationSettings beforeunload", () => {
   });
 
   it("does not block beforeunload while saving is in progress", async () => {
-    let finish!: () => void;
+    let finish!: (value?: unknown) => void;
     mock.save.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     render(<NotificationSettings />);
     await waitFor(() => expect(screen.queryByText("Загрузка…")).toBeNull());
