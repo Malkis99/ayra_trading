@@ -171,13 +171,13 @@ export function normalizeCompanion(raw: unknown): CompanionSettings {
     on: bool(v.on, d.on), skin: oneOf(COMPANION_SKINS, v.skin, d.skin), color: oneOf(COMPANION_COLOR_IDS, v.color, d.color), wear: oneOf(COMPANION_WEAR_IDS, v.wear, d.wear),
     name: clean(v.name, NAME_LIMIT), size: oneOf(Object.keys(COMPANION_SIZES) as CompanionSize[], v.size, d.size), manner: oneOf(COMPANION_MANNERS, v.manner, d.manner),
     talks: bool(v.talks, d.talks), often: oneOf(COMPANION_OFTEN, v.often, d.often), aloud: bool(v.aloud, d.aloud), reminders,
-    walk: bool(v.walk, d.walk), lively: oneOf(COMPANION_LIVELY, v.lively, d.lively), chat: bool(v.chat, d.chat), spot: spot && typeof spot === "object" ? { x: share(spot.x, 1), y: share(spot.y, 1) } : null, win: normalizeWindow(v.win),
+    walk: bool(v.walk, d.walk), lively: oneOf(COMPANION_LIVELY, v.lively, d.lively), chat: bool(v.chat, d.chat), spot: spot && typeof spot === "object" && !Array.isArray(spot) ? { x: share(spot.x, 1), y: share(spot.y, 1) } : null, win: normalizeWindow(v.win),
   };
 }
 
 export function normalizeState(raw: unknown): CompanionState {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const numbers = (x: unknown) => Object.fromEntries(Object.entries(x && typeof x === "object" ? (x as object) : {}).filter(([, n]) => typeof n === "number" && Number.isFinite(n))) as Record<string, number>;
+  const numbers = (x: unknown) => Object.fromEntries(Object.entries(x && typeof x === "object" && !Array.isArray(x) ? (x as object) : {}).filter(([, n]) => typeof n === "number" && Number.isFinite(n))) as Record<string, number>;
   return {
     done: Array.isArray(v.done) ? v.done.filter((x): x is string => typeof x === "string").slice(-KEEP_DAYS * REMINDER_LIMIT) : [], later: numbers(v.later), said: numbers(v.said),
     mute: typeof v.mute === "string" ? v.mute : "", last: typeof v.last === "number" && Number.isFinite(v.last) ? v.last : 0, met: v.met === true,
