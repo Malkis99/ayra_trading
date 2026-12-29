@@ -41,12 +41,16 @@ export function normalizeDesk(raw: unknown): CompanionDesk {
   // the newest days stay when the record is full
   for (const key of Object.keys(obj(v.days)).filter(isDayKey).sort().slice(-ENTRY_DAYS)) {
     const list = obj(v.days)[key];
-    const good = (Array.isArray(list) ? list : []).map(entry).filter((e): e is DeskEntry => !!e).slice(0, ENTRIES_A_DAY).sort(byPlace);
+    const seen = new Set<string>();
+    const good = (Array.isArray(list) ? list : []).map(entry).filter((e): e is DeskEntry => !!e && !seen.has(e.id) && !!seen.add(e.id)).slice(0, ENTRIES_A_DAY).sort(byPlace);
     if (good.length) days[key] = good;
   }
+  const seenAlarm = new Set<string>();
   const alarms = (Array.isArray(v.alarms) ? v.alarms : []).flatMap((raw): DeskAlarm[] => {
     const a = obj(raw);
     if (typeof a.id !== "string" || !ID.test(a.id) || typeof a.at !== "string" || !HHMM.test(a.at)) return [];
+    if (seenAlarm.has(a.id)) return [];
+    seenAlarm.add(a.id);
     return [{ id: a.id, at: a.at, label: clean(a.label, ALARM_TEXT), days: weekdays(a.days), on: a.on === true, made: ms(a.made), last: isDayKey(a.last) ? a.last : "" }];
   }).slice(0, ALARM_LIMIT);
   const point = Object.fromEntries(Object.entries(obj(v.point)).filter(([k, n]) => /^[A-Z0-9._/-]{1,16}$/.test(k) && ms(n) > 0).slice(0, 60)) as Record<string, number>;
