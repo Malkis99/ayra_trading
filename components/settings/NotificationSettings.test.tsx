@@ -73,9 +73,9 @@ describe("NotificationSettings beforeunload", () => {
     let finish!: (value?: unknown) => void;
     mock.save.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     render(<NotificationSettings />);
-    await waitFor(() => expect(screen.queryByText("Загрузка…")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(ru.notifications.loading)).toBeNull());
     fireEvent.click(screen.getByRole("switch", { name: /^Все уведомления/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    fireEvent.click(screen.getByRole("button", { name: ru.notifications.save }));
     // saving === true: protection must be off while the request is pending
     expect(dispatchBeforeUnload().ev.defaultPrevented).toBe(false);
     await act(async () => { finish(); });
@@ -87,10 +87,10 @@ describe("NotificationSettings beforeunload", () => {
 
   it("removes protection after a successful save", async () => {
     render(<NotificationSettings />);
-    await waitFor(() => expect(screen.queryByText("Загрузка…")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(ru.notifications.loading)).toBeNull());
     fireEvent.click(screen.getByRole("switch", { name: /^Все уведомления/ }));
     expect(dispatchBeforeUnload().ev.defaultPrevented).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    fireEvent.click(screen.getByRole("button", { name: ru.notifications.save }));
     await waitFor(() => expect(screen.getByText(ru.notifications.saved)).toBeTruthy());
     expect(dispatchBeforeUnload().ev.defaultPrevented).toBe(false);
   });
@@ -98,9 +98,9 @@ describe("NotificationSettings beforeunload", () => {
   it("keeps protection after a failed save (dirty stays true)", async () => {
     mock.save.mockRejectedValue(new Error("offline"));
     render(<NotificationSettings />);
-    await waitFor(() => expect(screen.queryByText("Загрузка…")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(ru.notifications.loading)).toBeNull());
     fireEvent.click(screen.getByRole("switch", { name: /^Все уведомления/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    fireEvent.click(screen.getByRole("button", { name: ru.notifications.save }));
     await screen.findByText(ru.notifications.unsaved);
     expect(dispatchBeforeUnload().ev.defaultPrevented).toBe(true);
   });
