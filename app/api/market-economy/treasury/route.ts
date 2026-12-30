@@ -14,17 +14,29 @@ function respond(data: unknown, snapshots: FiscalSnapshot[]) {
   return NextResponse.json(data, { status: unavailable ? 503 : 200, headers: { "Cache-Control": cache } });
 }
 
+function upstreamUnavailable() {
+  return NextResponse.json({ status: "error", error: "upstream_unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+}
+
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   if (params.size === 0) {
-    const data = await fiscalData();
-    return respond(data, Object.values(data));
+    try {
+      const data = await fiscalData();
+      return respond(data, Object.values(data));
+    } catch {
+      return upstreamUnavailable();
+    }
   }
   const series = params.get("series");
   const range = params.get("range");
   if (params.size !== 2 || !Object.hasOwn(fiscalSources, series ?? "") || !fiscalRanges.includes(range as FiscalRange)) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
-  const data = await fiscalSeries(series as FiscalSeries, range as FiscalRange);
-  return respond(data, [data]);
+  try {
+    const data = await fiscalSeries(series as FiscalSeries, range as FiscalRange);
+    return respond(data, [data]);
+  } catch {
+    return upstreamUnavailable();
+  }
 }

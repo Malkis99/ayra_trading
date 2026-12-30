@@ -45,3 +45,11 @@ it.each(["2026-11-01T07:00:00Z", undefined])("never caches or publishes expired/
     expect(await result.json()).toMatchObject({ status: "stale", staleReason: retrievedAt ? "source_check_expired" : "source_check_unconfirmed" });
   } finally { vi.restoreAllMocks(); }
 });
+
+it("returns 503 with no-store and no internal error when the snapshot throws", async () => {
+  vi.mocked(fundamentalSnapshot).mockRejectedValueOnce(new Error("upstream down"));
+  const result = await GET(new Request("http://localhost/?series=production&range=history"));
+  expect(result.status).toBe(503);
+  expect(result.headers.get("Cache-Control")).toBe("no-store");
+  expect(await result.json()).toEqual({ status: "error", error: "upstream_unavailable" });
+});
