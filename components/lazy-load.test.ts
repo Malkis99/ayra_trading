@@ -1,6 +1,52 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { useIdleWarmUp, useLazyComponent, useLazyComponentWithRetry } from "./lazy-load";
+import MarketPage from "@/app/market/page";
+
+type LazyTabName = "chart" | "economy" | "watchlist";
+type LazyState = { component: React.ComponentType<Record<string, unknown>> | null; error: boolean; retry: () => void };
+
+const lazyPage = vi.hoisted(() => ({
+  states: {} as Partial<Record<"chart" | "economy" | "watchlist", LazyState>>,
+  calls: [] as { name: string; shown: boolean }[],
+  priorities: [] as boolean[],
+  prioritiesValue: { gives: "priorities" },
+  warmUps: 0,
+  dict: {
+    market: {
+      title: "Market title",
+      disclaimer: "Market disclaimer",
+      tabsLabel: "Market sections",
+      tabs: { overview: "Overview", chart: "Chart", calendar: "Calendar", news: "News", economy: "Economy", watchlist: "Watchlist" },
+      tabLoadError: "Section did not load",
+      retryButton: "Retry section",
+    },
+  },
+}));
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/lib/context", () => ({ useApp: () => ({ dict: lazyPage.dict }) }));
+vi.mock("@/components/ui", () => ({ Tabs: () => null }));
+vi.mock("@/components/market/SessionsClock", () => ({ SessionsClock: () => null }));
+vi.mock("@/components/market/MarketOverview", () => ({ MarketOverview: () => null }));
+vi.mock("@/components/market/MarketCalendarNews", () => ({ MarketCalendar: () => null, MarketNews: () => null }));
+vi.mock("@/components/market/TodayImportant", () => ({ TodayImportant: () => null }));
+vi.mock("@/components/market/lazy-tabs", () => ({
+  useLazyTab: (name: string, shown: boolean) => {
+    lazyPage.calls.push({ name, shown });
+    return lazyPage.states[name as LazyTabName] ?? { component: null, error: false, retry: () => undefined };
+  },
+  useTabWarmUp: () => { lazyPage.warmUps += 1; },
+}));
+vi.mock("@/lib/market/instruments", () => ({ INSTRUMENTS: new Proxy({}, { get: () => ({ symbol: "SYM" }) }) }));
+vi.mock("@/lib/market/cloud-sync-engine", () => ({ useMarketCloudSync: () => undefined }));
+vi.mock("@/lib/market/use-watchlist-priorities", () => ({
+  useWatchlistPriorities: (started: boolean) => {
+    lazyPage.priorities.push(started);
+    return lazyPage.prioritiesValue;
+  },
+}));
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -220,5 +266,87 @@ describe("useIdleWarmUp", () => {
     act(() => { vi.advanceTimersByTime(5000); });
     expect(window.requestIdleCallback).not.toHaveBeenCalled();
     expect(warm).not.toHaveBeenCalled();
+  });
+});
+
+describe("MarketPage lazy sections", () => {
+  const marker = (id: string) => () => React.createElement("div", { "data-testid": `lazy-${id}` });
+  const openTab = (tab: "overview" | "chart" | "calendar" | "news" | "economy" | "watchlist") => {
+    window.history.replaceState({}, "", `/market?tab=${tab}`);
+    return render(React.createElement(MarketPage));
+  };
+
+  beforeEach(() => {
+    lazyPage.states = {};
+    lazyPage.calls = [];
+    lazyPage.priorities = [];
+    lazyPage.warmUps = 0;
+    window.history.replaceState({}, "", "/market");
+  });
+
+  it("asks each lazy section from its own loader and shows the chosen tab's component", () => {
+    lazyPage.states.chart = { component: marker("chart"), error: false, retry: vi.fn() };
+    lazyPage.states.economy = { component: marker("economy"), error: false, retry: vi.fn() };
+    lazyPage.states.watchlist = { component: marker("watchlist"), error: false, retry: vi.fn() };
+    for (const id of ["chart", "economy", "watchlist"] as const) {
+      lazyPage.calls = [];
+      const view = openTab(id);
+      expect(new Set(lazyPage.calls.map((c) => c.name))).toEqual(new Set(["chart", "economy", "watchlist"]));
+      expect(new Set(lazyPage.calls.filter((c) => c.shown).map((c) => c.name))).toEqual(new Set([id]));
+      expect(screen.getByTestId(`lazy-${id}`)).toBeTruthy();
+      expect(screen.queryByTestId("market-tab-load-error")).toBeNull();
+      expect(screen.queryByTestId("market-tab-loading")).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("keeps the loading placeholder while a section's code is on its way", () => {
+    for (const id of ["chart", "economy", "watchlist"] as const) {
+      lazyPage.states = {};
+      const view = openTab(id);
+      expect(screen.getByTestId("market-tab-loading")).toBeTruthy();
+      expect(screen.queryByTestId("market-tab-load-error")).toBeNull();
+      expect(screen.queryByTestId(`lazy-${id}`)).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("shows the load error for each section and its own retry button calls that section's retry", () => {
+    for (const id of ["chart", "economy", "watchlist"] as const) {
+      const retries = { chart: vi.fn(), economy: vi.fn(), watchlist: vi.fn() };
+      lazyPage.states = {
+        chart: { component: marker("chart"), error: false, retry: retries.chart },
+        economy: { component: marker("economy"), error: false, retry: retries.economy },
+        watchlist: { component: marker("watchlist"), error: false, retry: retries.watchlist },
+      };
+      lazyPage.states[id] = { component: marker(id), error: true, retry: retries[id] };
+      const view = openTab(id);
+      const box = screen.getByTestId("market-tab-load-error");
+      expect(box.textContent).toContain(lazyPage.dict.market.tabLoadError);
+      expect(screen.queryByTestId(`lazy-${id}`)).toBeNull();
+      expect(screen.queryByTestId("market-tab-loading")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: lazyPage.dict.market.retryButton }));
+      expect(retries[id]).toHaveBeenCalledTimes(1);
+      for (const other of ["chart", "economy", "watchlist"] as const) {
+        if (other !== id) expect(retries[other]).not.toHaveBeenCalled();
+      }
+      view.unmount();
+    }
+  });
+
+  it("passes priorities and the Chart opener to the Watchlist and starts priorities only on it", () => {
+    const received: Record<string, unknown>[] = [];
+    const Watchlist = (props: Record<string, unknown>) => {
+      received.push(props);
+      return React.createElement("div", { "data-testid": "lazy-watchlist" });
+    };
+    lazyPage.states.watchlist = { component: Watchlist, error: false, retry: vi.fn() };
+    const view = openTab("watchlist");
+    expect(screen.getByTestId("lazy-watchlist")).toBeTruthy();
+    expect(received[0]?.priorities).toBe(lazyPage.prioritiesValue);
+    expect(typeof received[0]?.onOpenChart).toBe("function");
+    expect(lazyPage.priorities[0]).toBe(false);
+    expect(lazyPage.priorities[lazyPage.priorities.length - 1]).toBe(true);
+    view.unmount();
   });
 });
