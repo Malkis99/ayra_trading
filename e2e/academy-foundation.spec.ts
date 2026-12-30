@@ -196,17 +196,16 @@ test("unknown tab redirects to knowledge map", async ({ page }) => {
     // Exactly one tab is selected, and it is Knowledge.
     const selected = page.locator('[role="tab"][aria-selected="true"]');
     await expect(selected, tab).toHaveCount(1);
-    await expect(page.locator("#academy-tab-knowledge"), tab).toHaveAttribute("aria-selected", "true");
-    for (const id of ["practice", "progress", "backtests"]) {
-      await expect(page.locator(`#academy-tab-${id}`), tab).toHaveAttribute("aria-selected", "false");
+    for (const id of ["knowledge", "practice", "progress", "backtests"]) {
+      await expect(page.locator(`#academy-tab-${id}`), `${tab} ${id}`).toHaveAttribute("aria-selected", id === "knowledge" ? "true" : "false");
     }
     // The Knowledge map is actually rendered with its six directions.
     await expect(page.locator("#academy-panel-knowledge"), tab).toBeVisible();
     await expect(page.getByRole("tabpanel"), tab).toHaveCount(1);
     await expect(page.getByTestId("academy-directions").getByRole("link"), tab).toHaveCount(6);
     // No other section's panel is rendered.
-    for (const id of ["practice", "progress", "backtests"]) {
-      await expect(page.locator(`#academy-panel-${id}`), tab).toHaveCount(0);
+    for (const id of ["knowledge", "practice", "progress", "backtests"]) {
+      await expect(page.locator(`#academy-panel-${id}`), `${tab} ${id}`).toHaveCount(id === "knowledge" ? 1 : 0);
     }
   }
 });
@@ -215,39 +214,38 @@ test("known tabs stay in URL and show correct content", async ({ page }) => {
   await visitor(page, "ru");
   await page.goto("/academy");
   await expect(page.getByRole("tab")).toHaveText(["Знания", "Практика", "Прогресс", "Бэктест"]);
-  const knownTabs = ["knowledge", "practice", "progress", "backtests", "courses"];
-  for (const tab of knownTabs) {
+  const expectedTabIdByUrl: Record<string, string> = {
+    knowledge: "knowledge", practice: "practice", progress: "progress", backtests: "backtests", courses: "knowledge",
+  };
+  const sectionChecks: Record<string, () => Promise<void>> = {
+    knowledge: async () => {
+      await expect(page.getByTestId("academy-directions").getByRole("link")).toHaveCount(6);
+      await expect(page.getByRole("searchbox", { name: "Поиск по темам" })).toBeVisible();
+    },
+    practice: async () => {
+      await expect(page.getByRole("tabpanel").getByTestId("academy-practice-row")).toHaveCount(12);
+    },
+    progress: async () => {
+      await expect(page.getByRole("tabpanel")).toContainText("Прогресса пока нет");
+    },
+    backtests: async () => {
+      await expect(page.getByRole("tabpanel")).toContainText("в подготовке");
+    },
+  };
+  for (const tab of Object.keys(expectedTabIdByUrl)) {
     await page.goto(`/academy?tab=${tab}`);
-    const expectedTabId = tab === "courses" ? "knowledge" : tab;
+    const expectedTabId = expectedTabIdByUrl[tab];
     const selected = page.locator('[role="tab"][aria-selected="true"]');
     await expect(selected, tab).toHaveCount(1);
-    await expect(page.locator(`#academy-tab-${expectedTabId}`), tab).toHaveAttribute("aria-selected", "true");
     for (const id of ["knowledge", "practice", "progress", "backtests"]) {
-      if (id !== expectedTabId) {
-        await expect(page.locator(`#academy-tab-${id}`), tab).toHaveAttribute("aria-selected", "false");
-      }
+      await expect(page.locator(`#academy-tab-${id}`), `${tab} ${id}`).toHaveAttribute("aria-selected", id === expectedTabId ? "true" : "false");
     }
     await expect(page.locator(`#academy-panel-${expectedTabId}`), tab).toBeVisible();
     await expect(page.getByRole("tabpanel"), tab).toHaveCount(1);
     for (const id of ["knowledge", "practice", "progress", "backtests"]) {
-      if (id !== expectedTabId) {
-        await expect(page.locator(`#academy-panel-${id}`), tab).toHaveCount(0);
-      }
+      await expect(page.locator(`#academy-panel-${id}`), `${tab} ${id}`).toHaveCount(id === expectedTabId ? 1 : 0);
     }
-    if (tab === "courses") {
-      await expect(page).toHaveURL(/tab=courses/);
-      await expect(page.getByTestId("academy-directions").getByRole("link"), tab).toHaveCount(6);
-    } else {
-      await expect(page).toHaveURL(new RegExp(`tab=${tab}`));
-      if (tab === "knowledge") {
-        await expect(page.getByTestId("academy-directions").getByRole("link"), tab).toHaveCount(6);
-      } else if (tab === "practice") {
-        await expect(page.getByRole("tabpanel").getByTestId("academy-practice-row"), tab).toHaveCount(12);
-      } else if (tab === "progress") {
-        await expect(page.getByRole("tabpanel"), tab).toContainText("Прогресса пока нет");
-      } else if (tab === "backtests") {
-        await expect(page.getByRole("tabpanel"), tab).toContainText("в подготовке");
-      }
-    }
+    await expect(page).toHaveURL(new RegExp(`[?&]tab=${tab}$`));
+    await sectionChecks[expectedTabId]();
   }
 });
