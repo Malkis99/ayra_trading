@@ -394,7 +394,7 @@ export function HomeDashboard() {
             const checklistDoneCount = todayPlan?.checklist
               ? todayPlan.checklist.filter((c) => c.done).length
               : 0;
-            const checklistTotalCount = todayPlan?.checklist ? todayPlan.checklist.length : 5;
+            const checklistTotalCount = todayPlan?.checklist ? todayPlan.checklist.length : 0;
 
             const todayTradesCount = trades.filter((t) => dayKeyInZone(new Date(t.openedAt), gameState.profile?.timezone) === todayIso).length;
             const maxTradesLimit = todayPlan?.limits?.maxTrades;
@@ -455,7 +455,7 @@ export function HomeDashboard() {
                       {dict.journal.tradingPlan.checklistTitle}
                     </span>
                     <b className="text-tx text-xs font-bold block">
-                      {checklistDoneCount} / {checklistTotalCount}
+                      {todayPlan?.checklist ? `${checklistDoneCount} / ${checklistTotalCount}` : "—"}
                     </b>
                   </div>
 
@@ -482,7 +482,7 @@ export function HomeDashboard() {
             const weekTrades = trades.filter((t) => {
               if (t.status !== "closed") return false;
               const tradeMs = new Date(t.closedAt || t.openedAt || t.createdAt).getTime();
-              return !isNaN(tradeMs) && nowMs - tradeMs <= weekMs;
+              return Number.isFinite(tradeMs) && tradeMs >= nowMs - weekMs && tradeMs <= nowMs;
             });
 
             const weekRSum = weekTrades.reduce((acc, t) => acc + (typeof t.rMultiple === "number" ? t.rMultiple : 0), 0);
@@ -516,7 +516,7 @@ export function HomeDashboard() {
                       <b className="font-mono font-bold text-tx">{weekTrades.length}</b>
                     </div>
                     <div>
-                      <span className="text-xs text-mu block">Winrate</span>
+                      <span className="text-xs text-mu block">{dict.profile.overviewV2.winRate}</span>
                       <b className="font-mono font-bold text-tx">{weekWinrate.toFixed(0)}%</b>
                     </div>
                   </div>

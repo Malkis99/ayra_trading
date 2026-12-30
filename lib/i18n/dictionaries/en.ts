@@ -617,7 +617,7 @@ export const en: Dictionary = {
     },
     journalBlock: {
       title: "Journal",
-      desc: "Weekly R, Process Score, and streak will appear here. Start with your first trade.",
+      desc: "No trades closed in the last 7 days.",
       addTradeBtn: "Log trade",
     },
     marketBlock: {

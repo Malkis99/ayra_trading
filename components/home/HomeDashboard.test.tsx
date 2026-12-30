@@ -9,6 +9,7 @@ const dict = getDictionary("ru");
 const addTrade = vi.fn();
 const push = vi.fn();
 const completeQuest = vi.fn(() => ({ completed: false }));
+const trades: { status: string; openedAt: string; closedAt: string; result: string; rMultiple: number }[] = [];
 let primary: string | null = "p";
 vi.mock("@/lib/context", () => {
   const use = () => ({ dict, lang: "ru", setAddTradeModalOpen: addTrade, showToast: vi.fn() });
@@ -25,7 +26,7 @@ vi.mock("@/lib/journal/context", () => ({
   useJournal: () => ({
     accounts: [{ type: "prop", name: "Funded Account", id: "p", initialBalance: 10000,
       propRules: { startedAt: "2026-12-01", phaseLabel: "Evaluation" } }],
-    trades: [], primaryPropAccountId: primary, getTradingPlan: () => undefined,
+    trades, primaryPropAccountId: primary, getTradingPlan: () => undefined,
   }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -43,7 +44,7 @@ vi.mock("@/components/quests/quest-text", () => ({
   questShortTitle: (_d: unknown, _l: string, q: { title: string }) => q.title,
 }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); primary = "p"; });
+afterEach(() => { cleanup(); trades.length = 0; vi.useRealTimers(); vi.clearAllMocks(); primary = "p"; });
 
 describe("HomeDashboard", () => {
   it("shows one personal heading and opens the trade form", () => {
@@ -75,5 +76,36 @@ describe("HomeDashboard", () => {
     primary = null;
     render(<HomeDashboard />);
     expect(screen.getByText(dict.journal.propRules.noPrimarySelectedBanner)).toBeTruthy();
+  });
+});
+
+describe("Home dashboard data boundaries", () => {
+  it("counts only closed trades within the last seven days, including both boundaries", () => {
+    const now = Date.parse("2026-12-30T12:00:00Z");
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    function trade(offset: number, r: number, status = "closed") {
+      const date = new Date(now + offset).toISOString();
+      trades.push({ status, openedAt: date, closedAt: date, result: r > 0 ? "win" : "loss", rMultiple: r });
+    }
+    const day = 86400000;
+    trade(-day, 2);
+    trade(day, -9);
+    trade(-9 * day, 20);
+    trade(-day, -4, "open");
+    trade(-7 * day, 1);
+    trade(0, 3);
+    trade(-7 * day - 1, -1);
+    trade(1, -8);
+    render(<HomeDashboard />);
+    expect(screen.getByText("+6.00 R")).toBeTruthy();
+    expect(screen.getByText(dict.profile.overviewV2.winRate).parentElement?.textContent).toContain("100%");
+    expect(screen.getByText(dict.journal.tradesWord).parentElement?.textContent).toContain("3");
+  });
+
+  it("does not invent a checklist or trades when there is no data", () => {
+    render(<HomeDashboard />);
+    expect(screen.getByText(dict.journal.tradingPlan.checklistTitle).parentElement?.textContent).toContain("—");
+    expect(screen.getByText(dict.home.journalBlock.desc)).toBeTruthy();
   });
 });
