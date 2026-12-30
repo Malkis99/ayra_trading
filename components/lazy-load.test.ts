@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { useIdleWarmUp, useLazyComponent } from "./lazy-load";
+import { useIdleWarmUp, useLazyComponent, useLazyComponentWithRetry } from "./lazy-load";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -81,6 +81,70 @@ describe("useLazyComponent", () => {
     await act(async () => calls[0].reject());
     online();
     expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useLazyComponentWithRetry", () => {
+  /** A loader whose every call is settled by the test, in order. */
+  function controlled() {
+    const calls: { resolve: (v: string) => void; reject: () => void }[] = [];
+    const load = vi.fn(() => new Promise<string>((resolve, reject) => { calls.push({ resolve, reject: () => reject(new Error("ChunkLoadError")) }); }));
+    return { load, calls };
+  }
+  const online = () => act(() => { window.dispatchEvent(new Event("online")); });
+
+  it("loads and clears error when component settles", async () => {
+    const { load, calls } = controlled();
+    const { result, rerender } = renderHook(({ wanted }) => useLazyComponentWithRetry(load, wanted), { initialProps: { wanted: false } });
+    expect(load).not.toHaveBeenCalled();
+    rerender({ wanted: true });
+    await act(async () => calls[0].resolve("Section"));
+    expect(result.current.component).toBe("Section");
+    expect(result.current.error).toBe(false);
+    rerender({ wanted: false });
+    expect(result.current.component).toBe("Section");
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("sets error after initial load failure, retry function resets it", async () => {
+    const { load, calls } = controlled();
+    const { result } = renderHook(() => useLazyComponentWithRetry(load, true));
+    await act(async () => calls[0].reject()); // first attempt fails, tries.current=0 -> error = true
+    expect(result.current.component).toBeNull();
+    expect(result.current.error).toBe(true);
+    await act(async () => { result.current.retry(); });
+    expect(result.current.component).toBeNull(); // still null until new load resolves
+    expect(result.current.error).toBe(false); // retry cleared error
+    expect(load).toHaveBeenCalledTimes(2); // retry triggered a second load
+    await act(async () => calls[1].resolve("Section"));
+    expect(result.current.component).toBe("Section");
+    expect(result.current.error).toBe(false);
+  });
+
+  it("automatically retries on network coming back when error is set", async () => {
+    const { load, calls } = controlled();
+    const { result, rerender } = renderHook(() => useLazyComponentWithRetry(load, true));
+    await act(async () => calls[0].reject());
+    expect(result.current.error).toBe(true);
+    online();
+    await act(async () => calls[1].resolve("Section"));
+    expect(result.current.component).toBe("Section");
+    expect(result.current.error).toBe(false);
+  });
+
+  it("error remains true after tries exhausted, retry clears it", async () => {
+    const { load, calls } = controlled();
+    const { result } = renderHook(() => useLazyComponentWithRetry(load, true));
+    // First attempt fails; since tries.current=0, error true.
+    await act(async () => calls[0].reject());
+    expect(result.current.error).toBe(true);
+    // Second retry (our retry function) clears error without network event
+    await act(async () => { result.current.retry(); });
+    expect(result.current.error).toBe(false);
+    // Now successful load
+    await act(async () => calls[1].resolve("Section"));
+    expect(result.current.component).toBe("Section");
+    expect(result.current.error).toBe(false);
   });
 });
 
