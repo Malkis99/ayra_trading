@@ -7,12 +7,13 @@ import { defaultSettings } from "@/lib/notifications/types";
 const mock = vi.hoisted(() => ({
   settings: vi.fn(),
   save: vi.fn(),
+  auth: { user: { id: "a" } as { id: string } | null },
 }));
 vi.mock("@/lib/context", () => ({
   useApp: () => ({ dict: ru, lang: "ru" }),
   useOptionalApp: () => ({ dict: ru, lang: "ru" }),
 }));
-vi.mock("@/lib/auth/auth-context", () => ({ useAuth: () => ({ user: { id: "a" }, profile: { timezone: "UTC" } }) }));
+vi.mock("@/lib/auth/auth-context", () => ({ useAuth: () => ({ user: mock.auth.user, profile: { timezone: "UTC" } }) }));
 vi.mock("@/lib/notifications/repository", async (original) => {
   const actual = await original<typeof import("@/lib/notifications/repository")>();
   return { ...actual, notificationRepository: mock };
@@ -38,19 +39,30 @@ function dispatchBeforeUnload() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.auth.user = { id: "a" };
   mock.settings.mockResolvedValue({ settings: defaultSettings(), preferences: [] });
   mock.save.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
 describe("NotificationSettings beforeunload", () => {
-  it("does not fire beforeunload without changes", () => {
+  it("does not fire beforeunload without changes", async () => {
     render(<NotificationSettings />);
+    await waitFor(() => expect(screen.queryByText(ru.notifications.loading)).toBeNull());
     expect(dispatchBeforeUnload().ev.defaultPrevented).toBe(false);
   });
 
-  it("fires beforeunload after a toggle is changed (dirty=true)", () => {
+  it("does not attach beforeunload for a guest", () => {
+    mock.auth.user = null;
     render(<NotificationSettings />);
+    expect(screen.getByTestId("notifications-guest")).toBeTruthy();
+    expect(mock.settings).not.toHaveBeenCalled();
+    expect(dispatchBeforeUnload().ev.defaultPrevented).toBe(false);
+  });
+
+  it("fires beforeunload after a toggle is changed (dirty=true)", async () => {
+    render(<NotificationSettings />);
+    await waitFor(() => expect(screen.queryByText(ru.notifications.loading)).toBeNull());
     fireEvent.click(screen.getByRole("switch", { name: /^Все уведомления/ }));
     const { ev, assigned } = dispatchBeforeUnload();
     expect(ev.defaultPrevented).toBe(true);
