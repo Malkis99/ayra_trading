@@ -78,10 +78,8 @@ export default function PlansPage() {
           return (
             <div
               key={p.id}
-              className="card flex flex-col justify-between space-y-4"
-              style={{
-                borderColor: isCurrent ? p.color : "rgb(var(--c-line))",
-              }}
+              className={`card flex flex-col justify-between space-y-4${isCurrent ? "" : " border-line"}`}
+              style={isCurrent ? { borderColor: p.color } : undefined}
             >
               <div className="space-y-3">
                 <div className="flex justify-between items-center">
