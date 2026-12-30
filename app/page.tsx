@@ -1,5 +1,6 @@
 "use client";
 
+import React from "react";
 import { useAuth } from "@/lib/auth/auth-context";
 import { PublicHome } from "@/components/home/PublicHome";
 import { HomeDashboard } from "@/components/home/HomeDashboard";
