@@ -270,7 +270,11 @@ describe("useIdleWarmUp", () => {
 });
 
 describe("MarketPage lazy sections", () => {
-  const marker = (id: string) => () => React.createElement("div", { "data-testid": `lazy-${id}` });
+  const marker = (id: string) => {
+    const Component = () => React.createElement("div", { "data-testid": `lazy-${id}` });
+    Component.displayName = `LazyMarker${id}`;
+    return Component;
+  };
   const openTab = (tab: "overview" | "chart" | "calendar" | "news" | "economy" | "watchlist") => {
     window.history.replaceState({}, "", `/market?tab=${tab}`);
     return render(React.createElement(MarketPage));

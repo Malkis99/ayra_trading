@@ -116,7 +116,7 @@ export function useLazyComponentWithRetry<T>(
       live = false;
       window.removeEventListener("online", online);
     };
-  }, [load, wanted, component, attempt]);
+  }, [load, wanted, component, attempt, retry]);
 
   return { component, error, retry };
 }
