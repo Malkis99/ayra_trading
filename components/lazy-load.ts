@@ -28,11 +28,9 @@ export const MARKET_WARM_UP_DELAY_MS = 2000;
  * next/dynamic). `load` must be stable (a module-level loader).
  */
 export function useLazyComponent<T>(load: () => Promise<T>, wanted: boolean): T | null {
-  // Existing implementation unchanged
-
   const [component, setComponent] = useState<T | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const tries = useRef(0); // left from the last return of the network
+  const tries = useRef(0);
   useEffect(() => {
     if (!wanted || component) return;
     let live = true, failed = false;
@@ -71,47 +69,56 @@ export function useLazyComponentWithRetry<T>(
   load: () => Promise<T>,
   wanted: boolean
 ): { component: T | null; error: boolean; retry: () => void } {
-  const [state, setState] = useState<{ component: T | null; error: boolean }>({ component: null, error: false });
+  const [component, setComponent] = useState<T | null>(null);
+  const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const tries = useRef(0);
 
   const retry = useCallback(() => {
     tries.current = TRIES_PER_RETURN;
-    setState((s) => ({ ...s, error: false }));
+    setError(false);
     setAttempt((n) => n + 1);
   }, []);
 
   useEffect(() => {
-    if (!wanted || state.component) return;
+    if (!wanted || component) return;
     let live = true;
+    let failed = false;
+
+    // Reset error when attempting a new load
+    setError(false);
+
     const online = () => {
       tries.current = TRIES_PER_RETURN;
-      if (state.error) retry();
+      if (failed) retry();
     };
     window.addEventListener("online", online);
-    if (!state.error) {
-      load().then(
-        (c) => {
-          if (live) setState({ component: c, error: false });
-        },
-        () => {
-          if (!live) return;
-          if (tries.current > 0) {
-            tries.current--;
-            setAttempt((n) => n + 1);
-          } else {
-            setState((s) => ({ ...s, error: true }));
-          }
+    load().then(
+      (c) => {
+        if (live) {
+          setComponent(() => c);
+          setError(false);
         }
-      );
-    }
+      },
+      () => {
+        if (!live) return;
+        if (tries.current > 0) {
+          tries.current--;
+          setAttempt((n) => n + 1);
+        } else {
+          failed = true;
+          setError(true);
+        }
+      }
+    );
+
     return () => {
       live = false;
       window.removeEventListener("online", online);
     };
-  }, [load, wanted, state.component, state.error, attempt, retry]);
+  }, [load, wanted, component, attempt]);
 
-  return { component: state.component, error: state.error, retry };
+  return { component, error, retry };
 }
 
 /** Runs `warm` once the page is idle, after `delayMs` (0: from the start). */

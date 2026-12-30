@@ -115,7 +115,7 @@ describe("useLazyComponentWithRetry", () => {
     await act(async () => { result.current.retry(); });
     expect(result.current.component).toBeNull(); // still null until new load resolves
     expect(result.current.error).toBe(false); // retry cleared error
-    expect(load).toHaveBeenCalledTimes(2); // retry triggered a second load
+    expect(load).toHaveBeenCalledTimes(2); // retry triggered second load attempt
     await act(async () => calls[1].resolve("Section"));
     expect(result.current.component).toBe("Section");
     expect(result.current.error).toBe(false);
@@ -130,6 +130,53 @@ describe("useLazyComponentWithRetry", () => {
     await act(async () => calls[1].resolve("Section"));
     expect(result.current.component).toBe("Section");
     expect(result.current.error).toBe(false);
+  });
+
+  it("error remains true after tries exhausted, retry clears it", async () => {
+    const { load, calls } = controlled();
+    const { result } = renderHook(() => useLazyComponentWithRetry(load, true));
+    // First attempt fails; since tries.current=0, error true.
+    await act(async () => calls[0].reject());
+    expect(result.current.error).toBe(true);
+    // Second retry (our retry function) clears error without network event
+    await act(async () => { result.current.retry(); });
+    expect(result.current.error).toBe(false);
+    // Now successful load
+    await act(async () => calls[1].resolve("Section"));
+    expect(result.current.component).toBe("Section");
+    expect(result.current.error).toBe(false);
+  });
+
+  it("a manual retry gives a bounded number of automatic tries before the error returns", async () => {
+    const { load, calls } = controlled();
+    const { result } = renderHook(() => useLazyComponentWithRetry(load, true));
+    await act(async () => calls[0].reject()); // tries.current=0: the first failure shows the error at once
+    expect(result.current.error).toBe(true);
+    await act(async () => { result.current.retry(); });
+    expect(result.current.error).toBe(false);
+    // The retry grants TRIES_PER_RETURN (=5) more tries after itself: the retry's own attempt and 5 auto-tries; the
+    // sixth failure sets the error. No loop: the number of tries is exact.
+    for (let i = 1; i <= 6; i++) {
+      await waitFor(() => expect(calls.length).toBeGreaterThan(i));
+      await act(async () => calls[i].reject());
+    }
+    await act(async () => undefined);
+    expect(load).toHaveBeenCalledTimes(7); // the first fetch, the manual retry and 5 auto-tries
+    expect(result.current.error).toBe(true);
+    online(); // another return of the network gives another few
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(8));
+  });
+
+  it("stops listening to the network once no longer mounted", async () => {
+    const remove = vi.spyOn(window, "removeEventListener");
+    const { load, calls } = controlled();
+    const { unmount } = renderHook(() => useLazyComponentWithRetry(load, true));
+    unmount();
+    expect(remove.mock.calls.some(([type]) => type === "online")).toBe(true);
+    remove.mockRestore();
+    await act(async () => calls[0].reject());
+    online();
+    expect(load).toHaveBeenCalledTimes(1);
   });
 
   it("error remains true after tries exhausted, retry clears it", async () => {
