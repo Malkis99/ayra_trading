@@ -529,7 +529,7 @@ export function HomeDashboard() {
           })()}
 
         </div>
-        <aside className="min-w-0 space-y-4 lg:col-span-5">
+        <div className="min-w-0 space-y-4 lg:col-span-5">
           <Card className="space-y-3">
             <SectionHeader title={dict.home.characterCard.title} />
             <div className="flex flex-col sm:flex-row items-center gap-4 p-3 rounded-xl bg-s2/60 border border-line">
@@ -691,7 +691,7 @@ export function HomeDashboard() {
             <SectionHeader title={dict.publicHome.marketTodayTitle} action={<Link href="/market">{dict.publicHome.marketOpenLink}</Link>} />
             <TodayImportant />
           </Card>
-        </aside>
+        </div>
       </div>
       <section>
         <SectionHeader title={dict.home.more} />
