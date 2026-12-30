@@ -219,17 +219,25 @@ test("a section that fails to load shows an error with a retry button, and retry
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => {
-    window.requestIdleCallback = (() => 1) as typeof window.requestIdleCallback;
+    window.requestIdleCallback = (() => 0) as typeof window.requestIdleCallback;
   });
   await guest(page, "ru");
   await page.goto("/market");
   await expect(page.getByTestId("market-panel-overview")).toBeVisible();
-  // from now on, every chunk request fails (the network is still up: the request fails, not blocks the event loop);
-  // allow only one chunk file to be served so the page did not warm up before the test (its request would be caught)
-  let allowedOne = true;
-  const failing = [false];
+  // from now on, every chunk request fails (the network is still up: the request fails, not blocks the event loop)
+  let failing = true;
   await page.route("**/_next/static/chunks/**", (route) => {
-    if (failing[0]) return void route.abort("failed");
-    if (!allowedOne) return void route.abort("failed"); // from this test's start: only one warm-up file
-    allowedOne = !allowedOne;
-    void route.continue();
+    if (failing) void route.abort("failed");
+    else void route.continue();
+  });
+  await tab(page, "watchlist").click();
+  const errorBox = page.getByTestId("market-tab-load-error");
+  await expect(errorBox).toBeVisible({ timeout: 15000 });
+  await expect(errorBox).toContainText(ru.market.tabLoadError);
+  await expect(errorBox.getByRole("button", { name: ru.market.retryButton })).toBeVisible();
+  failing = false;
+  await errorBox.getByRole("button", { name: ru.market.retryButton }).click();
+  await expect(ready(page, "market-watchlist")).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId("market-tab-load-error")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
