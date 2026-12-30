@@ -182,6 +182,9 @@ for (const lang of ["ru", "en"] as const) {
 }
 test("unknown tab redirects to knowledge map", async ({ page }) => {
   await visitor(page, "ru");
+  await page.goto("/academy");
+  // The dictionary really is RU here, so a silent language switch cannot hide behind id-only checks.
+  await expect(page.getByRole("tab")).toHaveText(["Знания", "Практика", "Прогресс", "Бэктест"]);
   // Includes Object.prototype members: a plain-object lookup would resolve them.
   const unknownTabs = ["constructor", "__proto__", "toString", "unknown", "valueOf",
     "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "unknown"];
@@ -199,6 +202,7 @@ test("unknown tab redirects to knowledge map", async ({ page }) => {
     }
     // The Knowledge map is actually rendered with its six directions.
     await expect(page.locator("#academy-panel-knowledge"), tab).toBeVisible();
+    await expect(page.getByRole("tabpanel"), tab).toHaveCount(1);
     await expect(page.getByTestId("academy-directions").getByRole("link"), tab).toHaveCount(6);
     // No other section's panel is rendered.
     for (const id of ["practice", "progress", "backtests"]) {
@@ -209,6 +213,8 @@ test("unknown tab redirects to knowledge map", async ({ page }) => {
 
 test("known tabs stay in URL and show correct content", async ({ page }) => {
   await visitor(page, "ru");
+  await page.goto("/academy");
+  await expect(page.getByRole("tab")).toHaveText(["Знания", "Практика", "Прогресс", "Бэктест"]);
   const knownTabs = ["knowledge", "practice", "progress", "backtests", "courses"];
   for (const tab of knownTabs) {
     await page.goto(`/academy?tab=${tab}`);
@@ -222,6 +228,7 @@ test("known tabs stay in URL and show correct content", async ({ page }) => {
       }
     }
     await expect(page.locator(`#academy-panel-${expectedTabId}`), tab).toBeVisible();
+    await expect(page.getByRole("tabpanel"), tab).toHaveCount(1);
     for (const id of ["knowledge", "practice", "progress", "backtests"]) {
       if (id !== expectedTabId) {
         await expect(page.locator(`#academy-panel-${id}`), tab).toHaveCount(0);
