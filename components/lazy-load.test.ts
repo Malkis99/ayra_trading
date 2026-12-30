@@ -39,6 +39,14 @@ vi.mock("@/components/market/lazy-tabs", () => ({
   },
   useTabWarmUp: () => { lazyPage.warmUps += 1; },
 }));
+const economyLoads = vi.hoisted(() => ({ count: 0 }));
+vi.mock("@/components/market/MarketEconomy", () => {
+  economyLoads.count += 1;
+  return { MarketEconomy: () => null };
+});
+vi.mock("@/components/market/MarketChart", () => {
+  throw new Error("chunk failed");
+});
 vi.mock("@/lib/market/instruments", () => ({ INSTRUMENTS: new Proxy({}, { get: () => ({ symbol: "SYM" }) }) }));
 vi.mock("@/lib/market/cloud-sync-engine", () => ({ useMarketCloudSync: () => undefined }));
 vi.mock("@/lib/market/use-watchlist-priorities", () => ({
@@ -266,6 +274,37 @@ describe("useIdleWarmUp", () => {
     act(() => { vi.advanceTimersByTime(5000); });
     expect(window.requestIdleCallback).not.toHaveBeenCalled();
     expect(warm).not.toHaveBeenCalled();
+  });
+});
+
+describe("useLazyTab (the real Market loader)", () => {
+  // the page tests use the mocked lazy-tabs; here the real hook and its loaders are imported
+  const loadReal = async () => {
+    window.history.replaceState({}, "", "/market");
+    vi.resetModules();
+    return vi.importActual<typeof import("@/components/market/lazy-tabs")>("@/components/market/lazy-tabs");
+  };
+
+  it("returns the shared state: nothing before shown, then the component, with a retry function", async () => {
+    const { useLazyTab } = await loadReal();
+    economyLoads.count = 0;
+    const { result, rerender } = renderHook(({ shown }) => useLazyTab("economy", shown), { initialProps: { shown: false } });
+    expect(result.current.component).toBeNull();
+    expect(result.current.error).toBe(false);
+    expect(typeof result.current.retry).toBe("function");
+    expect(economyLoads.count).toBe(0);
+    rerender({ shown: true });
+    await waitFor(() => expect(economyLoads.count).toBe(1));
+    await waitFor(() => expect(result.current.component).toBeTypeOf("function"));
+    expect(result.current.error).toBe(false);
+  });
+
+  it("shows the error when a section's code fails to load", async () => {
+    const { useLazyTab } = await loadReal();
+    const { result } = renderHook(() => useLazyTab("chart", true));
+    await waitFor(() => expect(result.current.error).toBe(true));
+    expect(result.current.component).toBeNull();
+    expect(typeof result.current.retry).toBe("function");
   });
 });
 
