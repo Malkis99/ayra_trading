@@ -180,3 +180,30 @@ for (const lang of ["ru", "en"] as const) {
     }
   });
 }
+test("unknown tab redirects to knowledge map", async ({ page }) => {
+  await visitor(page, "ru");
+  const unknownTabs = ["constructor", "__proto__", "toString", "unknown"];
+  for (const tab of unknownTabs) {
+    await page.goto(`/academy?tab=${tab}`);
+    await page.waitForURL(/tab=knowledge/);
+    await expect(page).toHaveURL(/tab=knowledge/);
+    await expect(page.locator("#academy-tab-knowledge")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#academy-panel-knowledge")).toBeVisible();
+  }
+});
+
+test("known tabs stay in URL and show correct content", async ({ page }) => {
+  await visitor(page, "ru");
+  const knownTabs = ["knowledge", "practice", "progress", "backtests", "courses"];
+  for (const tab of knownTabs) {
+    await page.goto(`/academy?tab=${tab}`);
+    const expectedTabId = tab === "courses" ? "knowledge" : tab;
+    await expect(page.locator(`#academy-tab-${expectedTabId}`)).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(`#academy-panel-${expectedTabId}`)).toBeVisible();
+    if (tab === "courses") {
+      await expect(page).toHaveURL(/tab=courses/);
+    } else {
+      await expect(page).toHaveURL(new RegExp(`tab=${tab}`));
+    }
+  }
+});
