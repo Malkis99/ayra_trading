@@ -215,7 +215,9 @@ test("sent to the background while a section's code is on its way, and back: the
 
 // A chunk that fails to arrive while the network is up (a missing file after a deploy): the section shows a clear
 // error and a retry button instead of an endless empty area; the retry opens the section once the file is back.
-test("a section that fails to load shows an error with a retry button, and retry opens it", async ({ page }) => {
+// Each of the three lazy sections is checked: the error sits in the panel of the chosen section and its own code is
+// what was refused and then asked for again.
+for (const [id, content] of [["chart", "market-chart"], ["economy", "market-economy"], ["watchlist", "market-watchlist"]] as const) test(`the ${id} section: a chunk that fails while the network is up shows an error with a retry, and the retry opens it`, async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => {
@@ -224,20 +226,31 @@ test("a section that fails to load shows an error with a retry button, and retry
   await guest(page, "ru");
   await page.goto("/market");
   await expect(page.getByTestId("market-panel-overview")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: ru.market.title })).toBeVisible(); // the page is in Russian
   // from now on, every chunk request fails (the network is still up: the request fails, not blocks the event loop)
   let failing = true;
+  const refused: string[] = [];
+  const served: string[] = [];
   await page.route("**/_next/static/chunks/**", (route) => {
-    if (failing) void route.abort("failed");
-    else void route.continue();
+    if (failing) { refused.push(route.request().url()); void route.abort("failed"); }
+    else { served.push(route.request().url()); void route.continue(); }
   });
-  await tab(page, "watchlist").click();
-  const errorBox = page.getByTestId("market-tab-load-error");
+  await tab(page, id).click();
+  // the error belongs to the chosen section: in its own panel, the section itself and the placeholder are absent
+  const errorBox = page.locator(`#market-panel-${id} [data-testid="market-tab-load-error"]`);
   await expect(errorBox).toBeVisible({ timeout: 15000 });
+  expect(refused.length).toBeGreaterThan(0); // its code was really refused — the section did not simply load
   await expect(errorBox).toContainText(ru.market.tabLoadError);
+  await expect(errorBox).not.toContainText(en.market.tabLoadError);
   await expect(errorBox.getByRole("button", { name: ru.market.retryButton })).toBeVisible();
+  await expect(page.getByTestId(content)).toHaveCount(0);
+  await expect(page.getByTestId("market-tab-loading")).toHaveCount(0);
   failing = false;
+  const refusedBeforeRetry = refused.length;
   await errorBox.getByRole("button", { name: ru.market.retryButton }).click();
-  await expect(ready(page, "market-watchlist")).toBeVisible({ timeout: 15000 });
+  await expect(ready(page, content)).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId("market-tab-load-error")).toHaveCount(0);
+  expect(served.length).toBeGreaterThan(0); // the retry asked for the code again, and it arrived
+  expect(refused).toHaveLength(refusedBeforeRetry); // nothing was refused after the retry
   expect(errors).toEqual([]);
 });
