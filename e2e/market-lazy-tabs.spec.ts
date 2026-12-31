@@ -107,9 +107,9 @@ test("offline before a section's code arrived: the click breaks nothing, the sec
   await expect(page.getByTestId("market-panel-overview")).toBeVisible();
   await context.setOffline(true);
   await tab(page, "watchlist").click();
-  await expect(page.getByTestId("market-tab-loading")).toBeVisible();
+  await expect(page.getByTestId("market-tab-load-error")).toBeVisible();
   await page.waitForTimeout(1000); // the fetch fails offline; nothing may crash meanwhile
-  await expect(page.getByTestId("market-tab-loading")).toBeVisible();
+  await expect(page.getByTestId("market-tab-load-error")).toBeVisible();
   await tab(page, "overview").click();
   await expect(page.getByTestId("market-overview")).toBeVisible();
   await tab(page, "watchlist").click();
