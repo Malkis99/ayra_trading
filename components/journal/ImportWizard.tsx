@@ -38,9 +38,29 @@ type Props = {
   userTimeZone: string;
 };
 
+const MAPPING_FIELDS = MAPPABLE_FIELDS as readonly string[];
+
+function isValidMappingRecord(value: unknown): value is { headerRow: number; mapping: ColumnMapping } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const r = value as Record<string, unknown>;
+  if (typeof r.headerRow !== "number" || !Number.isInteger(r.headerRow) || r.headerRow < 0) return false;
+  if (!r.mapping || typeof r.mapping !== "object" || Array.isArray(r.mapping)) return false;
+  for (const [key, val] of Object.entries(r.mapping as Record<string, unknown>)) {
+    if (!MAPPING_FIELDS.includes(key)) return false;
+    if (typeof val !== "number" || !Number.isInteger(val) || val < -1) return false;
+  }
+  return true;
+}
+
 function loadMappings(): Record<string, { headerRow: number; mapping: ColumnMapping }> {
   try {
-    return JSON.parse(AppStorage.getItem(MAPPINGS_KEY) ?? "{}");
+    const parsed = JSON.parse(AppStorage.getItem(MAPPINGS_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, { headerRow: number; mapping: ColumnMapping }> = {};
+    for (const [sig, rec] of Object.entries(parsed as Record<string, unknown>)) {
+      if (isValidMappingRecord(rec)) out[sig] = rec as { headerRow: number; mapping: ColumnMapping };
+    }
+    return out;
   } catch {
     return {};
   }
@@ -127,11 +147,21 @@ export function ImportWizard({ isOpen, onClose, accounts, trades, userTimeZone }
     const remembered = loadMappings();
     const hr = guessHeaderRow(tb.rows);
     const sig = hashString((tb.rows[hr] ?? []).join("|"));
-    if (remembered[sig]) {
-      const rhr = remembered[sig].headerRow;
+    const rec = remembered[sig];
+    let useRemembered = false;
+    if (rec) {
+      const rhr = rec.headerRow;
+      const headerCells = tb.rows[rhr] ?? [];
+      const colCount = headerCells.length;
+      if (rhr >= 0 && rhr < tb.rows.length && Object.values(rec.mapping).every((i) => i === -1 || (typeof i === "number" && i >= 0 && i < colCount))) {
+        useRemembered = true;
+      }
+    }
+    if (useRemembered && rec) {
+      const rhr = rec.headerRow;
       setHeaderRow(rhr);
       // Fields added after this mapping was saved (or left empty then) are guessed again; "not used" (-1) is kept
-      setMapping(completeMapping(remembered[sig].mapping, tb.rows[rhr] ?? [], tb.rows.slice(rhr + 1)));
+      setMapping(completeMapping(rec.mapping, tb.rows[rhr] ?? [], tb.rows.slice(rhr + 1)));
       setMappingRemembered(true);
     } else {
       setHeaderRow(hr);
