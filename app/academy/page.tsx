@@ -1,7 +1,7 @@
 "use client";
 
-import React, { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import React, { Suspense, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FlaskConical } from "lucide-react";
 import { Button, EmptyState, Tabs } from "@/components/ui";
 import { useApp } from "@/lib/context";
@@ -19,6 +19,7 @@ export default function AcademyPage() {
 }
 
 function AcademySections() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const requested = searchParams.get("tab") ?? "";
   const isKnown = ACADEMY_TABS.includes(requested as AcademyTab);
@@ -28,6 +29,14 @@ function AcademySections() {
     : isLegacy
       ? (LEGACY_TABS[requested] as AcademyTab)
       : "knowledge";
+
+  useEffect(() => {
+    if (requested !== "" && !isKnown && !isLegacy) {
+      const next = new URLSearchParams(searchParams.toString());
+      next.set("tab", "knowledge");
+      router.replace(`${window.location.pathname}?${next.toString()}`);
+    }
+  }, [requested, isKnown, isLegacy, router, searchParams]);
   const { dict } = useApp();
   const t = dict.academy;
   const setActiveTab = (tab: AcademyTab) => {
