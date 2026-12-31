@@ -1,0 +1,717 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
+import { useApp } from "@/lib/context";
+import { useGame } from "@/lib/game-context";
+import { useJournal } from "@/lib/journal/context";
+import { useAuth } from "@/lib/auth/auth-context";
+import { Plus, CheckSquare, BarChart2, X, Sparkles, Compass, Shield } from "lucide-react";
+import { calculatePropMetrics, resolvePrimaryPropAccount } from "@/lib/journal/prop";
+import { formatString, getPlural, formatNumber } from "@/lib/i18n";
+import { Character } from "@/components/Character";
+import { buttonClasses } from "@/components/ui";
+import { GuestBanner } from "@/components/GuestBanner";
+import { xpForNextLevel, ChronicleEntry } from "@/lib/game";
+import { Card, SectionHeader } from "@/components/ui";
+import { TodayImportant } from "@/components/market/TodayImportant";
+import { FinancialDisclaimer, TopicOfDayCard } from "./SharedBlocks";
+import { isJournalConfirmed, questReward } from "@/lib/quests";
+import { journalHref, todaysQuests } from "@/lib/quests-view";
+import { useRouter } from "next/navigation";
+import { questShortTitle } from "@/components/quests/quest-text";
+import { TITLES, FRAMES, ITEMS } from "@/lib/items";
+import { dayKeyInZone } from "@/lib/day-key";
+import { chosenBias } from "@/lib/journal/types";
+import { planShapeBroken } from "@/lib/journal/plan-validation";
+
+export function HomeDashboard() {
+  const { setAddTradeModalOpen, showToast, dict, lang } = useApp();
+  const { accounts, trades, primaryPropAccountId, getTradingPlan } = useJournal();
+  const { isGuest } = useAuth();
+  const {
+    gameState,
+    completeQuest,
+    claimDailyReward,
+    characterStatus,
+    dismissLegacyBanner,
+    gameDay,
+  } = useGame();
+
+  const [greeting, setGreeting] = useState<string>("");
+
+  useEffect(() => {
+    const hr = new Date().getHours();
+    if (hr < 12) setGreeting(dict.home.greetings.morning);
+    else if (hr < 18) setGreeting(dict.home.greetings.afternoon);
+    else setGreeting(dict.home.greetings.evening);
+  }, [dict]);
+
+  const completedTodayCount = Object.keys(gameState.completedQuestsToday).length;
+  const questsWord = getPlural(lang, 10, dict.plurals.quests);
+  const nextLevelXp = xpForNextLevel(gameState.level);
+  const xpPercent = Math.min(100, Math.round((gameState.xp / nextLevelXp) * 100));
+
+  // the game day in the account's time zone: the same «today» as on Quests and Profile
+  const router = useRouter();
+  const todayIso = gameDay;
+  const dailyQuests = todaysQuests(gameState, todayIso).core;
+
+  // A quest the app checks itself closes from the journal: its row leads to the journal form that closes it (new-user
+  // acceptance: a tick-box look with only a toast left a newcomer stuck); a self-reported one gives its XP (no coins)
+  const handleQuestClick = (questId: string, fallbackTitle: string, category: string, xp: number) => {
+    if (gameState.completedQuestsToday[questId]) return;
+    if (isJournalConfirmed(questId)) {
+      // QH-6.6: a mission not accepted yet is accepted on Quests; an accepted one leads to its journal form
+      const accepted = gameState.questAccepted?.day === todayIso && !!(gameState.questAccepted.at as Record<string, string | undefined>)[questId];
+      router.push(accepted ? journalHref(questId) : "/quests");
+      return;
+    }
+    const res = completeQuest(questId, fallbackTitle, category, xp);
+    if (!res.completed) return;
+    if (res.leveledUp) {
+      showToast(`Level up! Lv ${res.newLevel}`);
+    } else {
+      showToast(formatString(dict.questsPage.todayTab.rewardXp, { xp: res.xp }));
+    }
+  };
+
+  const handleRewardClaim = () => {
+    if (gameState.lastRewardClaimDate === todayIso) return;
+    const claimedCoins = claimDailyReward();
+    if (claimedCoins > 0) {
+      showToast(
+        formatString(dict.home.dailyReward.claimToast, {
+          coins: formatNumber(lang, claimedCoins),
+        })
+      );
+    }
+  };
+
+  const isRewardClaimedToday = gameState.lastRewardClaimDate === todayIso;
+  const currentRewardDayIndex = gameState.dailyRewardIndex % 7;
+
+  const frameColor = FRAMES[gameState.frame]?.color || "#a38ad1";
+  const titleKey = TITLES[gameState.title]?.nameKey;
+  const titleText =
+    titleKey === "titles.titleNovice"
+      ? dict.titles.titleNovice
+      : titleKey === "titles.titleDisciplined"
+      ? dict.titles.titleDisciplined
+      : titleKey === "titles.titleStrategist"
+      ? dict.titles.titleStrategist
+      : "";
+
+  const renderChronicleItem = (entry: ChronicleEntry, idx: number) => {
+    let text = "";
+    if (typeof entry === "string") {
+      text = entry;
+    } else {
+      switch (entry.type) {
+        case "characterCreated":
+          text = dict.chronicleEvents.characterCreated;
+          break;
+        case "questDone":
+          text = formatString(dict.chronicleEvents.questDone, {
+            title: entry.title,
+            xp: entry.xp,
+          });
+          break;
+        case "levelUp":
+          text = formatString(dict.chronicleEvents.levelUp, { level: entry.level });
+          break;
+        case "dailyReward":
+          text = formatString(dict.chronicleEvents.dailyReward, { coins: entry.coins });
+          break;
+        case "firstAction":
+          text = formatString(dict.chronicleEvents.firstAction, {
+            what: dict.chronicleEvents.firstActionKinds[entry.kind] ?? entry.kind,
+            coins: entry.coins,
+            xp: entry.xp,
+          });
+          break;
+        case "weekTrophy":
+          text = formatString(dict.chronicleEvents.weekTrophy, { name: dict.questsPage.q2.boss.names[entry.boss] ?? entry.boss });
+          break;
+        case "planChanged":
+          text = formatString(dict.chronicleEvents.planChanged, { plan: entry.plan });
+          break;
+        case "itemEquipped": {
+          const itemObj = entry.itemId != null ? ITEMS[entry.itemId] : null;
+          const nameKeyShort = itemObj ? itemObj.nameKey.replace("items.", "") : "";
+          const name =
+            itemObj && (dict.items as any)[nameKeyShort]
+              ? (dict.items as any)[nameKeyShort]
+              : entry.name || "";
+          text = formatString(dict.chronicleEvents.itemEquipped, { name });
+          break;
+        }
+        case "itemUnequipped": {
+          const slotName = (dict.slots as any)[entry.slot] || entry.slot;
+          text = formatString(dict.chronicleEvents.itemUnequipped, { name: slotName });
+          break;
+        }
+        case "achievementUnlocked": {
+          const achKey = entry.achievementId || "";
+          const achTitle =
+            achKey && (dict.profile.achievements as any)[achKey]
+              ? (dict.profile.achievements as any)[achKey]
+              : entry.title || "";
+          text = formatString(dict.chronicleEvents.achievementUnlocked, {
+            title: achTitle,
+          });
+          break;
+        }
+        case "profileUpdated":
+          text = dict.chronicleEvents.profileUpdated;
+          break;
+        case "postPublished":
+          text = dict.chronicleEvents.postPublished;
+          break;
+        case "legacy":
+          text = formatString(dict.chronicleEvents.legacy, { text: entry.text });
+          break;
+        default:
+          text = JSON.stringify(entry);
+      }
+    }
+
+    return (
+      <div key={idx} className="flex items-center gap-2">
+        <span className="w-1.5 h-1.5 rounded-full bg-vi flex-none" />
+        <span className="truncate">{text}</span>
+      </div>
+    );
+  };
+
+  const showLegacyBanner =
+    gameState.onboarding.status === "legacy" &&
+    !gameState.onboarding.legacyDismissed;
+  const showInProgressBanner = gameState.onboarding.status === "inProgress";
+
+  return (
+    <div className="space-y-6" data-testid="home-dashboard">
+      {/* Guest Banner */}
+      <GuestBanner />
+
+      {/* Onboarding Soft Banners */}
+      {showLegacyBanner && (
+        <div className="card bg-gradient-to-r from-vi/20 via-s1 to-s1 border-vi/40 relative flex flex-col md:flex-row items-start md:items-center justify-between gap-4 p-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-xl bg-vi/20 text-vi flex-none mt-0.5">
+              <Sparkles size={18} />
+            </div>
+            <div>
+              <h3 className="font-semibold text-sm text-tx">
+                {dict.awakening.bannerLegacyTitle}
+              </h3>
+              <p className="text-xs text-mu mt-0.5">
+                {dict.awakening.bannerLegacyDesc}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 self-end md:self-auto">
+            <Link href="/awakening" className="btn text-xs py-1.5 px-3">
+              {dict.awakening.bannerLegacyBtn}
+            </Link>
+            <button
+              onClick={dismissLegacyBanner}
+              className="p-1.5 rounded-lg text-mu hover:text-tx hover:bg-white/5 transition-colors"
+              aria-label="Dismiss banner"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showInProgressBanner && (
+        <div className="card bg-gradient-to-r from-go/15 via-s1 to-s1 border-go/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 p-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-xl bg-go/20 text-go flex-none mt-0.5">
+              <Compass size={18} />
+            </div>
+            <div>
+              <h3 className="font-semibold text-sm text-tx">
+                {dict.awakening.bannerInProgressTitle}
+              </h3>
+              <p className="text-xs text-mu mt-0.5">
+                {dict.awakening.bannerInProgressDesc}
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/awakening"
+            className="btn text-xs py-1.5 px-3 bg-go text-ink hover:bg-go/90 self-end md:self-auto"
+          >
+            {dict.awakening.bannerInProgressBtn}
+          </Link>
+        </div>
+      )}
+
+
+      <Card className="grid items-center gap-5 md:grid-cols-[1fr_auto]">
+        <div className="min-w-0 space-y-2">
+          <p className="text-sm text-mu">{greeting || dict.home.greetings.afternoon}</p>
+          <h1 className="text-3xl font-semibold tracking-tight [overflow-wrap:anywhere]">{gameState.name}</h1>
+          <div className="flex flex-wrap gap-2 text-sm tabular-nums">
+          <span className="chip">
+            {formatString(dict.home.stats.quests, {
+              count: formatNumber(lang, completedTodayCount),
+            })}
+          </span>
+          <span className="chip">
+            {formatString(dict.home.stats.levelXp, {
+              level: formatNumber(lang, gameState.level),
+              xp: formatNumber(lang, gameState.xp),
+              nextXp: formatNumber(lang, nextLevelXp),
+            })}
+          </span>
+          <span className="chip">
+            {formatString(dict.home.stats.coins, {
+              coins: formatNumber(lang, gameState.coins),
+            })}
+          </span>
+
+          </div>
+        </div>
+        <div className="grid gap-2">
+          <button className={buttonClasses("primary","md")} onClick={() => setAddTradeModalOpen(true)}>
+            <Plus size={18} aria-hidden="true" /> {dict.home.quickActions.addTrade}
+          </button>
+          <div className="flex flex-wrap justify-center gap-1">
+            <Link href="/quests" className={buttonClasses("ghost","sm")}><CheckSquare size={16} aria-hidden="true" />{dict.home.quickActions.toQuests}</Link>
+            <Link href="/market" className={buttonClasses("ghost","sm")}><BarChart2 size={16} aria-hidden="true" />{dict.home.quickActions.marketToday}</Link>
+          </div>
+        </div>
+      </Card>
+      <div className="grid items-start gap-4 lg:grid-cols-12">
+        <div className="min-w-0 space-y-4 lg:col-span-7">
+          <Card data-guide="home-quests" className="space-y-4">
+            <SectionHeader title={dict.home.dailyQuests.title} />
+            <div className="space-y-2">
+              {dailyQuests.map((q) => {
+                const isDone = !!gameState.completedQuestsToday[q.id];
+                const title = questShortTitle(dict, lang, q);
+
+                return (
+                  <button
+                    key={q.id}
+                    disabled={isDone}
+                    onClick={() => handleQuestClick(q.id, title, q.category, q.xpReward)}
+                    className={`w-full text-left flex flex-wrap gap-2 items-center justify-between rounded-xl border border-line bg-s2/60 p-3 text-sm transition-colors ${
+                      isDone ? "opacity-60 line-through" : "hover:border-vi hover:bg-[#50348f22]"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`w-4 h-4 rounded border border-vi flex items-center justify-center flex-none ${
+                          isDone ? "bg-vi text-white" : ""
+                        }`}
+                      >
+                        {isDone && "✓"}
+                      </span>
+                      <span>{title}</span>
+                    </div>
+                    <span className="text-mu no-underline">
+                      {(() => {
+                        // what the quest really gives (the missions: 40 XP + 10 Coins), not the template's old number
+                        const r = questReward(q);
+                        return r.coins > 0 ? formatString(dict.questsPage.todayTab.rewardXpCoins, { xp: r.xp, coins: r.coins }) : formatString(dict.questsPage.todayTab.rewardXp, { xp: r.xp });
+                      })()}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pt-2">
+              <div className="flex justify-between text-xs text-mu mb-1.5">
+                <span>
+                  {formatString(dict.home.dailyQuests.challengeTitle, {
+                    count: formatNumber(lang, 10),
+                    questsWord,
+                  })}
+                </span>
+                <span>
+                  {formatString(dict.home.dailyQuests.challengeProgress, {
+                    current: formatNumber(lang, Math.min(gameState.weeklyQuestCount, 10)),
+                    total: formatNumber(lang, 10),
+                  })}
+                </span>
+              </div>
+              <div className="xp">
+                <i
+                  className="bg-gradient-to-r from-pri to-vi"
+                  style={{ width: `${Math.min(100, gameState.weeklyQuestCount * 10)}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-line pt-4">
+            <SectionHeader title={dict.home.dailyReward.title} />
+            <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
+              {[10, 10, 15, 15, 20, 25, 50].map((coins, idx) => {
+                const isPast = idx < currentRewardDayIndex;
+                const isToday = idx === currentRewardDayIndex;
+
+                let cardClasses = "border-line text-mu";
+                if (isPast) {
+                  cardClasses = "border-vi bg-pri/20 text-vi";
+                } else if (isToday) {
+                  cardClasses = "border-go bg-go/10 text-go font-bold";
+                }
+
+                return (
+                  <div key={idx} className={`rounded-lg border p-2 ${cardClasses}`}>
+                    <div>
+                      {formatString(dict.home.dailyReward.day, {
+                        day: formatNumber(lang, idx + 1),
+                      })}
+                    </div>
+                    <b className="block text-xs mt-0.5">{coins}</b>
+                  </div>
+                );
+              })}
+            </div>
+            <button
+              onClick={handleRewardClaim}
+              disabled={isRewardClaimedToday}
+              className={buttonClasses("secondary","md","mt-3 w-full")}
+            >
+              {isRewardClaimedToday
+                ? dict.home.dailyReward.alreadyClaimed
+                : dict.home.dailyReward.claim}
+            </button>
+          </div>
+
+          </Card>
+          {/* Today's Plan Block (T6c-2a Integration) */}
+          {(() => {
+            const storedPlan = getTradingPlan(todayIso);
+            const todayPlan = storedPlan && !planShapeBroken(storedPlan) ? storedPlan : undefined; // a damaged plan is shown protected in the Journal
+
+            const checklistDoneCount = todayPlan?.checklist
+              ? todayPlan.checklist.filter((c) => c.done).length
+              : 0;
+            const checklistTotalCount = todayPlan?.checklist ? todayPlan.checklist.length : 0;
+
+            const todayTradesCount = trades.filter((t) => dayKeyInZone(new Date(t.openedAt), gameState.profile?.timezone) === todayIso).length;
+            const maxTradesLimit = todayPlan?.limits?.maxTrades;
+
+            const isPlanFilled =
+              (todayPlan?.bias && todayPlan.bias.length > 0) ||
+              checklistDoneCount > 0 ||
+              todayPlan?.limits != null;
+
+            return (
+              <Card data-guide="home-plan" className="space-y-3 bg-s2/80 border border-line">
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-2">
+                    <Sparkles size={16} className="text-vi" />
+                    <SectionHeader title={dict.home.todayPlanBlock.title} />
+                  </div>
+                  <Link
+                    href="/journal?tab=plan"
+                    className="text-xs font-semibold text-vi hover:underline"
+                  >
+                    {isPlanFilled ? dict.journal.tradingPlan.openPlanBtn : dict.journal.tradingPlan.fillPlanBtn} →
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  {/* Bias Chips */}
+                  <div className="p-2.5 bg-s1 rounded-xl border border-line space-y-1">
+                    <span className="text-xs text-mu block font-medium">
+                      {dict.journal.tradingPlan.biasTitle}
+                    </span>
+                    {chosenBias(todayPlan?.bias).length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {chosenBias(todayPlan?.bias).slice(0, 3).map((b, i) => (
+                          <span
+                            key={i}
+                            className={`px-1.5 py-0.5 rounded text-xs font-bold ${
+                              b.direction === "bullish"
+                                ? "bg-emerald-500/20 text-emerald-400"
+                                : b.direction === "bearish"
+                                ? "bg-rose-500/20 text-rose-400"
+                                : "bg-amber-500/20 text-amber-300"
+                            }`}
+                          >
+                            {b.instrument || "ALL"} {b.direction.toUpperCase()}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-mu text-xs italic">
+                        {dict.journal.tradingPlan.noBiasHint}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Checklist Progress */}
+                  <div className="p-2.5 bg-s1 rounded-xl border border-line space-y-1">
+                    <span className="text-xs text-mu block font-medium">
+                      {dict.journal.tradingPlan.checklistTitle}
+                    </span>
+                    <b className="text-tx text-xs font-bold block">
+                      {todayPlan?.checklist ? `${checklistDoneCount} / ${checklistTotalCount}` : "—"}
+                    </b>
+                  </div>
+
+                  {/* Limits & Trades Count */}
+                  <div className="p-2.5 bg-s1 rounded-xl border border-line space-y-1">
+                    <span className="text-xs text-mu block font-medium">
+                      {dict.journal.tradingPlan.tradesCountLabel}
+                    </span>
+                    <b className="text-tx text-xs font-bold block">
+                      {maxTradesLimit != null
+                        ? `${todayTradesCount} / ${maxTradesLimit}`
+                        : `${todayTradesCount}`}
+                    </b>
+                  </div>
+                </div>
+              </Card>
+            );
+          })()}
+          {/* Journal Block */}
+          {(() => {
+            const nowMs = Date.now();
+            const weekMs = 7 * 24 * 60 * 60 * 1000;
+
+            const weekTrades = trades.filter((t) => {
+              if (t.status !== "closed") return false;
+              const tradeMs = new Date(t.closedAt || t.openedAt || t.createdAt).getTime();
+              return Number.isFinite(tradeMs) && tradeMs >= nowMs - weekMs && tradeMs <= nowMs;
+            });
+
+            const weekRSum = weekTrades.reduce((acc, t) => acc + (typeof t.rMultiple === "number" ? t.rMultiple : 0), 0);
+            const winsCount = weekTrades.filter((t) => t.result === "win").length;
+            const weekWinrate = weekTrades.length > 0 ? (winsCount / weekTrades.length) * 100 : 0;
+
+            return (
+              <Card className="space-y-2.5">
+                <div className="flex justify-between items-center">
+                  <SectionHeader title={dict.home.journalBlock.title} />
+                  <Link
+                    href="/journal"
+                    className="text-xs font-semibold text-vi hover:underline"
+                  >
+                    {dict.profile.details} →
+                  </Link>
+                </div>
+
+                {weekTrades.length > 0 ? (
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs p-2.5 rounded-xl border border-line bg-s2/40">
+                    <div>
+                      <span className="text-xs text-mu block">
+                        {dict.questsPage.weekTab.progressLabel} (R)
+                      </span>
+                      <b className={`font-mono font-bold ${weekRSum > 0 ? "text-emerald-400" : weekRSum < 0 ? "text-rose-400" : "text-tx"}`}>
+                        {weekRSum > 0 ? `+${weekRSum.toFixed(2)}` : weekRSum.toFixed(2)} R
+                      </b>
+                    </div>
+                    <div>
+                      <span className="text-xs text-mu block">{dict.journal.tradesWord}</span>
+                      <b className="font-mono font-bold text-tx">{weekTrades.length}</b>
+                    </div>
+                    <div>
+                      <span className="text-xs text-mu block">{dict.profile.overviewV2.winRate}</span>
+                      <b className="font-mono font-bold text-tx">{weekWinrate.toFixed(0)}%</b>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-mu">{dict.home.journalBlock.desc}</p>
+                )}
+
+              </Card>
+            );
+          })()}
+
+        </div>
+        <div className="min-w-0 space-y-4 lg:col-span-5">
+          <Card className="space-y-3">
+            <SectionHeader title={dict.home.characterCard.title} />
+            <div className="flex flex-col sm:flex-row items-center gap-4 p-3 rounded-xl bg-s2/60 border border-line">
+              {/* Figure Stage / Pedestal */}
+              <div
+                className="relative flex-none w-24 h-32 rounded-xl grid place-items-center bg-radial-gradient from-pri/50 via-s1 to-s1 overflow-hidden border"
+                style={{ borderColor: frameColor }}
+              >
+                <div className="absolute inset-0 bg-radial-gradient from-vi/20 to-transparent pointer-events-none" />
+                <Character appearance={gameState.profile.appearance} equipment={gameState.equipment} size="card" />
+                {/* Pedestal Ring */}
+                <div className="absolute bottom-1 w-16 h-3 rounded-full border border-vi/60 bg-vi/20" />
+              </div>
+
+              {/* Character Info */}
+              <div className="w-full flex-1 min-w-0 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <b className="text-sm font-bold text-tx truncate">{gameState.name}</b>
+                    {isGuest && (
+                      <span
+                        className="flex-none rounded bg-vi/20 px-1.5 py-0.5 text-xs font-bold text-vi leading-none shrink-0"
+                        aria-label={dict.account.guestBadgeLabel}
+                      >
+                        {dict.account.guestBadgeLabel}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs font-semibold text-go flex-none ml-1">
+                    Lv {gameState.level}
+                  </span>
+                </div>
+
+                <div className="text-xs text-mu flex items-center gap-1.5">
+                  <span>
+                    {characterStatus === "Training"
+                      ? dict.home.characterCard.status.training
+                      : dict.home.characterCard.status.resting}
+                  </span>
+                  {titleText && <span>· {titleText}</span>}
+                </div>
+
+                {/* XP Progress Bar */}
+                <div className="space-y-1 pt-1">
+                  <div className="flex justify-between text-xs text-mu">
+                    <span>XP</span>
+                    <span>
+                      {gameState.xp} / {nextLevelXp}
+                    </span>
+                  </div>
+                  <div className="xp h-1.5 bg-white/10">
+                    <i className="block h-full bg-vi" style={{ width: `${xpPercent}%` }} />
+                  </div>
+                </div>
+
+                <Link
+                  href="/profile"
+                  className="btn-ghost text-xs py-1 px-2.5 inline-block text-center w-full mt-2"
+                >
+                  {dict.home.characterCard.openProfile}
+                </Link>
+              </div>
+            </div>
+
+          </Card>
+          {/* Prop Account Home Block (T6d Integration) */}
+          {(() => {
+            if (primaryPropAccountId === null) {
+              const hasPropAccounts = accounts.some((a) => a.type === "prop" && !a.archivedAt);
+              if (!hasPropAccounts) return null;
+              return (
+                <div className="card p-3.5 bg-s2/80 border border-line flex flex-wrap gap-2 items-center justify-between text-xs text-mu">
+                  <div className="flex items-center gap-2">
+                    <Shield size={16} className="text-mu" />
+                    <span>{dict.journal.propRules.noPrimarySelectedBanner}</span>
+                  </div>
+                  <Link
+                    href="/journal?tab=accounts"
+                    className="text-vi hover:underline font-semibold text-xs flex-none"
+                  >
+                    {dict.journal.propRules.selectInAccounts}
+                  </Link>
+                </div>
+              );
+            }
+
+            const primaryProp = resolvePrimaryPropAccount(accounts, primaryPropAccountId);
+
+            if (!primaryProp || !primaryProp.propRules || !primaryProp.propRules.startedAt) return null;
+            const metrics = calculatePropMetrics(primaryProp, trades);
+            if (!metrics) return null;
+
+            // Collect metrics with usedPct
+            const limitsList: Array<{ label: string; pct: number }> = [];
+            if (metrics.dailyLoss) {
+              limitsList.push({
+                label: dict.journal.propRules.metrics.dailyLoss,
+                pct: metrics.dailyLoss.usedPct,
+              });
+            }
+            if (metrics.totalDrawdown) {
+              limitsList.push({
+                label: dict.journal.propRules.metrics.totalDrawdown,
+                pct: metrics.totalDrawdown.usedPct,
+              });
+            }
+            if (metrics.profitTarget) {
+              limitsList.push({
+                label: dict.journal.propRules.metrics.profitTarget,
+                pct: metrics.profitTarget.progressPct,
+              });
+            }
+            if (metrics.tradingDays && metrics.tradingDays.minTradingDays) {
+              limitsList.push({
+                label: dict.journal.propRules.metrics.tradingDays,
+                pct: (metrics.tradingDays.count / metrics.tradingDays.minTradingDays) * 100,
+              });
+            }
+
+            // Pick 2 closest to 100%
+            limitsList.sort((a, b) => b.pct - a.pct);
+            const top2 = limitsList.slice(0, 2);
+
+            return (
+              <Card className="space-y-3 bg-s2/80 border border-line">
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-2">
+                    <Shield size={16} className="text-vi" />
+                    <SectionHeader title={dict.journal.propRules.homeBlock.title} />
+                    <span className="chip text-xs">
+                      {primaryProp.name ? `${primaryProp.name} • ` : ""}{primaryProp.propRules.phaseLabel || "Prop"}
+                    </span>
+                  </div>
+                  <Link
+                    href="/journal?tab=accounts"
+                    className="text-xs font-semibold text-vi hover:underline"
+                  >
+                    {dict.journal.propRules.homeBlock.viewDetails}
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  {top2.map((item, idx) => (
+                    <div key={idx} className="p-2.5 bg-s1 rounded-xl border border-line space-y-1">
+                      <span className="text-xs text-mu block font-medium truncate">
+                        {item.label}
+                      </span>
+                      <b className="text-tx text-xs font-bold tabular-nums block">
+                        {item.pct.toFixed(1)}%
+                      </b>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            );
+          })()}
+
+          <Card>
+            <SectionHeader title={dict.publicHome.marketTodayTitle} action={<Link href="/market">{dict.publicHome.marketOpenLink}</Link>} />
+            <TodayImportant />
+          </Card>
+        </div>
+      </div>
+      <section>
+        <SectionHeader title={dict.home.more} />
+        <div className="grid gap-4 md:grid-cols-2">
+          <TopicOfDayCard />
+          <Card>
+            <SectionHeader level={3} title={dict.home.chronicleBlock.title} />
+            <div className="space-y-2 text-sm text-mu">
+              {gameState.chronicle.length ? gameState.chronicle.slice(0,4).map(renderChronicleItem) : dict.home.chronicleBlock.empty}
+            </div>
+          {gameState.plan === "Free" && (
+            <Link href="/plans" className={buttonClasses("secondary", "sm", "w-full")}>
+              {dict.home.aiBrief.viewPlans}
+            </Link>
+          )}
+
+          </Card>
+        </div>
+      </section>
+      <FinancialDisclaimer />
+    </div>
+  );
+}
