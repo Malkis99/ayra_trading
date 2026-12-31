@@ -18,3 +18,11 @@ it("validates range and caches only successful snapshots", async () => {
     expect(response.headers.get("Cache-Control")).toBe(status === "ready" ? "public, max-age=60, s-maxage=300" : "no-store");
   }
 });
+
+it("returns 503 with no-store and no internal error when the snapshot throws", async () => {
+  vi.mocked(pceSnapshot).mockRejectedValueOnce(new Error("upstream down"));
+  const response = await GET(new Request("https://ayra.test/api/market-economy/bea/pce?range=latest"));
+  expect(response.status).toBe(503);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(await response.json()).toEqual({ status: "error", error: "upstream_unavailable" });
+});
