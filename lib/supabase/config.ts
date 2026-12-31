@@ -55,10 +55,8 @@ function isValidMockFlag(value: string | undefined): boolean {
   return value === undefined || value === "" || isMockFlagOn(value) || isMockFlagOff(value);
 }
 
-const ISOLATED_BUILD_FLAG = "NEXT_PUBLIC_AYRA_E2E_ISOLATED_BUILD";
-
 function isIsolatedBuild(): boolean {
-  return process.env[ISOLATED_BUILD_FLAG] === "1";
+  return process.env.NEXT_PUBLIC_AYRA_E2E_ISOLATED_BUILD === "1";
 }
 
 export function isE2EMockEnabled(): boolean {
