@@ -211,10 +211,40 @@ test("unknown tab redirects to knowledge map", async ({ page }) => {
     await expect(page.getByRole("tabpanel"), tab).toHaveCount(1);
     await expect(page.getByTestId("academy-knowledge"), tab).toBeVisible();
     await expect(page.getByTestId("academy-directions").getByRole("link"), tab).toHaveCount(6);
+    await expect(page.getByRole("searchbox", { name: "Поиск по темам" }), tab).toBeVisible();
+    await expect(page.getByRole("tab"), tab).toHaveCount(4);
     // No other section's panel is rendered.
     for (const id of ["knowledge", "practice", "progress", "backtests"]) {
       await expect(page.locator(`#academy-panel-${id}`), `${tab} ${id}`).toHaveCount(id === "knowledge" ? 1 : 0);
     }
+  }
+});
+
+test("addresses from the task open the knowledge map (or stay) with the correct selected tab", async ({ page }) => {
+  await visitor(page, "ru");
+  // The six addresses from the task: unknown ones open Knowledge, legacy/known ones stay as-is.
+  const cases: Array<{ query: string; active: string; urlContains: RegExp; label: string }> = [
+    { query: "", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "courses", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "constructor", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "__proto__", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "toString", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "unknown", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "knowledge", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "practice", active: "practice", urlContains: /tab=practice$/, label: "Практика" },
+    { query: "progress", active: "progress", urlContains: /tab=progress$/, label: "Прогресс" },
+    { query: "backtests", active: "backtests", urlContains: /tab=backtests$/, label: "Бэктест" },
+  ];
+  for (const { query, active, urlContains, label } of cases) {
+    const url = query === null ? "/academy" : `/academy?tab=${query}`;
+    await page.goto(url);
+    await expect(page).toHaveURL(urlContains);
+    const selected = page.locator('[role="tab"][aria-selected="true"]');
+    await expect(selected, query).toHaveCount(1);
+    await expect(page.getByRole("tab", { selected: true }), query).toHaveText(label);
+    await expect(page.locator("#academy-panel-" + active), query).toBeVisible();
+    await expect(page.getByRole("tabpanel"), query).toHaveCount(1);
+    await expect(page.getByRole("tab"), query).toHaveCount(4);
   }
 });
 
