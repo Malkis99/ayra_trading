@@ -44,7 +44,9 @@ vi.mock("@/components/market/MarketEconomy", () => {
   economyLoads.count += 1;
   return { MarketEconomy: () => null };
 });
+const chartLoads = vi.hoisted(() => ({ count: 0 }));
 vi.mock("@/components/market/MarketChart", () => {
+  chartLoads.count += 1;
   throw new Error("chunk failed");
 });
 vi.mock("@/lib/market/instruments", () => ({ INSTRUMENTS: new Proxy({}, { get: () => ({ symbol: "SYM" }) }) }));
@@ -301,10 +303,24 @@ describe("useLazyTab (the real Market loader)", () => {
 
   it("shows the error when a section's code fails to load", async () => {
     const { useLazyTab } = await loadReal();
+    chartLoads.count = 0;
     const { result } = renderHook(() => useLazyTab("chart", true));
     await waitFor(() => expect(result.current.error).toBe(true));
     expect(result.current.component).toBeNull();
     expect(typeof result.current.retry).toBe("function");
+    expect(chartLoads.count).toBe(1);
+  });
+
+  it("the error's retry asks for the section's code again and clears the error while it tries", async () => {
+    const { useLazyTab } = await loadReal();
+    chartLoads.count = 0;
+    const { result } = renderHook(() => useLazyTab("chart", true));
+    await waitFor(() => expect(result.current.error).toBe(true));
+    const before = chartLoads.count;
+    expect(before).toBe(1);
+    await act(async () => { result.current.retry(); });
+    await waitFor(() => expect(result.current.error).toBe(true)); // the stub still fails, and the tries are bounded
+    expect(chartLoads.count).toBe(before + 6); // the manual retry's own attempt and 5 auto-tries
   });
 });
 
@@ -325,6 +341,15 @@ describe("MarketPage lazy sections", () => {
     lazyPage.priorities = [];
     lazyPage.warmUps = 0;
     window.history.replaceState({}, "", "/market");
+  });
+
+  it("with no tab in the address shows the Overview and asks for no lazy section as shown", () => {
+    const view = render(React.createElement(MarketPage));
+    expect(screen.getByTestId("market-panel-overview")).toBeTruthy();
+    expect(lazyPage.calls.every((c) => !c.shown)).toBe(true);
+    expect(screen.queryByTestId("market-tab-loading")).toBeNull();
+    expect(screen.queryByTestId("market-tab-load-error")).toBeNull();
+    view.unmount();
   });
 
   it("asks each lazy section from its own loader and shows the chosen tab's component", () => {

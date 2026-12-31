@@ -251,6 +251,8 @@ for (const [id, content] of [["chart", "market-chart"], ["economy", "market-econ
   await expect(ready(page, content)).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId("market-tab-load-error")).toHaveCount(0);
   expect(served.length).toBeGreaterThan(0); // the retry asked for the code again, and it arrived
+  // what arrived after the retry is a file that had been refused before it: the same section's code was asked for again
+  expect(served.some((url) => refused.slice(0, refusedBeforeRetry).includes(url))).toBe(true);
   expect(refused).toHaveLength(refusedBeforeRetry); // nothing was refused after the retry
   expect(errors).toEqual([]);
 });
