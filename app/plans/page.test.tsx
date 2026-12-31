@@ -55,6 +55,7 @@ describe("Plans page T-0253", () => {
     );
   });
 
+
   it.each(["Free" as const, "Pro" as const, "Elite" as const])(
     "card frame follows the plan: current uses its color, others use border-line (%s)",
     (plan) => {
@@ -62,9 +63,11 @@ describe("Plans page T-0253", () => {
       const { cards } = renderPage();
       expect(cards).toHaveLength(3);
       for (const card of cards) {
-        const name = (card.textContent ?? "").includes(ru.plans[plan.toLowerCase() as "free" | "pro" | "elite"].name)
-          ? plan
-          : null;
+        const title = card.querySelector("b")?.textContent ?? "";
+        const name =
+          title === ru.plans[plan.toLowerCase() as "free" | "pro" | "elite"].name
+            ? plan
+            : null;
         if (name === plan) {
           expect(card.className).not.toContain("border-line");
           expect(card.style.borderColor).toBe(COLORS[plan]);
@@ -76,9 +79,10 @@ describe("Plans page T-0253", () => {
     }
   );
 
-  it("subtitle is rendered once", () => {
+  it("subtitle is rendered once (no '* ' prefixed footnote duplicate)", () => {
     renderPage();
     expect(screen.getAllByText(ru.plans.subtitle)).toHaveLength(1);
+    expect(document.body.textContent).not.toContain(`* ${ru.plans.subtitle}`);
   });
 
   it("current plan shows no select button", () => {
