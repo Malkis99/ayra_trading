@@ -4,14 +4,9 @@ import { cleanApiKey, cleanSupabaseUrl } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { serverEconomyEnabled } from "@/lib/game-server/day-api";
 import { handleSnapshotApi, SNAPSHOT_API_RATE } from "@/lib/game-server/migration-snapshot";
-import { createRateLimiter } from "@/lib/game-server/rate-limit";
+import { createRateLimiter, ipKeyedLimiter } from "@/lib/game-server/rate-limit";
 import { verifiedSessionUser } from "@/lib/game-server/session-user";
 
-/**
- * Q4.5-4: POST /api/game/migration/snapshot — a device's saved game state, kept in quarantine for the owner's
- * reconciliation (lib/game-server/migration-snapshot.ts). Credits nothing, moves nothing. Off unless
- * NEXT_PUBLIC_AYRA_SERVER_ECONOMY=1 (404); the database accepts it only for an account in the transfer window.
- */
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -37,7 +32,7 @@ async function handle(req: Request) {
       const { data, error } = await service!.rpc(fn, args);
       return { data, error: error ? { code: error.code, message: error.message } : null };
     },
-    limiter,
+    limiter: ipKeyedLimiter(limiter, req),
     now: () => new Date(),
     origin: siteOrigin(req),
   });
