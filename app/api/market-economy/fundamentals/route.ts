@@ -13,15 +13,19 @@ export async function GET(request: Request) {
   if (query.size !== 2 || !fundamentalSeries.includes(series as FundamentalSeries) || !["latest", "history"].includes(range ?? "")) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
-  const data = withFundamentalFreshness(series as FundamentalSeries,
-    await fundamentalSnapshot(series as FundamentalSeries, range === "history"), Date.now());
-  // Neither browser nor CDN may extend a ready response past its source-check deadline.
-  const remaining = sourceCheckRemainingSeconds(series as FundamentalSeries, data.retrievedAt, Date.now());
-  return NextResponse.json({ ...data, definition: fundamentalDefinitionsFor(series as FundamentalSeries) }, {
-    status: data.status === "error" ? 503 : 200,
-    headers: { "Cache-Control": data.status === "ready" && remaining > 0
-      ? `public, max-age=${Math.min(60, remaining)}, s-maxage=${Math.min(300, remaining)}` : "no-store" },
-  });
+  try {
+    const data = withFundamentalFreshness(series as FundamentalSeries,
+      await fundamentalSnapshot(series as FundamentalSeries, range === "history"), Date.now());
+    // Neither browser nor CDN may extend a ready response past its source-check deadline.
+    const remaining = sourceCheckRemainingSeconds(series as FundamentalSeries, data.retrievedAt, Date.now());
+    return NextResponse.json({ ...data, definition: fundamentalDefinitionsFor(series as FundamentalSeries) }, {
+      status: data.status === "error" ? 503 : 200,
+      headers: { "Cache-Control": data.status === "ready" && remaining > 0
+        ? `public, max-age=${Math.min(60, remaining)}, s-maxage=${Math.min(300, remaining)}` : "no-store" },
+    });
+  } catch {
+    return NextResponse.json({ status: "error", error: "upstream_unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
 }
 
 function fundamentalDefinitionsFor(series: FundamentalSeries) {
