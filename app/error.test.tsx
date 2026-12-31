@@ -49,6 +49,13 @@ describe("error boundary (route error)", () => {
     expect(screen.getByRole("button", { name: /Try again/ })).toBeTruthy();
   });
 
+  it("treats an upper-case English locale as en", () => {
+    document.documentElement.lang = "EN-US";
+    render(<ErrorPage error={new Error("x")} reset={vi.fn()} />);
+    expect(screen.getByText(/Something went wrong/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Try again/ })).toBeTruthy();
+  });
+
   it("falls back to ru for an unknown lang", () => {
     document.documentElement.lang = "de";
     render(<ErrorPage error={new Error("x")} reset={vi.fn()} />);

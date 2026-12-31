@@ -59,6 +59,12 @@ describe("global-error boundary (top-level error)", () => {
     expect(document.body.querySelector("html")?.getAttribute("lang")).toBe("en");
   });
 
+  it("treats an upper-case English locale as en", () => {
+    renderPage(vi.fn(), "EN-US");
+    expect(screen.getByText(/Page temporarily unavailable/)).toBeTruthy();
+    expect(document.body.querySelector("html")?.getAttribute("lang")).toBe("en");
+  });
+
   it("falls back to ru for an unknown or empty lang", () => {
     renderPage(vi.fn(), "");
     expect(screen.getByText(/Страница временно недоступна/)).toBeTruthy();
