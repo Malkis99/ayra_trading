@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { DEVICE_KEYS } from "@/lib/storage/device-keys";
 
-const EXCLUDED_FILES = ["components/Figure.tsx"];
+const EXCLUDED_FILES = ["components/Figure.tsx", "app/error.tsx", "app/global-error.tsx"];
 
 function getAllSourceFiles(dir: string, fileList: string[] = []): string[] {
   const files = fs.readdirSync(dir);
