@@ -42,8 +42,16 @@ describe("error boundary (route error)", () => {
     expect(screen.getByRole("link", { name: /Go home/ }).getAttribute("href")).toBe("/");
   });
 
-  it("does not crash without a router refresh mock", () => {
-    // defensive: the boundary must render even if refresh is unavailable
-    expect(() => render(<ErrorPage error={new Error("x")} reset={vi.fn()} />)).not.toThrow();
+  it("treats a regional English locale as en", () => {
+    document.documentElement.lang = "en-US";
+    render(<ErrorPage error={new Error("x")} reset={vi.fn()} />);
+    expect(screen.getByText(/Something went wrong/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Try again/ })).toBeTruthy();
+  });
+
+  it("falls back to ru for an unknown lang", () => {
+    document.documentElement.lang = "de";
+    render(<ErrorPage error={new Error("x")} reset={vi.fn()} />);
+    expect(screen.getByText(/Что-то пошло не так/)).toBeTruthy();
   });
 });

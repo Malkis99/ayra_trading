@@ -26,15 +26,14 @@ const TEXTS: Record<Lang, { title: string; body: string; retry: string; home: st
 
 function readLang(): Lang {
   if (typeof document === "undefined") return "ru";
-  return document.documentElement.lang === "en" ? "en" : "ru";
+  return document.documentElement.lang.toLowerCase().startsWith("en") ? "en" : "ru";
 }
 
 /** Error boundary for a route: dark AYRA screen, message in the visitor's language, "Повторить" retries the route. */
 export default function ErrorPage({
-  error,
   reset,
 }: {
-  error: Error;
+  error: Error & { digest?: string };
   reset: () => void;
 }) {
   const [lang, setLang] = useState<Lang>("ru");
