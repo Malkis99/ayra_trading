@@ -29,4 +29,12 @@ describe("monetary route", () => {
     expect(monetarySnapshot).toHaveBeenCalledTimes(1);
     expect(monetarySnapshot).toHaveBeenCalledWith("dollar", true);
   });
+
+  it("returns 503 with no-store and no internal error when the snapshot throws", async () => {
+    vi.mocked(monetarySnapshot).mockRejectedValueOnce(new Error("upstream down"));
+    const response = await request("series=yields&range=latest");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ status: "error", error: "upstream_unavailable" });
+  });
 });
