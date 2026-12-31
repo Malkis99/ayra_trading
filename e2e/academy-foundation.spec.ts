@@ -189,6 +189,7 @@ test("unknown tab redirects to knowledge map", async ({ page }) => {
   const unknownTabs = [...new Set([...Object.getOwnPropertyNames(Object.prototype), "unknown"])];
   await expect(unknownTabs).toContain("constructor");
   await expect(unknownTabs).toContain("hasOwnProperty");
+  await expect(unknownTabs).toContain("unknown");
   for (const tab of unknownTabs) {
     await page.goto(`/academy?tab=${tab}`);
     await page.waitForURL(/tab=knowledge/);
@@ -223,9 +224,9 @@ test("unknown tab redirects to knowledge map", async ({ page }) => {
 test("addresses from the task open the knowledge map (or stay) with the correct selected tab", async ({ page }) => {
   await visitor(page, "ru");
   // The six addresses from the task: unknown ones open Knowledge, legacy/known ones stay as-is.
-  const cases: Array<{ query: string; active: string; urlContains: RegExp; label: string }> = [
-    { query: "", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
-    { query: "courses", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+  const cases: Array<{ query: string | null; active: string; urlContains: RegExp; label: string }> = [
+    { query: null, active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "courses", active: "knowledge", urlContains: /tab=courses$/, label: "Знания" },
     { query: "constructor", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
     { query: "__proto__", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
     { query: "toString", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
@@ -235,16 +236,18 @@ test("addresses from the task open the knowledge map (or stay) with the correct 
     { query: "progress", active: "progress", urlContains: /tab=progress$/, label: "Прогресс" },
     { query: "backtests", active: "backtests", urlContains: /tab=backtests$/, label: "Бэктест" },
   ];
+  expect(cases.map((c) => c.query)).toEqual([null, "courses", "constructor", "__proto__", "toString", "unknown", "knowledge", "practice", "progress", "backtests"]);
   for (const { query, active, urlContains, label } of cases) {
     const url = query === null ? "/academy" : `/academy?tab=${query}`;
+    const name = query === null ? "/academy" : query;
     await page.goto(url);
     await expect(page).toHaveURL(urlContains);
     const selected = page.locator('[role="tab"][aria-selected="true"]');
-    await expect(selected, query).toHaveCount(1);
-    await expect(page.getByRole("tab", { selected: true }), query).toHaveText(label);
-    await expect(page.locator("#academy-panel-" + active), query).toBeVisible();
-    await expect(page.getByRole("tabpanel"), query).toHaveCount(1);
-    await expect(page.getByRole("tab"), query).toHaveCount(4);
+    await expect(selected, name).toHaveCount(1);
+    await expect(page.getByRole("tab", { selected: true }), name).toHaveText(label);
+    await expect(page.locator("#academy-panel-" + active), name).toBeVisible();
+    await expect(page.getByRole("tabpanel"), name).toHaveCount(1);
+    await expect(page.getByRole("tab"), name).toHaveCount(4);
   }
 });
 
