@@ -295,7 +295,7 @@ test("known tabs stay in URL and show correct content", async ({ page }) => {
       await expect(panel, query).toContainText("Прогресса пока нет");
       await expect(panel, query).not.toContainText(/\d/);
     } else {
-      await expect(panel, query).toContainText("в подготовке");
+      await expect(panel, query).toContainText("в разработке");
     }
   }
 });
