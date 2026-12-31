@@ -33,3 +33,14 @@ test("legacy callers get partial availability with no-store and all failures ret
   expect(unavailable.status).toBe(503);
   expect(unavailable.headers.get("Cache-Control")).toBe("no-store");
 });
+
+test("returns 503 with no-store and no internal error when either upstream source throws", async () => {
+  vi.mocked(fiscalData).mockRejectedValueOnce(new Error("upstream down"));
+  vi.mocked(fiscalSeries).mockRejectedValueOnce(new Error("upstream down"));
+  for (const query of ["", "?series=debt&range=latest"]) {
+    const response = await GET(route(query));
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ status: "error", error: "upstream_unavailable" });
+  }
+});
