@@ -133,6 +133,8 @@ function world(files: File[], opts: { userExists?: boolean } = {}) {
   };
 }
 const post = (body: unknown) => new Request("http://x/api/account/delete", { method: "POST", body: JSON.stringify(body) });
+/** a request whose body is sent as is (for a body that is not valid JSON) */
+const rawPost = (body: string) => new Request("http://x/api/account/delete", { method: "POST", body });
 const word = { confirm: "УДАЛИТЬ" };
 const ok = { ...word, password: "right-password" };
 const filesOf = (u: string, n: number, bucket = "journal-attachments"): File[] => Array.from({ length: n }, (_, i) => ({ bucket, name: `${u}/f${i}.webp`, owner: u }));
@@ -143,6 +145,21 @@ describe("Q4.7-Б1 account deletion route", () => {
     expect((await handleAccountDeletion(post(ok), w.deps({ enabled: false }))).status).toBe(404);
     expect((await handleAccountDeletion(post(ok), w.deps({ getUser: async () => null }))).status).toBe(401);
     expect(w.calls).toEqual([]);
+  });
+
+  it("a body that is not an object (null, array, string, number, boolean) or not JSON: 400, nothing starts or is sent", async () => {
+    const w = world(filesOf(A, 1));
+    const before = [...w.calls];
+    for (const bad of [null, [], "text", 42, true]) {
+      const r = await handleAccountDeletion(post(bad), w.deps());
+      expect(r).toEqual({ status: 400, body: { error: "bad_request" } });
+    }
+    const invalid = await handleAccountDeletion(rawPost("{confirm:"), w.deps());
+    expect(invalid).toEqual({ status: 400, body: { error: "bad_request" } });
+    expect(w.calls).toEqual(before);
+    expect(w.calls).not.toContain("account_deletion_begin");
+    expect(w.calls).not.toContain("sendCode");
+    expect(w.files(A)).toBe(1);
   });
 
   it("the typed confirmation and a proof made now are required; nothing starts without them", async () => {

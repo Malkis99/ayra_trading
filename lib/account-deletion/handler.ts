@@ -133,6 +133,9 @@ export async function handleAccountDeletion(req: Request, deps: DeletionDeps): P
   } catch {
     return { status: 400, body: { error: "bad_request" } };
   }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return { status: 400, body: { error: "bad_request" } };
+  }
   // the typed confirmation, every time (also when continuing an unfinished deletion)
   if (typeof body.confirm !== "string" || !(DELETE_PHRASES as readonly string[]).includes(body.confirm.trim())) {
     return { status: 400, body: { error: "confirm_required" } };
