@@ -172,6 +172,39 @@ test.describe("Import", () => {
     expect(await journalTombstones(page)).toHaveLength(2);
   });
 
+  test("corrupt remembered mapping falls back to suggestion and allows import", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("ayra_import_mappings", JSON.stringify({
+        foo: null,
+        bar: { headerRow: 0, mapping: { instrument: 1 } },
+        baz: { headerRow: 0 },
+        qux: { headerRow: 99, mapping: { instrument: 1, openedAt: 3, direction: 2 } },
+        junk: "not an object",
+        array: [1, 2],
+      }));
+    });
+    await seed(page);
+    await page.goto("/journal?tab=trades");
+    const wizard = await importFile(page, "universal.csv");
+    await expect(wizard).toContainText("Формат не узнан");
+    await wizard.getByTestId("import-next").click();
+    await wizard.getByTestId("import-next").click();
+    await wizard.getByTestId("import-next").click();
+    const counters = wizard.getByTestId("import-counters");
+    await expect(counters.locator('[data-counter="new"]')).toContainText("1");
+    await wizard.getByTestId("import-confirm").click();
+    await expect(wizard).toContainText("Добавлено сделок: 1");
+    await wizard.getByRole("button", { name: "Готово" }).click();
+
+    // valid mapping still remembered after import
+    const wizard2 = await importFile(page, "universal.csv");
+    await wizard2.getByTestId("import-next").click();
+    await expect(wizard2).toContainText("Сопоставление для такого файла запомнено");
+    await wizard2.getByTestId("import-next").click();
+    await wizard2.getByTestId("import-next").click();
+    await expect(wizard2.getByTestId("import-counters").locator('[data-counter="dup"]')).toContainText("1");
+  });
+
   test("too large / empty files show a clear error", async ({ page }) => {
     await seed(page);
     await page.goto("/journal?tab=trades");
