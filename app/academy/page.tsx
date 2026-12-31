@@ -21,22 +21,13 @@ export default function AcademyPage() {
 function AcademySections() {
   const searchParams = useSearchParams();
   const requested = searchParams.get("tab") ?? "";
-  // Determine if requested tab is known
   const isKnown = ACADEMY_TABS.includes(requested as AcademyTab);
-  // Determine if requested is a legacy tab (safely, avoid inherited properties)
   const isLegacy = Object.prototype.hasOwnProperty.call(LEGACY_TABS, requested) && LEGACY_TABS[requested] != null;
-  let activeTab: AcademyTab;
-  if (isKnown) {
-    activeTab = requested as AcademyTab;
-  } else if (isLegacy) {
-    activeTab = LEGACY_TABS[requested] as AcademyTab;
-  } else {
-    // Unknown tab value: redirect to knowledge map
-    const url = new URL(window.location.href);
-    url.searchParams.set("tab", "knowledge");
-    window.history.replaceState(null, "", url.toString());
-    activeTab = "knowledge";
-  }
+  const activeTab: AcademyTab = isKnown
+    ? (requested as AcademyTab)
+    : isLegacy
+      ? (LEGACY_TABS[requested] as AcademyTab)
+      : "knowledge";
   const { dict } = useApp();
   const t = dict.academy;
   const setActiveTab = (tab: AcademyTab) => {
