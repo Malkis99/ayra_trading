@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { cleanApiKey, cleanSupabaseUrl } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { DAY_API_RATE, handleDayApi, serverEconomyEnabled } from "@/lib/game-server/day-api";
-import { createRateLimiter } from "@/lib/game-server/rate-limit";
+import { createRateLimiter, ipKeyedLimiter } from "@/lib/game-server/rate-limit";
 import { verifiedSessionUser } from "@/lib/game-server/session-user";
 
 /**
@@ -45,7 +45,7 @@ async function handle(req: Request, { params }: { params: { action: string } }) 
       const { data, error } = await service!.rpc(fn, args);
       return { data, error: error ? { code: error.code, message: error.message } : null };
     },
-    limiter,
+    limiter: ipKeyedLimiter(limiter, req),
     now: () => new Date(),
     origin: siteOrigin(req),
   });
