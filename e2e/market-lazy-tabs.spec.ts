@@ -227,6 +227,7 @@ for (const [id, content] of [["chart", "market-chart"], ["economy", "market-econ
   await page.goto("/market");
   await expect(page.getByTestId("market-panel-overview")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: ru.market.title })).toBeVisible(); // the page is in Russian
+  await expect(page.locator("h1")).toHaveText(ru.market.title); // that heading is the h1, not another visible element
   // from now on, every chunk request fails (the network is still up: the request fails, not blocks the event loop)
   let failing = true;
   const refused: string[] = [];
@@ -238,18 +239,19 @@ for (const [id, content] of [["chart", "market-chart"], ["economy", "market-econ
   await tab(page, id).click();
   // the error belongs to the chosen section: in its own panel, the section itself and the placeholder are absent
   const errorBox = page.locator(`#market-panel-${id} [data-testid="market-tab-load-error"]`);
+  const loadingBox = page.getByTestId("market-tab-loading");
   await expect(errorBox).toBeVisible({ timeout: 15000 });
   expect(refused.length).toBeGreaterThan(0); // its code was really refused — the section did not simply load
   await expect(errorBox).toContainText(ru.market.tabLoadError);
   await expect(errorBox).not.toContainText(en.market.tabLoadError);
   await expect(errorBox.getByRole("button", { name: ru.market.retryButton })).toBeVisible();
   await expect(page.getByTestId(content)).toHaveCount(0);
-  await expect(page.getByTestId("market-tab-loading")).toHaveCount(0);
+  await expect(loadingBox).toHaveCount(0);
   failing = false;
   const refusedBeforeRetry = refused.length;
   await errorBox.getByRole("button", { name: ru.market.retryButton }).click();
   await expect(ready(page, content)).toBeVisible({ timeout: 15000 });
-  await expect(page.getByTestId("market-tab-load-error")).toHaveCount(0);
+  await expect(errorBox).toHaveCount(0);
   expect(served.length).toBeGreaterThan(0); // the retry asked for the code again, and it arrived
   // what arrived after the retry is a file that had been refused before it: the same section's code was asked for again
   expect(served.some((url) => refused.slice(0, refusedBeforeRetry).includes(url))).toBe(true);
