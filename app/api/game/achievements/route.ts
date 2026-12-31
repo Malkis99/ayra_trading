@@ -4,13 +4,9 @@ import { cleanApiKey, cleanSupabaseUrl } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { serverEconomyEnabled } from "@/lib/game-server/day-api";
 import { ACHIEVEMENTS_API_RATE, handleAchievementsApi } from "@/lib/game-server/achievements-api";
-import { createRateLimiter } from "@/lib/game-server/rate-limit";
+import { createRateLimiter, ipKeyedLimiter } from "@/lib/game-server/rate-limit";
 import { verifiedSessionUser } from "@/lib/game-server/session-user";
 
-/**
- * Q4.6: GET /api/game/achievements — the signed-in person's own achievements on the server (lib/game-server/achievements-api.ts).
- * Read only; nothing is unlocked or paid by any request. Off unless NEXT_PUBLIC_AYRA_SERVER_ECONOMY=1 (404).
- */
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -31,13 +27,12 @@ async function handle(req: Request) {
   const service = enabled ? createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
   const out = await handleAchievementsApi(req, {
     enabled,
-    // the verified user and the claims of that very token (Q4.5-2: the database decides if the session is fresh)
     getUser: () => verifiedSessionUser(session!),
     async rpc(fn, args) {
       const { data, error } = await service!.rpc(fn, args);
       return { data, error: error ? { code: error.code, message: error.message } : null };
     },
-    limiter,
+    limiter: ipKeyedLimiter(limiter, req),
     now: () => new Date(),
     origin: siteOrigin(req),
   });
