@@ -237,6 +237,7 @@ test.describe("Import", () => {
     const goToPreviewAndImport = async (topLevel: string) => {
       await page.evaluate((v) => localStorage.setItem("ayra_import_mappings", v), topLevel);
       await emptyJournal();
+      await page.reload();
       const wizard = await importFile(page, "universal.csv");
       await expect(wizard).toContainText("Формат не узнан");
       await wizard.getByTestId("import-next").click();
@@ -255,7 +256,7 @@ test.describe("Import", () => {
     await goToPreviewAndImport("null");
     // an array is not a mapping object -> ignored
     await goToPreviewAndImport("[]");
-    // a bare string is not valid JSON object -> parse throws, ignored
+    // a bare string parses to a non-object (JSON.parse does not throw for JSON strings) -> ignored
     await goToPreviewAndImport('"not json"');
   });
 
@@ -323,7 +324,7 @@ test.describe("Import", () => {
     await wizard.getByTestId("import-next").click();
     await expect(wizard).toContainText("Сопоставление для такого файла запомнено");
     // -1 means "not used" and is preserved for a non-required field
-    await expect(wizard.getByTestId("map-commission")).toHaveValue("none");
+    await expect(wizard.getByTestId("map-commission")).toHaveAttribute("data-value", "none");
     await wizard.getByTestId("import-next").click();
     await wizard.getByTestId("import-next").click();
     const counters = wizard.getByTestId("import-counters");
