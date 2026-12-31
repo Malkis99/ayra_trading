@@ -189,6 +189,7 @@ test.describe("Import", () => {
   });
 
   test("corrupt remembered mapping falls back to suggestion and allows import", async ({ page }) => {
+    await seed(page);
     await page.addInitScript(() => {
       localStorage.setItem("ayra_import_mappings", JSON.stringify({
         foo: null,
@@ -199,7 +200,6 @@ test.describe("Import", () => {
         array: [1, 2],
       }));
     });
-    await seed(page);
     await page.goto("/journal?tab=trades");
     const wizard = await importFile(page, "universal.csv");
     await expect(wizard).toContainText("Формат не узнан");
@@ -260,15 +260,15 @@ test.describe("Import", () => {
   });
 
   test("corrupt remembered mapping under the real signature falls back to suggestion", async ({ page }) => {
-    await page.addInitScript(() => {
+    await seed(page);
+    await page.addInitScript((sig) => {
       localStorage.setItem(
         "ayra_import_mappings",
         JSON.stringify({
-          [UNIVERSAL_SIG]: { headerRow: 0, mapping: { instrument: -2, openedAt: 1.5, direction: "1", externalId: 99 } },
+          [sig]: { headerRow: 0, mapping: { instrument: -2, openedAt: 1.5, direction: "1", externalId: 99 } },
         })
       );
-    });
-    await seed(page);
+    }, UNIVERSAL_SIG);
     await page.goto("/journal?tab=trades");
     const wizard = await importFile(page, "universal.csv");
     await expect(wizard).toContainText("Формат не узнан");
@@ -284,16 +284,39 @@ test.describe("Import", () => {
     await wizard.getByRole("button", { name: "Готово" }).click();
   });
 
-  test("valid remembered mapping with -1 is kept and reused on the real signature", async ({ page }) => {
-    await page.addInitScript(() => {
+  test("remembered mapping with an unknown field key falls back to suggestion", async ({ page }) => {
+    await seed(page);
+    await page.addInitScript((sig) => {
       localStorage.setItem(
         "ayra_import_mappings",
         JSON.stringify({
-          [UNIVERSAL_SIG]: { headerRow: 0, mapping: { instrument: 1, direction: 2, openedAt: 3, commission: -1 } },
+          [sig]: { headerRow: 0, mapping: { instrument: 1, direction: 2, openedAt: 3, unknownField: 0 } },
         })
       );
-    });
+    }, UNIVERSAL_SIG);
+    await page.goto("/journal?tab=trades");
+    const wizard = await importFile(page, "universal.csv");
+    await expect(wizard).toContainText("Формат не узнан");
+    await wizard.getByTestId("import-next").click();
+    await expect(wizard).not.toContainText("Сопоставление для такого файла запомнено");
+    await wizard.getByTestId("import-next").click();
+    await wizard.getByTestId("import-next").click();
+    await expect(wizard.getByTestId("import-counters").locator('[data-counter="new"]')).toContainText("1");
+    await wizard.getByTestId("import-confirm").click();
+    await expect(wizard).toContainText("Добавлено сделок: 1");
+    await wizard.getByRole("button", { name: "Готово" }).click();
+  });
+
+  test("valid remembered mapping with -1 is kept and reused on the real signature", async ({ page }) => {
     await seed(page);
+    await page.addInitScript((sig) => {
+      localStorage.setItem(
+        "ayra_import_mappings",
+        JSON.stringify({
+          [sig]: { headerRow: 0, mapping: { instrument: 1, direction: 2, openedAt: 3, commission: -1 } },
+        })
+      );
+    }, UNIVERSAL_SIG);
     await page.goto("/journal?tab=trades");
     const wizard = await importFile(page, "universal.csv");
     await expect(wizard).toContainText("Формат не узнан");
