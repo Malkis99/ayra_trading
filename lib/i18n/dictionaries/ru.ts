@@ -575,6 +575,7 @@ export const ru = {
     },
   },
   home: {
+    more: "Ещё",
     greetings: {
       morning: "Доброе утро",
       afternoon: "Добрый день",
@@ -614,7 +615,7 @@ export const ru = {
     },
     journalBlock: {
       title: "Журнал",
-      desc: "Здесь появятся доходность за неделю, оценка процесса и серия. Начни с первой сделки.",
+      desc: "За последние 7 дней нет закрытых сделок.",
       addTradeBtn: "Записать сделку",
     },
     marketBlock: {
@@ -5206,6 +5207,8 @@ recover: "Восстановить локальный черновик",
     continueGuestLink: "Продолжить без входа",
     topicTitle: "Тема дня",
     topicLink: "Открыть тему",
+    marketTodayTitle: "Рынок сегодня",
+    marketOpenLink: "Открыть рынок",
     questTitle: "Пример задания",
     questHint: "Задания подбираются под тебя после знакомства.",
     questXp: "+{xp} XP",
@@ -5213,7 +5216,6 @@ recover: "Восстановить локальный черновик",
     communityEmpty: "Скоро здесь появятся посты трейдеров",
     communityLink: "Перейти в сообщество",
     disclaimer: "Не является финансовой рекомендацией.",
-    demoNote: "Демо-данные для примера, не реальные котировки.",
   },
   forms: {
     selectPlaceholder: "Выбери…",

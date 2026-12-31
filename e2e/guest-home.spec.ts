@@ -32,9 +32,18 @@ test.describe("Home for visitors who are not signed in", () => {
     const main = page.locator("main");
     await expect(main).toContainText("Войди в аккаунт, чтобы видеть свой прогресс");
     await expect(main).toContainText("Тема дня");
-    await expect(main).toContainText("Пример задания");
+    await expect(main.getByRole("heading", { name: "Рынок сегодня" })).toHaveCount(1);
     await expectNoCommunityCard(page);
     await expect(main).toContainText("Не является финансовой рекомендацией");
+    await expect(main.getByTestId("today-important")).toBeVisible();
+    const marketLink = page.getByRole("link", { name: /Открыть рынок|Open Market/ });
+    await expect(marketLink).toHaveCount(1);
+    await expect(marketLink).toHaveAttribute("href", "/market");
+
+    // No demo data / example quest on the public guest home
+    await expect(main).not.toContainText("ДЕМО-ДАННЫЕ");
+    await expect(main).not.toContainText("Демо-данные для примера");
+    await expect(main).not.toContainText("Пример задания");
 
     // No personal data anywhere on the page (local guest profile stays hidden)
     await expect(page.locator("body")).not.toContainText("GuestZed");
@@ -58,6 +67,22 @@ test.describe("Home for visitors who are not signed in", () => {
     await page.goto("/journal");
     await page.waitForURL("**/login**", { timeout: 5000 });
   });
+
+  for (const width of [360, 1440]) {
+    test("public and guest fit " + width, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await freshVisitor(page, true);
+      await page.goto("/");
+      for (const view of ["public-home", "home-dashboard"]) {
+        if (view === "home-dashboard") await page.getByRole("button", { name: "Продолжить без входа" }).click();
+        const root = page.getByTestId(view);
+        await expect(root).toBeVisible();
+        await expect(root.getByTestId("today-important")).toBeVisible();
+        await expect(root).not.toContainText("ДЕМО");
+        expect(await root.evaluate(el => Math.max(el.scrollWidth - el.clientWidth, document.documentElement.scrollWidth - window.innerWidth))).toBeLessThanOrEqual(0);
+      }
+    });
+  }
 
   test("360px: no horizontal overflow, sign-in button tappable", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });

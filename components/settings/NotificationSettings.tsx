@@ -14,6 +14,7 @@ import { notificationRepository as repo } from "@/lib/notifications/repository";
 import { defaultSettings, type NotificationPreference, type NotificationSettings as Settings, type NotificationError } from "@/lib/notifications/types";
 import { preferenceEnabled, validSettings } from "@/lib/notifications/preferences";
 import { errorKind } from "@/lib/notifications/use-notifications";
+import { useBeforeUnloadWhenDirty } from "@/lib/journal/use-before-unload";
 
 export function NotificationSettings() {
   const { user, profile } = useAuth();
@@ -59,6 +60,7 @@ function AccountSettings({ userId, timezone }: { userId: string; timezone: strin
     const timer = window.setInterval(refresh, 60000);
     return () => { live = false; window.removeEventListener("focus", refresh); window.clearInterval(timer); };
   }, [userId, timezone, retry]);
+  useBeforeUnloadWhenDirty(dirty && !saving);
   const change = (patch: Partial<Settings>) => {
     dirtyRef.current = true; setDirty(true); setSaved(false); setSettings((s) => ({ ...s, ...patch }));
   };

@@ -577,6 +577,7 @@ export const en: Dictionary = {
     },
   },
   home: {
+    more: "More",
     greetings: {
       morning: "Good morning",
       afternoon: "Good afternoon",
@@ -616,7 +617,7 @@ export const en: Dictionary = {
     },
     journalBlock: {
       title: "Journal",
-      desc: "Weekly R, Process Score, and streak will appear here. Start with your first trade.",
+      desc: "No trades closed in the last 7 days.",
       addTradeBtn: "Log trade",
     },
     marketBlock: {
@@ -5208,6 +5209,8 @@ recover: "Recover local draft",
     continueGuestLink: "Continue without signing in",
     topicTitle: "Topic of the day",
     topicLink: "Open topic",
+    marketTodayTitle: "Market today",
+    marketOpenLink: "Open Market",
     questTitle: "Sample quest",
     questHint: "Quests are tailored to you after onboarding.",
     questXp: "+{xp} XP",
@@ -5215,7 +5218,6 @@ recover: "Recover local draft",
     communityEmpty: "Trader posts will appear here soon",
     communityLink: "Go to Community",
     disclaimer: "Not financial advice.",
-    demoNote: "Demo data for illustration, not real quotes.",
   },
   forms: {
     selectPlaceholder: "Choose…",
