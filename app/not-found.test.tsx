@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-const cookies = vi.hoisted(() => ({ get: vi.fn(() => ({ value: undefined })) }));
+const cookies = vi.hoisted(() => ({ get: vi.fn(() => ({ value: undefined as string | undefined })) }));
 vi.mock("next/headers", () => ({ cookies: () => cookies }));
 
 const renderPage = (lang: "ru" | "en" = "ru") => {
