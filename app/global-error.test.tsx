@@ -28,7 +28,7 @@ describe("global-error boundary (top-level error)", () => {
     act(() => screen.getByRole("button", { name: /Повторить/ }).click());
     expect(reset).toHaveBeenCalledTimes(1);
     expect(nav.refresh).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("link", { name: /На главную/ })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: /На главную/ }).getAttribute("href")).toBe("/");
   });
 
   it("en: shows translated texts", () => {
@@ -39,6 +39,6 @@ describe("global-error boundary (top-level error)", () => {
     act(() => screen.getByRole("button", { name: /Try again/ }).click());
     expect(reset).toHaveBeenCalledTimes(1);
     expect(nav.refresh).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("link", { name: /Go home/ })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: /Go home/ }).getAttribute("href")).toBe("/");
   });
 });

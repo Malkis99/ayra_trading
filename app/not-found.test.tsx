@@ -36,7 +36,7 @@ describe("not-found (404)", () => {
     expect(screen.getByText(/404 · Страница не найдена/)).toBeTruthy();
     expect(screen.getByText("Проверьте адрес или вернитесь на главную.")).toBeTruthy();
     const home = screen.getByRole("link", { name: /На главную/ });
-    expect(home).toHaveAttribute("href", "/");
+    expect(home.getAttribute("href")).toBe("/");
   });
 
   it("en: shows the translated 404 title, body and home button", () => {
@@ -44,7 +44,7 @@ describe("not-found (404)", () => {
     expect(screen.getByText(/404 · Page not found/)).toBeTruthy();
     expect(screen.getByText("Check the address or return home.")).toBeTruthy();
     const home = screen.getByRole("link", { name: /Go home/ });
-    expect(home).toHaveAttribute("href", "/");
+    expect(home.getAttribute("href")).toBe("/");
   });
 
   it("defaults to ru when the locale cookie is missing", () => {
