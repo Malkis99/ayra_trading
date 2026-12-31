@@ -175,6 +175,9 @@ describe("useLazyComponentWithRetry", () => {
     await act(async () => calls[1].resolve("Section"));
     expect(result.current.component).toBe("Section");
     expect(result.current.error).toBe(false);
+    // no duplicate load after the component arrived
+    await act(async () => undefined);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
   it("automatically retries on network coming back when error is set", async () => {
@@ -345,7 +348,12 @@ describe("MarketPage lazy sections", () => {
 
   it("with no tab in the address shows the Overview and asks for no lazy section as shown", () => {
     const view = render(React.createElement(MarketPage));
-    expect(screen.getByTestId("market-panel-overview")).toBeTruthy();
+    const panel = screen.getByTestId("market-panel-overview");
+    expect(panel).toBeTruthy();
+    expect(panel.getAttribute("role")).toBe("tabpanel");
+    expect(panel.getAttribute("aria-labelledby")).toBe("market-tab-overview");
+    const heading = screen.getByRole("heading", { level: 1, name: lazyPage.dict.market.title });
+    expect(heading.tagName).toBe("H1");
     expect(lazyPage.calls.every((c) => !c.shown)).toBe(true);
     expect(screen.queryByTestId("market-tab-loading")).toBeNull();
     expect(screen.queryByTestId("market-tab-load-error")).toBeNull();
@@ -390,6 +398,8 @@ describe("MarketPage lazy sections", () => {
       lazyPage.states[id] = { component: marker(id), error: true, retry: retries[id] };
       const view = openTab(id);
       const box = screen.getByTestId("market-tab-load-error");
+      expect(box.getAttribute("role")).toBe("alert");
+      expect(screen.getByTestId(`market-panel-${id}`).contains(box)).toBe(true);
       expect(box.textContent).toContain(lazyPage.dict.market.tabLoadError);
       expect(screen.queryByTestId(`lazy-${id}`)).toBeNull();
       expect(screen.queryByTestId("market-tab-loading")).toBeNull();
@@ -400,6 +410,38 @@ describe("MarketPage lazy sections", () => {
       }
       view.unmount();
     }
+  });
+
+  it("retry from the error shows the loading placeholder while it tries, then the section without the error", () => {
+    const retry = vi.fn();
+    lazyPage.states = {
+      chart: { component: null, error: true, retry },
+      economy: { component: null, error: false, retry: vi.fn() },
+      watchlist: { component: null, error: false, retry: vi.fn() },
+    };
+    window.history.replaceState({}, "", "/market?tab=chart");
+    const view = render(React.createElement(MarketPage));
+    const box = screen.getByTestId("market-tab-load-error");
+    expect(box.getAttribute("role")).toBe("alert");
+    expect(screen.getByTestId("market-panel-chart").contains(box)).toBe(true);
+    expect(screen.getByRole("button", { name: lazyPage.dict.market.retryButton })).toBeTruthy();
+    expect(screen.queryByTestId("market-tab-loading")).toBeNull();
+    expect(screen.queryByTestId("lazy-chart")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: lazyPage.dict.market.retryButton }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    // a new attempt is on its way: the error is gone, the placeholder is shown
+    lazyPage.states.chart = { component: null, error: false, retry };
+    view.rerender(React.createElement(MarketPage));
+    expect(screen.queryByTestId("market-tab-load-error")).toBeNull();
+    expect(screen.getByTestId("market-tab-loading")).toBeTruthy();
+    // the code arrived: the section replaces the placeholder
+    lazyPage.states.chart = { component: marker("chart"), error: false, retry };
+    view.rerender(React.createElement(MarketPage));
+    expect(screen.getByTestId("lazy-chart")).toBeTruthy();
+    expect(screen.queryByTestId("market-tab-loading")).toBeNull();
+    expect(screen.queryByTestId("market-tab-load-error")).toBeNull();
+    expect(retry).toHaveBeenCalledTimes(1);
+    view.unmount();
   });
 
   it("passes priorities and the Chart opener to the Watchlist and starts priorities only on it", () => {

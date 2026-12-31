@@ -225,7 +225,7 @@ for (const [id, content] of [["chart", "market-chart"], ["economy", "market-econ
   });
   await guest(page, "ru");
   await page.goto("/market");
-  await expect(page.getByTestId("market-panel-overview")).toBeVisible();
+  await expect(page.locator('#market-panel-overview[role="tabpanel"]')).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: ru.market.title })).toBeVisible(); // the page is in Russian
   await expect(page.locator("h1")).toHaveText(ru.market.title); // that heading is the h1, not another visible element
   // from now on, every chunk request fails (the network is still up: the request fails, not blocks the event loop)
