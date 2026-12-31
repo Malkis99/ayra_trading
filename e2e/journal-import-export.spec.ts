@@ -5,6 +5,22 @@ import path from "node:path";
 
 const FIX = path.join(process.cwd(), "lib/journal/import/__fixtures__");
 
+/** Same FNV-1a hash as @/lib/journal/import/util#hashString, computed in Node for the real universal.csv signature. */
+function hashString(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+const UNIVERSAL_SIG = (() => {
+  const text = fs.readFileSync(path.join(FIX, "universal.csv"), "utf8").replace(/^\uFEFF/, "");
+  const header = text.split(/\r?\n/)[0];
+  return hashString(header.split(";").map((c) => c.trim()).join("|"));
+})();
+
 async function seed(page: Page, trades: unknown[] = []) {
   await page.addInitScript((list) => {
     if (sessionStorage.getItem("e2e_seeded")) return;
@@ -203,6 +219,104 @@ test.describe("Import", () => {
     await wizard2.getByTestId("import-next").click();
     await wizard2.getByTestId("import-next").click();
     await expect(wizard2.getByTestId("import-counters").locator('[data-counter="dup"]')).toContainText("1");
+  });
+
+  test("corrupt top-level mappings (null / array / string) fall back to suggestion", async ({ page }) => {
+    const emptyJournal = () =>
+      page.evaluate(() =>
+        localStorage.setItem(
+          "ayra_journal_v1",
+          JSON.stringify({
+            schemaVersion: 5,
+            accounts: [{ id: "acc_main", name: "Main", type: "personal", currency: "USD", platform: "manual", createdAt: "2026-01-01T00:00:00.000Z" }],
+            trades: [],
+          })
+        )
+      );
+
+    const goToPreviewAndImport = async (topLevel: string) => {
+      await page.evaluate((v) => localStorage.setItem("ayra_import_mappings", v), topLevel);
+      await emptyJournal();
+      const wizard = await importFile(page, "universal.csv");
+      await expect(wizard).toContainText("Формат не узнан");
+      await wizard.getByTestId("import-next").click();
+      await wizard.getByTestId("import-next").click();
+      await wizard.getByTestId("import-next").click();
+      await expect(wizard.getByTestId("import-counters").locator('[data-counter="new"]')).toContainText("1");
+      await wizard.getByTestId("import-confirm").click();
+      await expect(wizard).toContainText("Добавлено сделок: 1");
+      await wizard.getByRole("button", { name: "Готово" }).click();
+    };
+
+    await seed(page);
+    await page.goto("/journal?tab=trades");
+
+    // "null" is valid JSON but not an object -> whole storage is ignored, suggestion is used
+    await goToPreviewAndImport("null");
+    // an array is not a mapping object -> ignored
+    await goToPreviewAndImport("[]");
+    // a bare string is not valid JSON object -> parse throws, ignored
+    await goToPreviewAndImport('"not json"');
+  });
+
+  test("corrupt remembered mapping under the real signature falls back to suggestion", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "ayra_import_mappings",
+        JSON.stringify({
+          [UNIVERSAL_SIG]: { headerRow: 0, mapping: { instrument: -2, openedAt: 1.5, direction: "1", externalId: 99 } },
+        })
+      );
+    });
+    await seed(page);
+    await page.goto("/journal?tab=trades");
+    const wizard = await importFile(page, "universal.csv");
+    await expect(wizard).toContainText("Формат не узнан");
+    await wizard.getByTestId("import-next").click();
+    // no remembered mapping on the corrupted real signature -> suggestion is offered
+    await expect(wizard).not.toContainText("Сопоставление для такого файла запомнено");
+    await wizard.getByTestId("import-next").click();
+    await wizard.getByTestId("import-next").click();
+    const counters = wizard.getByTestId("import-counters");
+    await expect(counters.locator('[data-counter="new"]')).toContainText("1");
+    await wizard.getByTestId("import-confirm").click();
+    await expect(wizard).toContainText("Добавлено сделок: 1");
+    await wizard.getByRole("button", { name: "Готово" }).click();
+  });
+
+  test("valid remembered mapping with -1 is kept and reused on the real signature", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "ayra_import_mappings",
+        JSON.stringify({
+          [UNIVERSAL_SIG]: { headerRow: 0, mapping: { instrument: 1, direction: 2, openedAt: 3, commission: -1 } },
+        })
+      );
+    });
+    await seed(page);
+    await page.goto("/journal?tab=trades");
+    const wizard = await importFile(page, "universal.csv");
+    await expect(wizard).toContainText("Формат не узнан");
+    await wizard.getByTestId("import-next").click();
+    await expect(wizard).toContainText("Сопоставление для такого файла запомнено");
+    // -1 means "not used" and is preserved for a non-required field
+    await expect(wizard.getByTestId("map-commission")).toHaveValue("none");
+    await wizard.getByTestId("import-next").click();
+    await wizard.getByTestId("import-next").click();
+    const counters = wizard.getByTestId("import-counters");
+    await expect(counters.locator('[data-counter="new"]')).toContainText("1");
+    await wizard.getByTestId("import-confirm").click();
+    await expect(wizard).toContainText("Добавлено сделок: 1");
+    await wizard.getByRole("button", { name: "Готово" }).click();
+
+    // the same valid save is reused for the same file
+    const wizard2 = await importFile(page, "universal.csv");
+    await wizard2.getByTestId("import-next").click();
+    await expect(wizard2).toContainText("Сопоставление для такого файла запомнено");
+    await wizard2.getByTestId("import-next").click();
+    await wizard2.getByTestId("import-next").click();
+    await expect(wizard2.getByTestId("import-counters").locator('[data-counter="dup"]')).toContainText("1");
+    await expect(wizard2.getByTestId("import-confirm")).toBeDisabled();
   });
 
   test("too large / empty files show a clear error", async ({ page }) => {
