@@ -4,9 +4,9 @@ import React, { createContext, useContext, useEffect, useState, type ReactNode }
 import { useAuth } from "@/lib/auth/auth-context";
 import { effectivePlan, type Plan, type Subscription } from "./entitlement";
 
-type BillingState = { plan: Plan; status: "loading" | "ready" | "unavailable" };
+type BillingState = { plan: Plan; status: "loading" | "ready" | "unavailable"; creemTestEnabled?: boolean };
 const BillingContext = createContext<BillingState>({ plan: "Free", status: "unavailable" });
-type AccountState = { userId: string; plan: Plan; subscription: Subscription | null; status: "ready" | "unavailable" };
+type AccountState = { userId: string; plan: Plan; subscription: Subscription | null; status: "ready" | "unavailable"; creemTestEnabled?: boolean };
 
 export function BillingProvider({ children }: { children: ReactNode }) {
   const { authState, user, isSpaceReady } = useAuth();
@@ -30,7 +30,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         if (result.userId !== userId) throw new Error("Session changed");
         if (active && !request.signal.aborted) {
           setNow(Date.now());
-          setAccount({ userId: result.userId, plan: result.plan, subscription: result.subscription, status: "ready" });
+          setAccount({ userId: result.userId, plan: result.plan, subscription: result.subscription, status: "ready", creemTestEnabled: result.creemTestEnabled === true });
         }
       } catch {
         if (active && !request.signal.aborted) setAccount({ userId: userId!, plan: "Free", subscription: null, status: "unavailable" });
@@ -54,6 +54,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   }, [current, now]);
   const value: BillingState = {
     plan: current && current.plan === effectivePlan(current.subscription, now) ? current.plan : "Free",
+    creemTestEnabled: current?.creemTestEnabled === true,
     status: authState === "loading" || (authState === "authenticated" && (!userId || !current))
       ? "loading" : current?.status ?? "ready",
   };
