@@ -31,4 +31,13 @@ describe("sameSecret", () => {
     // Identical after Unicode normalization, but different code points: must not match.
     expect(sameSecret("\u00e9", "e\u0301")).toBe(false);
   });
+
+  it("hashes UTF-8, so characters sharing one low byte stay different", () => {
+    // U+043F and U+013F both end in 0x3F: a latin1/ascii/binary encoding of the input would make them equal.
+    expect(sameSecret("\u043f", "\u013f")).toBe(false);
+    expect(sameSecret("\u013f", "\u043f")).toBe(false);
+    // The same rule on a full Cyrillic word of equal length: one letter differs, the secret must not match.
+    expect(sameSecret("\u043f\u0430\u0440\u043e\u043b\u044c", "\u043f\u043e\u0440\u043e\u043b\u044c")).toBe(false);
+    expect(sameSecret("\u043f\u0430\u0440\u043e\u043b\u044c", "\u043f\u0430\u0440\u043e\u043b\u044c")).toBe(true);
+  });
 });
