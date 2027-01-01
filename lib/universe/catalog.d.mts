@@ -3,3 +3,6 @@ export type Palette = { type: "palette"; top: string; bottom: string; shoes: str
 export type CatalogEntry = { id: string; revision: number; kind: CatalogKind; feature: import("../billing/features").BillingFeature; names: { ru: string; en: string }; definition: Record<string, unknown> };
 export function validateContentEntry(entry: unknown): CatalogEntry;
 export function validateCatalog(manifest: unknown): CatalogEntry[];
+
+export const catalogKinds: readonly CatalogKind[];
+export function featuresForKind(kind: CatalogKind): import("../billing/features").BillingFeature[];
