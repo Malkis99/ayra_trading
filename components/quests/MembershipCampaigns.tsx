@@ -1,5 +1,6 @@
 "use client";
 
+import React from "react";
 import Link from "next/link";
 import { useApp } from "@/lib/context";
 import { useBilling } from "@/lib/billing/context";
@@ -18,7 +19,7 @@ export function MembershipCampaigns() {
           <div key={feature} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-2 text-xs">
             <span>{t[feature]}</span>
             {!billingFeatures[feature].released && <span className="text-mu">{t.planned}</span>}
-            {!access.entitled && <Link href="/plans" className="text-vi hover:underline">{billingFeatures[feature].minimumPlan}</Link>}
+            {!access.entitled && <Link href="/plans" className="inline-flex min-h-[44px] items-center px-2 text-vi hover:underline">{billingFeatures[feature].minimumPlan}</Link>}
           </div>
         );
       })}

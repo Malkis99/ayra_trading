@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useApp } from "@/lib/context";
 import { useBilling } from "@/lib/billing/context";
@@ -75,7 +75,7 @@ export function MembershipAppearancePicker({ style, styles, choose, pending, fai
     <section className="space-y-2 rounded-xl border border-line bg-s1/60 p-3" data-testid="membership-appearance">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-tx">{t.appearance}</h3>
-        <Link href="/plans" className="text-xs text-vi underline-offset-2 hover:underline">{dict.plans.title}</Link>
+        <Link href="/plans" className="inline-flex min-h-[44px] items-center px-2 text-xs text-vi underline-offset-2 hover:underline">{dict.plans.title}</Link>
       </div>
       <div role="group" aria-label={t.appearance} className="flex flex-wrap gap-2">
         <button type="button" aria-pressed={!style} onClick={() => void choose(undefined)} className="min-h-11 rounded-lg border border-line px-3 text-xs aria-pressed:border-vi">{t.standard}</button>
