@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
+import { useBilling } from "@/lib/billing/context";
 import { useJournal } from "@/lib/journal/context";
 import { useAuth } from "@/lib/auth/auth-context";
 import { Plus, CheckSquare, BarChart2, X, Sparkles, Compass, Shield } from "lucide-react";
@@ -29,6 +30,7 @@ export function HomeDashboard() {
   const { setAddTradeModalOpen, showToast, dict, lang } = useApp();
   const { accounts, trades, primaryPropAccountId, getTradingPlan } = useJournal();
   const { isGuest } = useAuth();
+  const { plan } = useBilling();
   const {
     gameState,
     completeQuest,
@@ -702,7 +704,7 @@ export function HomeDashboard() {
             <div className="space-y-2 text-sm text-mu">
               {gameState.chronicle.length ? gameState.chronicle.slice(0,4).map(renderChronicleItem) : dict.home.chronicleBlock.empty}
             </div>
-          {gameState.plan === "Free" && (
+          {plan === "Free" && (
             <Link href="/plans" className={buttonClasses("secondary", "sm", "w-full")}>
               {dict.home.aiBrief.viewPlans}
             </Link>
