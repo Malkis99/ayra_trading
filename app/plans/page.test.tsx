@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { ru } from "@/lib/i18n/dictionaries/ru";
 import PlansPage from "./page";
 
@@ -12,15 +12,14 @@ const COLORS: Record<"Free" | "Pro" | "Elite", string> = {
 
 const state = vi.hoisted(() => ({
   plan: "Free" as "Free" | "Pro" | "Elite",
-  toast: vi.fn(),
-  setPlan: vi.fn(),
+  status: "ready" as "ready" | "loading" | "unavailable",
 }));
 
 vi.mock("@/lib/context", () => ({
-  useApp: () => ({ dict: ru, showToast: state.toast }),
+  useApp: () => ({ dict: ru }),
 }));
-vi.mock("@/lib/game-context", () => ({
-  useGame: () => ({ gameState: { plan: state.plan }, setPlan: state.setPlan }),
+vi.mock("@/lib/billing/context", () => ({
+  useBilling: () => ({ plan: state.plan, status: state.status }),
 }));
 
 afterEach(cleanup);
@@ -34,25 +33,19 @@ const renderPage = () => {
 describe("Plans page T-0253", () => {
   beforeEach(() => {
     state.plan = "Free";
-    state.toast.mockClear();
-    state.setPlan.mockClear();
+    state.status = "ready";
   });
 
-  it("toast uses the localized plan name, not the plan id", () => {
+  it("does not allow a purchase or local elevation before checkout is enabled", () => {
     renderPage();
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.plans.pro.name) }));
-    expect(state.setPlan).toHaveBeenCalledWith("Pro");
-    expect(state.toast).toHaveBeenCalledWith(
-      ru.plans.selectedToast.replace("{name}", ru.plans.pro.name)
-    );
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.getAllByText(ru.plans.comingSoon)).toHaveLength(2);
   });
 
-  it("toast for Elite shows the localized elite name", () => {
+  it("shows when the server cannot verify a subscription", () => {
+    state.status = "unavailable";
     renderPage();
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.plans.elite.name) }));
-    expect(state.toast).toHaveBeenCalledWith(
-      ru.plans.selectedToast.replace("{name}", ru.plans.elite.name)
-    );
+    expect(screen.getByRole("status").textContent).toBe(ru.plans.unavailable);
   });
 
 
@@ -85,8 +78,8 @@ describe("Plans page T-0253", () => {
     expect(document.body.textContent).not.toContain(`* ${ru.plans.subtitle}`);
   });
 
-  it("current plan shows no select button", () => {
+  it("shows exactly one active tier", () => {
     renderPage();
-    expect(screen.getAllByRole("button", { name: /выбрать/i })).toHaveLength(2);
+    expect(screen.getAllByText(ru.plans.currentPlan)).toHaveLength(1);
   });
 });

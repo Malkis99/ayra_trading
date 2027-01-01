@@ -1,6 +1,6 @@
 "use client";
 
-import { MARKET_WARM_UP_DELAY_MS, useIdleWarmUp, useLazyComponent } from "@/components/lazy-load";
+import { MARKET_WARM_UP_DELAY_MS, useIdleWarmUp, useLazyComponentWithRetry } from "@/components/lazy-load";
 
 // The Chart, the Economy and the Watchlist are not part of the Market's first load (PERF-06): they are most of /market's
 // own JavaScript, and the page opens on the Overview. (The Calendar and News stay in it: 6 kB, and a link straight to
@@ -30,8 +30,8 @@ if (typeof window !== "undefined") {
 }
 
 /** The section's component once it is shown and its code is here (null while it is fetched; a failed fetch is tried again when the network is back). */
-export function useLazyTab<K extends LazyMarketTab>(name: K, shown: boolean): Tabs[K] | null {
-  return useLazyComponent(TAB_LOADERS[name] as () => Promise<Tabs[K]>, shown);
+export function useLazyTab<K extends LazyMarketTab>(name: K, shown: boolean): { component: Tabs[K] | null; error: boolean; retry: () => void } {
+  return useLazyComponentWithRetry(TAB_LOADERS[name] as () => Promise<Tabs[K]>, shown);
 }
 
 const warmTabs = () => {

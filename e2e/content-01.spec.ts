@@ -25,7 +25,7 @@ for (const lang of ["ru", "en"] as const) {
       await page.goto("/plans");
       await expect(main.getByText(d.plans.subtitle, { exact: true })).toHaveCount(1);
       await expect(main.getByText(d.plans.currentPlan, { exact: true })).toHaveCount(1);
-      await expect(main.getByRole("button", { name: d.plans.selectPlan.replace("{name}", d.plans.pro.name) })).toBeEnabled();
+      await expect(main.getByText(d.plans.comingSoon, { exact: true })).toHaveCount(2);
     });
   }
 }

@@ -11,6 +11,7 @@ import { SocialStats } from "./SocialStats";
 import { formatNumber, formatString } from "@/lib/i18n";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
+import { useBilling } from "@/lib/billing/context";
 import { todaysQuests } from "@/lib/quests-view";
 import { questShortTitle } from "@/components/quests/quest-text";
 import { questReward } from "@/lib/quests";
@@ -24,13 +25,14 @@ const action = "inline-flex min-h-11 items-center rounded text-xs font-semibold 
 /** Saved GameContext values only: no ledger reconstruction or reward producer. */
 function OverviewHeader({ onEditProfile }: { onEditProfile: () => void }) {
   const { dict, lang } = useApp(), { gameState } = useGame(), { authState } = useAuth();
+  const { plan } = useBilling();
   const h = dict.profile.hero, next = xpForNextLevel(gameState.level);
   const title = TITLES_CATALOG.find(t => t.id === gameState.selectedTitle) || TITLES_CATALOG[0];
   return <header className="space-y-2 rounded-xl border border-line bg-s1/70 p-3" data-testid="overview-header">
     <div className={presentation.identity}>
       <h1 className={`${presentation.name} font-serif text-2xl font-bold leading-tight`} data-testid="profile-nickname">{gameState.name}</h1>
       <button type="button" data-testid="profile-settings" onClick={onEditProfile} aria-label={dict.profile.display.settings} title={dict.profile.display.settings} className={`${presentation.settings} grid shrink-0 place-items-center rounded-lg text-mu hover:bg-s2 hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi`}><Settings size={15} aria-hidden="true" /></button>
-      {authState === "authenticated" ? <Link href="/plans" className={`${action} ${presentation.tier} shrink-0 border border-line px-2`}>{gameState.plan}</Link>
+      {authState === "authenticated" ? <Link href="/plans" className={`${action} ${presentation.tier} shrink-0 border border-line px-2`}>{plan}</Link>
         : <span className={`${presentation.tier} shrink-0 rounded-md bg-vi/15 px-1.5 py-1 text-[10px] font-bold text-vi`}>{h.guest}</span>}
     </div>
     <p className="text-xs font-semibold text-vi"><span className="sr-only">{h.rank}: </span>{titleDisplayName(dict, title.id)}</p>

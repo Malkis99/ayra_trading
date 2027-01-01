@@ -29,6 +29,32 @@ function TabFromAddress({ onTab }: { onTab: (tab: MarketTab) => void }) {
   return null;
 }
 
+/** Shown when a lazy tab's code failed to load: explain and offer a manual retry. */
+function TabLoadError({ message, onRetry, retryLabel, testId }: {
+  message: string;
+  onRetry: () => void;
+  retryLabel: string;
+  testId: string;
+}) {
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      data-testid={testId}
+      className="mt-4 rounded-md border border-danger/40 bg-danger/10 p-4 text-sm text-danger"
+    >
+      <p>{message}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-1 text-xs font-semibold text-danger hover:bg-danger/20"
+      >
+        {retryLabel}
+      </button>
+    </div>
+  );
+}
+
 export default function MarketPage() {
   const { dict } = useApp();
   const t = dict.market;
@@ -41,9 +67,9 @@ export default function MarketPage() {
   const priorities = useWatchlistPriorities(prioritiesStarted);
   // the Chart, the Economy and the Watchlist come with their own code, fetched when shown or once the page is idle
   useTabWarmUp();
-  const MarketChart = useLazyTab("chart", tab === "chart");
-  const MarketEconomy = useLazyTab("economy", tab === "economy");
-  const MarketWatchlist = useLazyTab("watchlist", tab === "watchlist");
+  const { component: MarketChart, error: chartError, retry: retryChart } = useLazyTab("chart", tab === "chart");
+  const { component: MarketEconomy, error: economyError, retry: retryEconomy } = useLazyTab("economy", tab === "economy");
+  const { component: MarketWatchlist, error: watchlistError, retry: retryWatchlist } = useLazyTab("watchlist", tab === "watchlist");
   // while a section's code is on its way: its place is kept, nothing else changes
   const loading = <section className="min-h-[480px]" aria-busy="true" data-testid="market-tab-loading" />;
 
@@ -93,15 +119,48 @@ export default function MarketPage() {
             <MarketOverview onOpenChart={openChart} />
           </>
         ) : tab === "chart" ? (
-          MarketChart ? <MarketChart /> : loading
+          chartError ? (
+            <TabLoadError
+              message={t.tabLoadError}
+              onRetry={retryChart}
+              retryLabel={t.retryButton}
+              testId="market-tab-load-error"
+            />
+          ) : MarketChart ? (
+            <MarketChart />
+          ) : (
+            loading
+          )
         ) : tab === "calendar" ? (
           <MarketCalendar />
         ) : tab === "news" ? (
           <MarketNews />
         ) : tab === "economy" ? (
-          MarketEconomy ? <MarketEconomy /> : loading
+          economyError ? (
+            <TabLoadError
+              message={t.tabLoadError}
+              onRetry={retryEconomy}
+              retryLabel={t.retryButton}
+              testId="market-tab-load-error"
+            />
+          ) : MarketEconomy ? (
+            <MarketEconomy />
+          ) : (
+            loading
+          )
         ) : tab === "watchlist" ? (
-          MarketWatchlist ? <MarketWatchlist onOpenChart={openChart} priorities={priorities} /> : loading
+          watchlistError ? (
+            <TabLoadError
+              message={t.tabLoadError}
+              onRetry={retryWatchlist}
+              retryLabel={t.retryButton}
+              testId="market-tab-load-error"
+            />
+          ) : MarketWatchlist ? (
+            <MarketWatchlist onOpenChart={openChart} priorities={priorities} />
+          ) : (
+            loading
+          )
         ) : null}
       </div>
     </div>
