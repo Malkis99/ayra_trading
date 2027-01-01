@@ -11,6 +11,9 @@ const env = {
   NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${SUPABASE_PORT}`,
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "fake-anon-key",
   NEXT_PUBLIC_SITE_URL: `http://localhost:${APP_PORT}`,
+  // The isolated fake auth server may designate a synthetic admin; production never uses this override.
+  AYRA_E2E_ISOLATED_BUILD: "1",
+  AYRA_ADMIN_TEST_OWNER_EMAIL: "catalog-owner@example.com",
   AYRA_NEXT_DIST_DIR: ".next-e2e-supabase",
   // registration and «Forgot password» are tested here even while production waits for SMTP (lib/auth/capabilities.ts)
   NEXT_PUBLIC_AYRA_E2E_EMAIL_OPEN: "1",

@@ -6,6 +6,7 @@ import { render } from "@testing-library/react";
 import { Character, equipmentKey } from "./Character";
 import { getHairColorPreset, getOutfitPreset, getSkinTonePreset } from "@/lib/avatar";
 import { ITEMS } from "@/lib/items";
+import { bundledMembershipStyles } from "@/lib/billing/universe-appearance";
 
 const LOOK = { skinTone: "skin_deep", hairstyle: "hair_dreads", hairColor: "hair_cyan", outfit: "outfit_crimson" };
 
@@ -49,6 +50,16 @@ describe("Character", () => {
     expect(hoodie).not.toContain(outfit.topColor);
   });
 
+  it("renders membership colours while leaving equipment and appearance data intact", () => {
+    const { container, rerender } = render(<Character appearance={LOOK} equipment={{ Верх: 1 }} membershipStyle={bundledMembershipStyles[1]} />);
+    const svg = container.querySelector("svg")!;
+    expect(svg.getAttribute("data-membership-style")).toBe("skin.elite_gold");
+    expect(svg.getAttribute("data-equipment")).toBe("Верх:1");
+    expect(container.querySelector('[fill="#241d36"]')).not.toBeNull();
+    rerender(<Character appearance={LOOK} equipment={{ Верх: 1 }} />);
+    expect(container.querySelector("svg")?.hasAttribute("data-membership-style")).toBe(false);
+    expect(container.querySelector(`[fill="${ITEMS[1].color}"]`)).not.toBeNull();
+  });
   it("equipmentKey is stable and skips empty slots", () => {
     expect(equipmentKey({ Низ: 3, Верх: 1, Голова: undefined as unknown as number })).toBe("Верх:1,Низ:3");
   });

@@ -2,6 +2,7 @@
 
 import React from "react";
 import { ITEMS, SlotName } from "@/lib/items";
+import type { MembershipStyle } from "@/lib/billing/universe-appearance";
 import {
   AvatarAppearance,
   getSkinTonePreset,
@@ -20,6 +21,7 @@ interface FigureProps {
   back?: boolean;
   className?: string;
   rotateSlowly?: boolean;
+  membershipStyle?: MembershipStyle;
   "data-character"?: string;
   "data-equipment"?: string;
 }
@@ -33,6 +35,7 @@ export function Figure({
   back = false,
   className = "",
   rotateSlowly = false,
+  membershipStyle,
   "data-character": dataCharacter,
   "data-equipment": dataEquipment,
 }: FigureProps) {
@@ -53,9 +56,10 @@ export function Figure({
     return defaultColor;
   }
 
-  const topColor = getColor("Верх", outfitPreset.topColor);
-  const bottomColor = getColor("Низ", outfitPreset.bottomColor);
-  const shoesColor = getColor("Обувь", outfitPreset.shoesColor);
+  const style = membershipStyle?.palette;
+  const topColor = style?.top ?? getColor("Верх", outfitPreset.topColor);
+  const bottomColor = style?.bottom ?? getColor("Низ", outfitPreset.bottomColor);
+  const shoesColor = style?.shoes ?? getColor("Обувь", outfitPreset.shoesColor);
 
   function renderHair(styleId: string) {
     switch (styleId) {
@@ -137,6 +141,7 @@ export function Figure({
       xmlns="http://www.w3.org/2000/svg"
       data-character={dataCharacter}
       data-equipment={dataEquipment}
+      data-membership-style={membershipStyle?.id}
     >
       <defs>
         <style>
@@ -154,6 +159,7 @@ export function Figure({
         </style>
       </defs>
 
+      {style && <ellipse cx="50" cy="115" rx="42" ry="104" fill="none" stroke={style.accent} strokeWidth="1.3" opacity="0.65" aria-hidden="true" />}
       {/* Aura */}
       {equipment["Аура"] != null && (
         <ellipse

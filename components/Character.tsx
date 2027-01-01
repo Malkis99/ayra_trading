@@ -3,6 +3,7 @@
 import React from "react";
 import type { AvatarAppearance } from "@/lib/avatar";
 import { Figure } from "@/components/Figure";
+import type { MembershipStyle } from "@/lib/billing/universe-appearance";
 
 export type CharacterSize = "avatar" | "mini" | "card" | "preview" | "hero" | "fill";
 export type CharacterVariant = "front" | "back";
@@ -23,6 +24,7 @@ interface CharacterProps {
   size?: CharacterSize;
   variant?: CharacterVariant;
   rotateSlowly?: boolean;
+  membershipStyle?: MembershipStyle;
   className?: string;
 }
 
@@ -36,7 +38,7 @@ export function equipmentKey(equipment: Record<string, number>): string {
 }
 
 /** The one character renderer used everywhere (sidebar, top bar, Home, Profile, Wardrobe, onboarding). */
-export function Character({ appearance, equipment, size = "card", variant = "front", rotateSlowly, className }: CharacterProps) {
+export function Character({ appearance, equipment, size = "card", variant = "front", rotateSlowly, membershipStyle, className }: CharacterProps) {
   const { width, height } = SIZES[size];
   return (
     <Figure
@@ -46,6 +48,7 @@ export function Character({ appearance, equipment, size = "card", variant = "fro
       height={height}
       back={variant === "back"}
       rotateSlowly={rotateSlowly}
+      membershipStyle={membershipStyle}
       className={className}
       data-character={`${appearance.skinTone} ${appearance.hairstyle} ${appearance.hairColor} ${appearance.outfit}`}
       data-equipment={equipmentKey(equipment)}
