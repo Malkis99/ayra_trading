@@ -626,7 +626,6 @@ export type ReportSliceType =
   | "entryHour"
   | "direction"
   | "emotionBefore"
-  | 
   | "mistake"
   | "executionRating"
   | "account";
