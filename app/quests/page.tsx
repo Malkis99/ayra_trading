@@ -32,6 +32,7 @@ import { PathMain, PathRail } from "@/components/quests/PersonalPath";
 import { HUB_TABS, HubColumns, HubTabs, parseHubTab, type HubTab } from "@/components/quests/HubLayout";
 import { questTitle } from "@/components/quests/quest-text";
 import { EconomyNotice } from "@/components/quests/EconomyNotice";
+import { MembershipCampaigns } from "@/components/quests/MembershipCampaigns";
 
 /** Quest Hub (docs/quest-hub-plan.md): the profile strip, four top-level tabs that switch the page, two columns. */
 export default function QuestsPage() {
@@ -331,7 +332,7 @@ export default function QuestsPage() {
         </>
       ),
     },
-    path: { main: <PathMain journal={pathJournal} />, rail: <PathRail /> },
+    path: { main: <><PathMain journal={pathJournal} /><MembershipCampaigns /></>, rail: <PathRail /> },
   };
 
   return (

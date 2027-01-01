@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // Shared by the global modals (components/lazy-modals.ts) and the Market's sections (components/market/lazy-tabs.ts):
 // code that is not part of a page's first load, fetched when it is wanted or once the page is idle.
@@ -30,7 +30,7 @@ export const MARKET_WARM_UP_DELAY_MS = 2000;
 export function useLazyComponent<T>(load: () => Promise<T>, wanted: boolean): T | null {
   const [component, setComponent] = useState<T | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const tries = useRef(0); // left from the last return of the network
+  const tries = useRef(0);
   useEffect(() => {
     if (!wanted || component) return;
     let live = true, failed = false;
@@ -60,8 +60,71 @@ export function useLazyComponent<T>(load: () => Promise<T>, wanted: boolean): T 
   return component;
 }
 
+/**
+ * Similar to useLazyComponent but exposes error state and a manual retry function.
+ * Returns `component` when loaded, `error` true if the last fetch failed, and a `retry` function to try again.
+ * A failed fetch is also retried automatically when the network comes back online.
+ */
+export function useLazyComponentWithRetry<T>(
+  load: () => Promise<T>,
+  wanted: boolean
+): { component: T | null; error: boolean; retry: () => void } {
+  const [component, setComponent] = useState<T | null>(null);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const tries = useRef(0);
+
+  const retry = useCallback(() => {
+    tries.current = TRIES_PER_RETURN;
+    setError(false);
+    setAttempt((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!wanted || component) return;
+    let live = true;
+    let failed = false;
+
+    // Reset error when attempting a new load
+    setError(false);
+
+    const online = () => {
+      tries.current = TRIES_PER_RETURN;
+      if (failed) retry();
+    };
+    window.addEventListener("online", online);
+    load().then(
+      (c) => {
+        if (live) {
+          setComponent(() => c);
+          setError(false);
+        }
+      },
+      () => {
+        if (!live) return;
+        if (tries.current > 0) {
+          tries.current--;
+          setAttempt((n) => n + 1);
+        } else {
+          failed = true;
+          setError(true);
+        }
+      }
+    );
+
+    return () => {
+      live = false;
+      window.removeEventListener("online", online);
+    };
+  }, [load, wanted, component, attempt, retry]);
+
+  return { component, error, retry };
+}
+
 /** Runs `warm` once the page is idle, after `delayMs` (0: from the start). */
 export function useIdleWarmUp(warm: () => void, delayMs: number) {
+  // Existing implementation unchanged
+
   useEffect(() => {
     let idle: number | null = null;
     let timer: number | null = null;

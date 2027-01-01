@@ -4,6 +4,7 @@ import React, { useRef, useState } from "react";
 import { useGame } from "@/lib/game-context";
 import { useApp } from "@/lib/context";
 import { Character } from "@/components/Character";
+import { MembershipAppearancePicker, useMembershipAppearance } from "@/components/profile/MembershipAppearance";
 import { cn } from "@/components/ui/cn";
 import { SlotName, ITEMS, FRAMES, SLOT_KEY_MAP, LEFT_SLOTS, RIGHT_SLOTS } from "@/lib/items";
 import { formatString } from "@/lib/i18n";
@@ -83,6 +84,7 @@ export function CharacterStage({ appearance, onSlotClick, selectedSlot }: Charac
   const { gameState, effectiveEquipment, updateAvatarAppearance } = useGame();
   const { dict, showToast } = useApp();
   const st = dict.profile.stage;
+  const membership = useMembershipAppearance();
   const reduced = usePrefersReducedMotion();
   const slotNames = dict.slots as unknown as Record<string, string>;
   const itemNames = dict.items as unknown as Record<string, string>;
@@ -246,10 +248,10 @@ export function CharacterStage({ appearance, onSlotClick, selectedSlot }: Charac
                   style={{ transformStyle: "preserve-3d", transform: `rotateY(${ry}deg)` }}
                 >
                   <div className="absolute inset-0" style={{ backfaceVisibility: "hidden" }}>
-                    <Character appearance={appearance} equipment={effectiveEquipment} size="fill" className="h-full w-full" />
+                    <Character appearance={appearance} equipment={effectiveEquipment} membershipStyle={membership.style} size="fill" className="h-full w-full" />
                   </div>
                   <div className="absolute inset-0" style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}>
-                    <Character appearance={appearance} equipment={effectiveEquipment} size="fill" variant="back" className="h-full w-full" />
+                    <Character appearance={appearance} equipment={effectiveEquipment} membershipStyle={membership.style} size="fill" variant="back" className="h-full w-full" />
                   </div>
                 </div>
               </div>
@@ -322,6 +324,7 @@ export function CharacterStage({ appearance, onSlotClick, selectedSlot }: Charac
           })}
         </div>
       </div>
+      <MembershipAppearancePicker {...membership} />
     </section>
   );
 }

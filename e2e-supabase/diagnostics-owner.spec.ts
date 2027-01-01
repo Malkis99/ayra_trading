@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { completeOnboarding } from "../e2e/helpers/onboarding";
 import { signIn } from "../e2e/helpers/auth";
 
-const FAKE_SUPABASE = "http://127.0.0.1:54329";
+const FAKE_SUPABASE = `http://127.0.0.1:${process.env.FAKE_SUPABASE_PORT || "54329"}`;
 
 // «Diagnostics» only for the owner: app_metadata.ayra_role = "owner" (set on the server by SQL, never by the user).
 // The fake server stands in for the owner's SQL with /__test/app-role.

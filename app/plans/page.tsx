@@ -2,13 +2,13 @@
 
 import React from "react";
 import { useApp } from "@/lib/context";
-import { useGame } from "@/lib/game-context";
+import { useBilling } from "@/lib/billing/context";
 import { Check } from "lucide-react";
-import { formatString } from "@/lib/i18n";
+import { CreemTestPanel } from "@/components/billing/CreemTestPanel";
 
 export default function PlansPage() {
-  const { dict, showToast } = useApp();
-  const { gameState, setPlan } = useGame();
+  const { dict } = useApp();
+  const { plan, status, creemTestEnabled } = useBilling();
 
   const plans = [
     {
@@ -52,13 +52,6 @@ export default function PlansPage() {
     },
   ];
 
-  const handleSelectPlan = (planId: "Free" | "Pro" | "Elite") => {
-    if (gameState.plan === planId) return;
-    setPlan(planId);
-    const plan = plans.find((pl) => pl.id === planId);
-    showToast(formatString(dict.plans.selectedToast, { name: plan?.name ?? planId }));
-  };
-
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Header */}
@@ -69,12 +62,13 @@ export default function PlansPage() {
         <p className="text-xs text-mu max-w-2xl mx-auto">
           {dict.plans.subtitle}
         </p>
+        {status !== "ready" && <p role="status" className="text-xs text-mu">{status === "loading" ? dict.plans.checking : dict.plans.unavailable}</p>}
       </div>
-
+      {creemTestEnabled && <CreemTestPanel />}
       {/* Cards Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {plans.map((p) => {
-          const isCurrent = gameState.plan === p.id;
+          const isCurrent = plan === p.id;
           return (
             <div
               key={p.id}
@@ -115,12 +109,7 @@ export default function PlansPage() {
 
               {!isCurrent && (
                 <div className="pt-2">
-                  <button
-                    onClick={() => handleSelectPlan(p.id)}
-                    className="w-full btn text-xs py-2"
-                  >
-                    {formatString(dict.plans.selectPlan, { name: p.name })}
-                  </button>
+                  <p className="text-xs text-mu">{dict.plans.comingSoon}</p>
                 </div>
               )}
             </div>

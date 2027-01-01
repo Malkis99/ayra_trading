@@ -8,9 +8,11 @@ import { Search, Plus, Bell, LogIn, LogOut } from "lucide-react";
 import { NotificationCenter } from "@/components/notifications/NotificationCenter";
 import { useUnreadCount } from "@/lib/notifications/use-notifications";
 import { useAuth } from "@/lib/auth/auth-context";
+import { useAdminAccess } from "@/lib/admin/use-access";
 import { useSignOutOnce } from "@/lib/auth/use-sign-out-once";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
+import { useBilling } from "@/lib/billing/context";
 import { Character } from "@/components/Character";
 import { CoinsChip } from "@/components/CoinsChip";
 import { SyncBadge } from "@/components/SyncBadge";
@@ -30,7 +32,9 @@ export function Topbar() {
   } = useApp();
 
   const { gameState } = useGame();
+  const { plan } = useBilling();
   const { isPublicVisitor, authState, isConfigured, user } = useAuth();
+  const admin = useAdminAccess();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notificationTrigger = useRef<HTMLButtonElement>(null);
   const notificationAnchor = useRef<HTMLSpanElement>(null);
@@ -135,7 +139,7 @@ export function Topbar() {
             href="/plans"
             className="rounded-xl border border-go bg-go/10 px-2 py-1 text-xs font-semibold text-go transition-colors hover:bg-go/20 flex-none sm:px-3"
           >
-            ★ {gameState.plan}
+            ★ {plan}
           </Link>
         </>
       ) : (
@@ -223,6 +227,7 @@ export function Topbar() {
             >
               {dict.nav.settings}
             </Link>
+            {admin.allowed && <Link href="/admin" onClick={() => setProfileMenuOpen(false)} className="flex min-h-[44px] items-center rounded-lg px-3 text-xs text-tx hover:bg-s2">{dict.admin.title}</Link>}
             {/* SETTINGS 2.0: the phone's «Sign out» — the usual sign-out (it used to show only a toast) */}
             {signOut.shown && (
               <>

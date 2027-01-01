@@ -180,3 +180,122 @@ for (const lang of ["ru", "en"] as const) {
     }
   });
 }
+test("unknown tab redirects to knowledge map", async ({ page }) => {
+  await visitor(page, "ru");
+  await page.goto("/academy");
+  // The dictionary really is RU here, so a silent language switch cannot hide behind id-only checks.
+  await expect(page.getByRole("tab")).toHaveText(["Знания", "Практика", "Прогресс", "Бэктест"]);
+  // Every Object.prototype member is included: a plain-object lookup would resolve inherited names.
+  const unknownTabs = [...new Set([...Object.getOwnPropertyNames(Object.prototype), "unknown"])];
+  await expect(unknownTabs).toContain("constructor");
+  await expect(unknownTabs).toContain("hasOwnProperty");
+  await expect(unknownTabs).toContain("unknown");
+  for (const tab of unknownTabs) {
+    await page.goto(`/academy?tab=${tab}`);
+    await page.waitForURL(/tab=knowledge/);
+    const url = new URL(page.url());
+    expect(url.searchParams.get("tab"), tab).toBe("knowledge");
+    // Exactly one tab is selected, and it is Knowledge.
+    const selected = page.locator('[role="tab"][aria-selected="true"]');
+    await expect(selected, tab).toHaveCount(1);
+    await expect(page.getByRole("tab", { selected: true }), tab).toHaveCount(1);
+    await expect(page.getByRole("tab", { selected: true }), tab).toHaveText("Знания");
+    await expect(page.locator("#academy-tab-knowledge"), tab).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#academy-tab-knowledge"), tab).toHaveAttribute("aria-controls", "academy-panel-knowledge");
+    for (const id of ["knowledge", "practice", "progress", "backtests"]) {
+      await expect(page.locator(`#academy-tab-${id}`), `${tab} ${id}`).toHaveAttribute("aria-selected", id === "knowledge" ? "true" : "false");
+      await expect(page.locator(`#academy-tab-${id}`), `${tab} ${id}`).toHaveAttribute("aria-controls", `academy-panel-${id}`);
+    }
+    // The Knowledge map is actually rendered with its six directions.
+    await expect(page.locator("#academy-panel-knowledge"), tab).toBeVisible();
+    await expect(page.locator("#academy-panel-knowledge"), tab).toHaveAttribute("aria-labelledby", "academy-tab-knowledge");
+    await expect(page.getByRole("tabpanel"), tab).toHaveCount(1);
+    await expect(page.getByTestId("academy-knowledge"), tab).toBeVisible();
+    await expect(page.getByTestId("academy-directions").getByRole("link"), tab).toHaveCount(6);
+    await expect(page.getByRole("searchbox", { name: "Поиск по темам" }), tab).toBeVisible();
+    await expect(page.getByRole("tab"), tab).toHaveCount(4);
+    // No other section's panel is rendered.
+    for (const id of ["knowledge", "practice", "progress", "backtests"]) {
+      await expect(page.locator(`#academy-panel-${id}`), `${tab} ${id}`).toHaveCount(id === "knowledge" ? 1 : 0);
+    }
+  }
+});
+
+test("addresses from the task open the knowledge map (or stay) with the correct selected tab", async ({ page }) => {
+  await visitor(page, "ru");
+  // The six addresses from the task: unknown ones open Knowledge, legacy/known ones stay as-is.
+  const cases: Array<{ query: string | null; active: string; urlContains: RegExp; label: string }> = [
+    { query: null, active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "courses", active: "knowledge", urlContains: /tab=courses$/, label: "Знания" },
+    { query: "constructor", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "__proto__", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "toString", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "unknown", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "knowledge", active: "knowledge", urlContains: /tab=knowledge$/, label: "Знания" },
+    { query: "practice", active: "practice", urlContains: /tab=practice$/, label: "Практика" },
+    { query: "progress", active: "progress", urlContains: /tab=progress$/, label: "Прогресс" },
+    { query: "backtests", active: "backtests", urlContains: /tab=backtests$/, label: "Бэктест" },
+  ];
+  expect(cases.map((c) => c.query)).toEqual([null, "courses", "constructor", "__proto__", "toString", "unknown", "knowledge", "practice", "progress", "backtests"]);
+  for (const { query, active, urlContains, label } of cases) {
+    const url = query === null ? "/academy" : `/academy?tab=${query}`;
+    const name = query === null ? "/academy" : query;
+    await page.goto(url);
+    await expect(page).toHaveURL(urlContains);
+    const selected = page.locator('[role="tab"][aria-selected="true"]');
+    await expect(selected, name).toHaveCount(1);
+    await expect(page.getByRole("tab", { selected: true }), name).toHaveText(label);
+    await expect(page.locator("#academy-panel-" + active), name).toBeVisible();
+    await expect(page.getByRole("tabpanel"), name).toHaveCount(1);
+    await expect(page.getByRole("tab"), name).toHaveCount(4);
+  }
+});
+
+test("known tabs stay in URL and show correct content", async ({ page }) => {
+  await visitor(page, "ru");
+  await page.goto("/academy");
+  await expect(page.getByRole("tab")).toHaveText(["Знания", "Практика", "Прогресс", "Бэктест"]);
+  const tabIds = ["knowledge", "practice", "progress", "backtests"] as const;
+  const cases: Array<{ query: string; active: (typeof tabIds)[number]; label: string }> = [
+    { query: "knowledge", active: "knowledge", label: "Знания" },
+    { query: "practice", active: "practice", label: "Практика" },
+    { query: "progress", active: "progress", label: "Прогресс" },
+    { query: "backtests", active: "backtests", label: "Бэктест" },
+    { query: "courses", active: "knowledge", label: "Знания" },
+  ];
+  expect(cases.map((c) => c.query)).toEqual(["knowledge", "practice", "progress", "backtests", "courses"]);
+  for (const { query, active, label } of cases) {
+    await page.goto(`/academy?tab=${query}`);
+    await expect(page).toHaveURL(new RegExp(`[?&]tab=${query}$`));
+    const selected = page.locator('[role="tab"][aria-selected="true"]');
+    await expect(selected, query).toHaveCount(1);
+    await expect(page.getByRole("tab", { selected: true }), query).toHaveCount(1);
+    await expect(page.getByRole("tab", { selected: true }), query).toHaveText(label);
+    for (const id of tabIds) {
+      await expect(page.locator(`#academy-tab-${id}`), `${query} ${id}`).toHaveAttribute("aria-selected", id === active ? "true" : "false");
+      await expect(page.locator(`#academy-tab-${id}`), `${query} ${id}`).toHaveAttribute("aria-controls", `academy-panel-${id}`);
+    }
+    const panel = page.getByRole("tabpanel");
+    await expect(panel, query).toHaveCount(1);
+    await expect(panel, query).toHaveAttribute("id", `academy-panel-${active}`);
+    await expect(panel, query).toHaveAttribute("aria-labelledby", `academy-tab-${active}`);
+    await expect(page.locator(`#academy-panel-${active}`), query).toBeVisible();
+    for (const id of tabIds) {
+      await expect(page.locator(`#academy-panel-${id}`), `${query} ${id}`).toHaveCount(id === active ? 1 : 0);
+    }
+    if (active === "knowledge") {
+      await expect(page.getByTestId("academy-knowledge"), query).toBeVisible();
+      await expect(page.getByTestId("academy-directions").getByRole("link"), query).toHaveCount(6);
+      await expect(page.getByRole("searchbox", { name: "Поиск по темам" }), query).toBeVisible();
+    } else if (active === "practice") {
+      await expect(page.getByTestId("academy-practice"), query).toBeVisible();
+      await expect(page.getByRole("tabpanel").getByTestId("academy-practice-row"), query).toHaveCount(12);
+    } else if (active === "progress") {
+      await expect(page.getByTestId("academy-progress"), query).toBeVisible();
+      await expect(panel, query).toContainText("Прогресса пока нет");
+      await expect(panel, query).not.toContainText(/\d/);
+    } else {
+      await expect(panel, query).toContainText("в разработке");
+    }
+  }
+});

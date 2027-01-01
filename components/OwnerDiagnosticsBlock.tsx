@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useRef } from "react";
+import Link from "next/link";
+import { useAdminAccess } from "@/lib/admin/use-access";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useApp } from "@/lib/context";
 import { AppStorage } from "@/lib/storage";
@@ -13,8 +15,10 @@ export function canSeeDiagnostics(user: { isOwner?: boolean } | null | undefined
 
 export function OwnerDiagnosticsBlock() {
   const { user } = useAuth();
+  const { dict } = useApp();
+  const admin = useAdminAccess();
   if (!canSeeDiagnostics(user)) return null;
-  return <DiagnosticsBlock />;
+  return <><DiagnosticsBlock />{admin.allowed && <Link href="/admin" className="inline-flex min-h-[44px] items-center rounded-lg border border-line px-3 text-xs text-tx">{dict.admin.title}</Link>}</>;
 }
 
 /** The diagnostics themselves (no gate): auth state, space, route reason, version — no personal data or tokens. */
