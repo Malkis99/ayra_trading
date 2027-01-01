@@ -2225,6 +2225,8 @@ recover: "Recover local draft",
       economy: "Economy",
       watchlist: "Watchlist",
     },
+    tabLoadError: "Failed to load section. Check your internet connection and try again.",
+    retryButton: "Retry load",
     sync: {
       on: "In your account · updated at {time}",
       onNoTime: "In your account",
