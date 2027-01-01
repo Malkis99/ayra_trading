@@ -10,7 +10,7 @@ export function verifyCreemTestEvent(raw: string, signature: string | null, secr
   if (!timingSafeEqual(expected, received)) return null;
   try {
     const event = JSON.parse(raw) as CreemTestEvent;
-    if (!/^evt_[A-Za-z0-9_-]+$/.test(event.id) || typeof event.eventType !== "string" || !Number.isSafeInteger(event.created_at) || !event.object || typeof event.object !== "object") return null;
+    if (typeof event.id !== "string" || !/^evt_[A-Za-z0-9_-]+$/.test(event.id) || typeof event.eventType !== "string" || !Number.isSafeInteger(event.created_at) || !event.object || typeof event.object !== "object" || Array.isArray(event.object)) return null;
     if (event.object.mode !== "test" && event.object.mode !== "sandbox") return null;
     return event;
   } catch { return null; }
