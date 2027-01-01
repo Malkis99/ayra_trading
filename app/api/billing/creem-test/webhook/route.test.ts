@@ -17,7 +17,7 @@ beforeEach(() => {
   handleTestEvent.mockReset();
   handleTestEvent.mockResolvedValue(undefined);
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("sandbox webhook delivery", () => {
   it("accepts only a signed test event and calls reconciliation", async () => {
