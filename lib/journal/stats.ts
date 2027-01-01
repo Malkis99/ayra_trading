@@ -626,7 +626,6 @@ export type ReportSliceType =
   | "entryHour"
   | "direction"
   | "emotionBefore"
-  | "emotionAfter"
   | "mistake"
   | "executionRating"
   | "account";
@@ -710,9 +709,6 @@ export function calculateReportSlice(
         keys = [trade.direction];
         break;
       case "emotionBefore":
-        keys = trade.emotions && trade.emotions.length > 0 ? trade.emotions : ["none"];
-        break;
-      case "emotionAfter":
         keys = trade.emotions && trade.emotions.length > 0 ? trade.emotions : ["none"];
         break;
       case "mistake":
