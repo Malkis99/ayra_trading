@@ -11,6 +11,7 @@ import { addDaysToKey } from "@/lib/day-key";
 import { evidenceOf, evidenceStable, parseShadowRequest, serverGameDay, serverZone, shadowValidate, type CloudRow, type ServerDayView, type ShadowTable } from "@/lib/missions-shadow";
 import { SHADOW_FP_ALGO, recordFingerprint } from "./fingerprint";
 import type { RateLimiter } from "./rate-limit";
+import { readCapped } from "./request-body";
 
 /** PLACEHOLDER (owner decision): 20 checks a minute per account and server instance. */
 export const SHADOW_RATE = { limit: 20, windowMs: 60_000 };
@@ -75,11 +76,11 @@ export async function handleMissionShadow(req: Request, deps: ShadowDeps): Promi
   const limit = deps.limiter.take(user.id, deps.now().getTime());
   if (!limit.ok) return reply(429, { error: "rate_limited" }, { "Retry-After": String(limit.retryAfterSec) });
 
-  const text = await req.text();
-  if (new TextEncoder().encode(text).length > SHADOW_MAX_BODY_BYTES) return reply(413, { error: "too_large" });
+  const read = await readCapped(req, SHADOW_MAX_BODY_BYTES);
+  if (!read.ok) return read.http as ShadowHttp;
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = read.text ? JSON.parse(read.text) : {};
   } catch {
     return reply(400, { error: "bad_request" });
   }
