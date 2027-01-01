@@ -66,12 +66,11 @@ function validCheckout(checkout: Json, config: TestConfig, order: TestOrder) {
     && id(checkout.product) === config.products[order.plan] && checkout.units === 1;
 }
 
-export async function startTestCheckout(config: TestConfig, plan: PaidPlan, userId: string) {
+export async function startTestCheckout(config: TestConfig, plan: PaidPlan, userId: string, requestId = randomUUID()) {
   const productId = config.products[plan];
   const product = await request(config, `products?product_id=${encodeURIComponent(productId)}`);
   if (!testMode(product) || product.id !== productId || product.price !== testPrices[plan] || product.currency !== "USD"
     || product.billing_type !== "recurring" || product.billing_period !== "every-month" || product.status !== "active") throw Error("Test product mismatch");
-  const requestId = randomUUID();
   const checkout = await request(config, "checkouts", {
     request_id: requestId, product_id: productId, units: 1,
     customer: { email: "ayra-sandbox@example.com" },
@@ -88,11 +87,12 @@ export async function getTestCheckout(config: TestConfig, order: TestOrder) {
   return checkout;
 }
 
-export async function readTestPayment(config: TestConfig, order: TestOrder) {
+export async function readTestPayment(config: TestConfig, order: TestOrder, eventTransaction?: string) {
+  const observedAt = new Date().toISOString();
   const checkout = await getTestCheckout(config, order);
   const payment = object(checkout.order);
   const subscriptionId = id(checkout.subscription), customerId = id(checkout.customer);
-  if (checkout.status !== "completed") return { status: "pending" as const, paidThrough: null, customerId: null };
+  if (checkout.status !== "completed") return { status: ["expired", "canceled"].includes(String(checkout.status)) ? "inactive" as const : "pending" as const, paidThrough: null, customerId: null, subscriptionId: null, observedAt, transactions: [], latestId: null };
   if (payment.currency !== "USD" || payment.amount !== testPrices[order.plan]
     || typeof payment.amount_paid !== "number" || payment.amount_paid < testPrices[order.plan]
     || typeof subscriptionId !== "string" || !/^sub_[A-Za-z0-9]+$/.test(subscriptionId)
@@ -109,9 +109,25 @@ export async function readTestPayment(config: TestConfig, order: TestOrder) {
     && typeof latest.amount_paid === "number" && latest.amount_paid >= testPrices[order.plan]
     && (latest.refunded_amount === null || latest.refunded_amount === 0)
     && typeof latest.period_end === "number" && latest.period_end > Date.now();
-  // This result is a test display only. A live entitlement requires an idempotent payment ledger and verified webhook.
+  const normalize = (tx: Json) => {
+    if (!testMode(tx) || typeof tx.id !== "string" || !/^tran_[A-Za-z0-9]+$/.test(tx.id)
+      || tx.subscription !== subscriptionId || tx.customer !== customerId || tx.currency !== "USD"
+      || !Number.isSafeInteger(tx.amount_paid) || Number(tx.amount_paid) < 0
+      || (tx.refunded_amount != null && (!Number.isSafeInteger(tx.refunded_amount) || Number(tx.refunded_amount) < 0))
+      || typeof tx.status !== "string" || !Number.isSafeInteger(tx.period_end)) throw Error("Transaction mismatch");
+    return { id: tx.id, amountPaid: Number(tx.amount_paid), refundedAmount: Number(tx.refunded_amount ?? 0),
+      status: tx.status, periodEnd: new Date(Number(tx.period_end)).toISOString() };
+  };
+  const transactions = latest.id ? [normalize(latest)] : [];
+  if (eventTransaction && eventTransaction !== latest.id) {
+    if (!/^tran_[A-Za-z0-9]+$/.test(eventTransaction)) throw Error("Invalid transaction");
+    const historical = await request(config, `transactions?transaction_id=${encodeURIComponent(eventTransaction)}`);
+    if (historical.id !== eventTransaction) throw Error("Transaction identity mismatch");
+    transactions.push(normalize(historical));
+  }
+  // Sandbox display and ledger never grant live entitlements.
   const active = paid && ["active", "scheduled_cancel"].includes(String(subscription.status)) && paidThrough !== null && Date.parse(paidThrough) > Date.now();
-  return { status: active ? (subscription.status === "scheduled_cancel" ? "ending" as const : "confirmed" as const) : "inactive" as const, paidThrough, customerId };
+  return { status: active ? (subscription.status === "scheduled_cancel" ? "ending" as const : "confirmed" as const) : "inactive" as const, paidThrough, customerId, subscriptionId, observedAt, transactions, latestId: typeof latest.id === "string" ? latest.id : null };
 }
 
 export async function openTestPortal(config: TestConfig, order: TestOrder) {
