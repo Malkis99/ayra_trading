@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { effectivePlan, type Subscription } from "@/lib/billing/entitlement";
+import { testConfig } from "@/lib/billing/creem-test";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,8 @@ export async function GET() {
       .select("plan,status,paid_through").eq("user_id", user.id).maybeSingle();
     if (error) return reply({ error: "unavailable" }, 503);
     const subscription = data as Subscription | null;
-    return reply({ userId: user.id, plan: effectivePlan(subscription), subscription });
+    const creemTestEnabled = testConfig()?.userId === user.id;
+    return reply({ userId: user.id, plan: effectivePlan(subscription), subscription, ...(creemTestEnabled ? { creemTestEnabled: true } : {}) });
   } catch {
     return reply({ error: "unavailable" }, 503);
   }

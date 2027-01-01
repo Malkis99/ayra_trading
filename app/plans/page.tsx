@@ -4,10 +4,11 @@ import React from "react";
 import { useApp } from "@/lib/context";
 import { useBilling } from "@/lib/billing/context";
 import { Check } from "lucide-react";
+import { CreemTestPanel } from "@/components/billing/CreemTestPanel";
 
 export default function PlansPage() {
   const { dict } = useApp();
-  const { plan, status } = useBilling();
+  const { plan, status, creemTestEnabled } = useBilling();
 
   const plans = [
     {
@@ -63,7 +64,7 @@ export default function PlansPage() {
         </p>
         {status !== "ready" && <p role="status" className="text-xs text-mu">{status === "loading" ? dict.plans.checking : dict.plans.unavailable}</p>}
       </div>
-
+      {creemTestEnabled && <CreemTestPanel />}
       {/* Cards Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {plans.map((p) => {
