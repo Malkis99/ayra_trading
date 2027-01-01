@@ -40,4 +40,13 @@ describe("sameSecret", () => {
     expect(sameSecret("\u043f\u0430\u0440\u043e\u043b\u044c", "\u043f\u043e\u0440\u043e\u043b\u044c")).toBe(false);
     expect(sameSecret("\u043f\u0430\u0440\u043e\u043b\u044c", "\u043f\u0430\u0440\u043e\u043b\u044c")).toBe(true);
   });
+
+  it("hashes UTF-8, not UTF-16 code units: unpaired surrogates both become U+FFFD", () => {
+    // Node's UTF-8 encoder turns an unpaired surrogate into U+FFFD, so these three inputs hash the same.
+    // Under a UTF-16 (utf16le/ucs2) encoding each code unit stays separate and this would return false.
+    expect(sameSecret("\uD800", "\uD801")).toBe(true);
+    expect(sameSecret("\uD800", "\uFFFD")).toBe(true);
+    // A valid surrogate pair (real astral character) still differs from its unpaired half.
+    expect(sameSecret("\uD83D\uDD10", "\uD83D")).toBe(false);
+  });
 });
