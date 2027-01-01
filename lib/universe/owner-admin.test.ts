@@ -6,7 +6,7 @@ vi.mock("@supabase/supabase-js", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: vi.fn() }));
 const session = vi.mocked(createSupabaseServerClient), service = vi.mocked(createClient);
 function configure() {
-  vi.stubEnv("AYRA_UNIVERSE_ADMIN_ENABLED", "1"); vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co"); vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-test"); vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-test"); vi.stubEnv("AYRA_UNIVERSE_ADMIN_ORIGIN", "https://ayra.test");
+  vi.stubEnv("AYRA_ADMIN_TEST_OWNER_EMAIL", "catalog-owner@example.com"); vi.stubEnv("AYRA_UNIVERSE_ADMIN_ENABLED", "1"); vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co"); vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-test"); vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-test"); vi.stubEnv("AYRA_UNIVERSE_ADMIN_ORIGIN", "https://ayra.test");
 }
 function user(value: object | null) { session.mockReturnValue({ auth: { getUser: vi.fn().mockResolvedValue({ data: { user: value }, error: null }) } } as unknown as ReturnType<typeof createSupabaseServerClient>); }
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
@@ -18,7 +18,7 @@ describe("owner authorization", () => {
     expect(service).not.toHaveBeenCalled();
   });
   it("uses only verified owner identity and a server-only service client", async () => {
-    configure(); user({ id: "verified-owner", app_metadata: { ayra_role: "owner" } });
+    configure(); user({ id: "verified-owner", email: "catalog-owner@example.com", email_confirmed_at: "2027-01-01T00:00:00Z", app_metadata: { ayra_role: "owner" } });
     expect(await universeOwnerContext()).toMatchObject({ ok: true, actor: "verified-owner" });
     expect(service).toHaveBeenCalledWith("https://example.supabase.co", "service-test", expect.any(Object));
   });

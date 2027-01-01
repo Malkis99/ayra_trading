@@ -4,5 +4,5 @@ export type CatalogEntry = { id: string; revision: number; kind: CatalogKind; fe
 export function validateContentEntry(entry: unknown): CatalogEntry;
 export function validateCatalog(manifest: unknown): CatalogEntry[];
 
-export const catalogKinds: readonly CatalogKind[];
+export declare const catalogKinds: readonly CatalogKind[];
 export function featuresForKind(kind: CatalogKind): import("../billing/features").BillingFeature[];

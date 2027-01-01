@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Modal } from "@/components/ui";
-import { useAuth } from "@/lib/auth/auth-context";
+import { useAdminAccess } from "@/lib/admin/use-access";
 import { useApp } from "@/lib/context";
 import { billingFeatures } from "@/lib/billing/features";
 import { catalogKinds, featuresForKind, validateCatalog, type CatalogEntry, type CatalogKind } from "@/lib/universe/catalog.mjs";
@@ -79,9 +79,8 @@ function CatalogEditor({ save, busy, edit }: { save: (manifest: object) => Promi
 }
 
 export default function UniverseAdminPage() {
-  const { user, authState, isSpaceReady } = useAuth(); const { dict, lang } = useApp(); const t = dict.universeAdmin;
-  const owner = authState === "authenticated" && isSpaceReady && !!user?.isOwner;
-  const ownerId = owner ? user?.id : undefined;
+  const access = useAdminAccess(); const { dict, lang } = useApp(); const t = dict.universeAdmin;
+  const owner = access.allowed; const ownerId = owner ? access.userId : undefined;
   const [rows, setRows] = useState<Row[]>([]); const [hasMore, setHasMore] = useState(false); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState("");
   const [edit, setEdit] = useState<CatalogEntry | null>(null); const [confirm, setConfirm] = useState<{ row: Row; action: "publish" | "retire" } | null>(null);
   const [loaded, setLoaded] = useState(false); const generation = useRef(0); const mutation = useRef<symbol | null>(null);
@@ -109,10 +108,10 @@ export default function UniverseAdminPage() {
     } catch (error) { if (request === generation.current) setNotice(error instanceof Error ? error.message : "unavailable"); return false; }
     finally { if (mutation.current === token) { mutation.current = null; setBusy(false); } }
   }
-  if (!owner) return <div className="card mx-auto max-w-xl"><h1 className="text-lg font-semibold">{t.title}</h1><p className="text-sm text-mu">{authState === "loading" ? t.loading : t.forbidden}</p></div>;
+  if (!owner) return <div className="card mx-auto max-w-xl"><h1 className="text-lg font-semibold">{t.title}</h1><p className="text-sm text-mu">{access.loading ? t.loading : t.forbidden}</p></div>;
   const message = notice === "saved" ? t.saved : (t as unknown as Record<string, unknown>)[notice];
   return <div className="mx-auto max-w-6xl space-y-4">
-    <header className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-2xl font-semibold text-tx">{t.title}</h1><Link href="/settings" className={button}>{dict.nav.settings}</Link></header>
+    <header className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-2xl font-semibold text-tx">{t.title}</h1><Link href="/admin" className={button}>{dict.admin.title}</Link></header>
     {notice && <p role="status" className="rounded-lg border border-line p-3 text-sm">{typeof message === "string" ? message : t.unavailable}</p>}
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
       {loaded ? <CatalogEditor key={ownerId} save={manifest => mutate({ action: "import", manifest })} busy={busy} edit={edit} /> : <div className="card text-sm text-mu">{notice ? t.unavailable : t.loading}</div>}

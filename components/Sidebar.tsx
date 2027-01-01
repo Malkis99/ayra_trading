@@ -13,12 +13,14 @@ import {
   GraduationCap,
   Settings,
   HelpCircle,
+  ShieldCheck,
   LogIn,
   LogOut,
 } from "lucide-react";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
 import { useAuth } from "@/lib/auth/auth-context";
+import { useAdminAccess } from "@/lib/admin/use-access";
 import { useSignOutOnce } from "@/lib/auth/use-sign-out-once";
 import { Character } from "@/components/Character";
 import { xpForNextLevel } from "@/lib/game";
@@ -30,6 +32,7 @@ export function Sidebar() {
   const { dict } = useApp();
   const { gameState } = useGame();
   const { isGuest, isPublicVisitor } = useAuth();
+  const admin = useAdminAccess();
   // SETTINGS 2.0: «Sign out» is the last item of the sidebar (signed-in accounts only)
   const signOut = useSignOutOnce();
   const footerLink = (active: boolean) =>
@@ -170,6 +173,7 @@ export function Sidebar() {
 
         {/* Settings & Help */}
         <div className="flex flex-col gap-0.5 text-xs text-mu">
+          {admin.allowed && <Link href="/admin" aria-current={pathname.startsWith("/admin") ? "page" : undefined} className={footerLink(pathname.startsWith("/admin"))}><ShieldCheck size={15} aria-hidden="true" /><span>{dict.admin.title}</span></Link>}
           <Link
             href="/settings"
             aria-current={pathname.startsWith("/settings") ? "page" : undefined}

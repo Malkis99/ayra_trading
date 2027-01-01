@@ -5,7 +5,7 @@ import UniverseAdminPage from "./page";
 import { ru } from "@/lib/i18n/dictionaries/ru";
 import seed from "@/content/universe/catalog.json";
 const auth = vi.hoisted(() => ({ user: { id: "verified-owner", isOwner: true }, authState: "authenticated", isSpaceReady: true }));
-vi.mock("@/lib/auth/auth-context", () => ({ useAuth: () => auth }));
+vi.mock("@/lib/admin/use-access", () => ({ useAdminAccess: () => ({ allowed: auth.user.isOwner, loading: false, userId: auth.user.id }) }));
 vi.mock("@/lib/context", () => ({ useApp: () => ({ dict: ru, lang: "ru" }) }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); auth.user.isOwner = true; });
 const row = { entry: seed.entries[0], currentRevision: null, currentActive: null };

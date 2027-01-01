@@ -6,7 +6,7 @@ const fake = `http://127.0.0.1:${process.env.FAKE_SUPABASE_PORT || "54329"}`;
 
 test("Owner catalog: role gate, create and confirm a publication at mobile and desktop widths", async ({ page, request }) => {
   test.setTimeout(90000);
-  const email = `catalog_${Date.now()}@example.com`;
+  const email = "catalog-owner@example.com";
   await signIn(page, email);
   await completeOnboarding(page, `Catalog${Date.now() % 100000}`, { after: "left" });
   await page.goto("/admin/universe");
@@ -46,5 +46,34 @@ test("Owner catalog: role gate, create and confirm a publication at mobile and d
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS) await page.screenshot({ path: `${process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS}/catalog-${width}.png`, fullPage: true });
   }
+  await page.route("**/api/admin/dashboard?*", async route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get("section") === "overview") await route.fulfill({ json: { metrics: { accounts: 5, verifiedAccounts: 4, pro: 2, elite: 1, ending: 0, pastDue: 0, revisions: 3, published: 1, auditEvents: 2 }, system: { catalogDatabase: true, administration: true, creemTest: false, releasedFeatures: 9, totalFeatures: 35 } } });
+    else await route.fulfill({ json: { rows: [{ id: "sample", email: "sample@example.com", verified: true, plan: "Pro", billing_status: "active", paid_through: null }], hasMore: false } });
+  });
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: "Панель администратора AYRA" })).toBeVisible();
+  await expect(page.getByText("Активные Pro", { exact: true })).toBeVisible();
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (width === 1440) await expect(page.getByRole("link", { name: "Панель администратора AYRA", exact: true })).toBeVisible();
+    if (process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS) await page.screenshot({ path: `${process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS}/dashboard-${width}.png`, fullPage: true });
+  }
+  await page.getByRole("button", { name: "Пользователи", exact: true }).click();
+  await expect(page.getByText("sample@example.com", { exact: true })).toBeVisible();
   await request.get(`${fake}/__test/app-role?email=${encodeURIComponent(email)}`);
+});
+
+test("another verified owner role cannot access the single-account admin panel", async ({ page, request }) => {
+  test.setTimeout(90000);
+  const email = `other_admin_${Date.now()}@example.com`;
+  await signIn(page, email);
+  await completeOnboarding(page, `Other${Date.now() % 100000}`, { after: "left" });
+  await request.get(`${fake}/__test/app-role?email=${encodeURIComponent(email)}&role=owner`);
+  await page.goto("/admin");
+  await expect(page.getByText("Доступ только владельцу AYRA.")).toBeVisible();
+  expect((await page.request.get("/api/admin/access")).status()).toBe(403);
+  await expect(page.getByRole("button", { name: "Пользователи" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Панель администратора AYRA", exact: true })).toHaveCount(0);
 });
