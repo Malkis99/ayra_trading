@@ -21,6 +21,7 @@ import { ProfileAgeSync } from "@/components/ProfileAgeSync";
 import { CloudDownloadNotice, GlobalInitialSyncDialog } from "@/components/journal/InitialSyncDialog";
 import { SyncConflictDialog } from "@/components/journal/SyncConflictDialog";
 import { AuthProvider, useAuth } from "@/lib/auth/auth-context";
+import { BillingProvider } from "@/lib/billing/context";
 import { useApp } from "@/lib/context";
 import { hasCloudNickname, postLoginRouterUrl, POST_LOGIN_ROUTER } from "@/lib/auth/routing";
 import { readDraft } from "@/lib/auth/registration-draft";
@@ -343,24 +344,26 @@ export function Shell({
   return (
     <AppProvider initialLang={initialLang}>
       <AuthProvider>
-        <GameProvider>
-          <JournalProvider>
-            <CloudDownloadNotice />
-            <ShellContent>{children}</ShellContent>
-            <UniverseHost />
-            {/* Cloud sync windows (signed-in account with sync on only): opened by the Journal or the header badge */}
-            <SyncConflictDialog />
-            <GlobalInitialSyncDialog />
-            {/* Time zone of the account in the cloud profile (after each cloud exchange; guests never) */}
-            <ProfileTimezoneSync />
-            {/* Identity F1: the age group of a signed-in account follows its server profile (guests never) */}
-            <ProfileAgeSync />
-            {/* The journal's trades for the day's study mission (catalog 3); renders nothing */}
-            <JournalTradesSync />
-            {/* QH-6.6: an accepted quest whose record is saved is ready to verify (the bar pays nothing by itself) */}
-            <QuestReadyBar />
-          </JournalProvider>
-        </GameProvider>
+        <BillingProvider>
+          <GameProvider>
+            <JournalProvider>
+              <CloudDownloadNotice />
+              <ShellContent>{children}</ShellContent>
+              <UniverseHost />
+              {/* Cloud sync windows (signed-in account with sync on only): opened by the Journal or the header badge */}
+              <SyncConflictDialog />
+              <GlobalInitialSyncDialog />
+              {/* Time zone of the account in the cloud profile (after each cloud exchange; guests never) */}
+              <ProfileTimezoneSync />
+              {/* Identity F1: the age group of a signed-in account follows its server profile (guests never) */}
+              <ProfileAgeSync />
+              {/* The journal's trades for the day's study mission (catalog 3); renders nothing */}
+              <JournalTradesSync />
+              {/* QH-6.6: an accepted quest whose record is saved is ready to verify (the bar pays nothing by itself) */}
+              <QuestReadyBar />
+            </JournalProvider>
+          </GameProvider>
+        </BillingProvider>
       </AuthProvider>
     </AppProvider>
   );

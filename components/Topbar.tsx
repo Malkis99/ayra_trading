@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { useSignOutOnce } from "@/lib/auth/use-sign-out-once";
 import { useApp } from "@/lib/context";
 import { useGame } from "@/lib/game-context";
+import { useBilling } from "@/lib/billing/context";
 import { Character } from "@/components/Character";
 import { CoinsChip } from "@/components/CoinsChip";
 import { SyncBadge } from "@/components/SyncBadge";
@@ -30,6 +31,7 @@ export function Topbar() {
   } = useApp();
 
   const { gameState } = useGame();
+  const { plan } = useBilling();
   const { isPublicVisitor, authState, isConfigured, user } = useAuth();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notificationTrigger = useRef<HTMLButtonElement>(null);
@@ -135,7 +137,7 @@ export function Topbar() {
             href="/plans"
             className="rounded-xl border border-go bg-go/10 px-2 py-1 text-xs font-semibold text-go transition-colors hover:bg-go/20 flex-none sm:px-3"
           >
-            ★ {gameState.plan}
+            ★ {plan}
           </Link>
         </>
       ) : (

@@ -1227,6 +1227,34 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
   await bare.close();
 }
 
+// Billing entitlement access must follow account deletion and reject all client writes.
+{
+  const db = await fresh();
+  const migration = "supabase/migrations/0036_billing_entitlements.sql";
+  try {
+    await db.exec(SUPABASE_DEFAULTS);
+    for (const f of [...PRODUCTION_CHAIN, "migrations/0026_age_group_rpc_only", "migrations/0023_account_deletion", "migrations/0024_account_deletion_reauth", "migrations/0027_account_deletion_coverage"]) {
+      await db.exec(read(`supabase/${f}.sql`));
+    }
+    const before = await take(db);
+    await db.exec(read(migration));
+    await db.exec(read(migration));
+    await db.exec(read("supabase/tests/billing_entitlements.sql"));
+    const gaps = (await db.query("SELECT * FROM public.account_deletion_coverage() WHERE table_name = 'public.billing_entitlements'")).rows;
+    if (gaps.length) throw Error(JSON.stringify(gaps));
+    await db.exec(read("supabase/migrations/0036_billing_entitlements.down.sql"));
+    await db.exec(read("supabase/migrations/0036_billing_entitlements.down.sql"));
+    const changes = diff(before, await take(db));
+    if (changes.length) throw Error(`rollback changed ${changes.join(", ")}`);
+    ok("Billing: RLS, deletion guard, repeated migration and rollback passed");
+  } catch (e) {
+    await db.exec("ROLLBACK").catch(() => {});
+    fail(`Billing: ${e.message}`);
+  } finally {
+    await db.close();
+  }
+}
+
 // S. Supabase compatibility (found on the official supabase/postgres image, Q4.5-2): «GRANT <role> TO CURRENT_USER»
 //    crashes the server process there (supautils, signal 11) — role grants must name the role (format(... %I, current_user))
 {
