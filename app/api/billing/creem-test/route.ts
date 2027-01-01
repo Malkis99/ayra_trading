@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { testLedger, bindCheckout, reserveOrder, recoverOrder, reconcileOrder } from "@/lib/billing/creem-test-ledger";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -33,7 +35,9 @@ export async function POST(req: Request) {
     if (plan !== "Pro" && plan !== "Elite") return reply({ error: "invalid_plan" }, 400);
     const action = body?.action;
     if (!["checkout", "status", "portal"].includes(action)) return reply({ error: "invalid_action" }, 400);
-    const order = readOrder(cookies().get(cookieName(plan))?.value, config, config.userId, plan);
+    const ledger = testLedger(process.env.SUPABASE_SERVICE_ROLE_KEY);
+    const cookieOrder = readOrder(cookies().get(cookieName(plan))?.value, config, config.userId, plan);
+    const order = ledger ? await recoverOrder(ledger, config, plan) : cookieOrder;
     if (action === "checkout") {
       if (order) {
         const previous = await getTestCheckout(config, order);
@@ -41,8 +45,15 @@ export async function POST(req: Request) {
         if (previous.status === "pending" && typeof previous.checkout_url === "string") {
           return reply({ url: creemHostedUrl(previous.checkout_url) });
         }
+        if (ledger) {
+          const state = await reconcileOrder(ledger, config, order);
+          if (state.status !== "inactive") return reply({ error: "checkout_pending" }, 409);
+        }
       }
-      const created = await startTestCheckout(config, plan, config.userId);
+      const requestId = randomUUID();
+      if (ledger) await reserveOrder(ledger, config, plan, requestId);
+      const created = await startTestCheckout(config, plan, config.userId, requestId);
+      if (ledger) await bindCheckout(ledger, created.order);
       const response = reply({ url: created.url });
       response.cookies.set(cookieName(plan), signOrder(created.order, config.secret), {
         httpOnly: true, secure: config.origin.startsWith("https:"), sameSite: "lax", path: "/api/billing/creem-test", maxAge: 7 * 86400,
@@ -51,7 +62,7 @@ export async function POST(req: Request) {
     }
     if (!order) return reply({ status: "not_started" });
     if (action === "portal") return reply({ url: await openTestPortal(config, order) });
-    const payment = await readTestPayment(config, order);
+    const payment = ledger ? await reconcileOrder(ledger, config, order) : await readTestPayment(config, order);
     return reply({ status: payment.status, paidThrough: payment.paidThrough });
   } catch { return reply({ error: "unavailable" }, 503); }
 }

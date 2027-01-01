@@ -8,6 +8,7 @@
  */
 import type { RateLimiter } from "./rate-limit";
 import type { SessionToken } from "./session-token";
+import { readCapped } from "./request-body";
 
 /** The switch: off unless the owner sets it (the routes answer 404 and the app keeps its local economy). */
 export const serverEconomyEnabled = () => process.env.NEXT_PUBLIC_AYRA_SERVER_ECONOMY === "1";
@@ -180,10 +181,10 @@ export async function sessionGate(deps: Pick<DayApiDeps, "rpc">, user: SessionUs
 }
 
 export async function readJson(req: Request, maxBytes: number): Promise<{ ok: true; body: unknown } | { ok: false; http: ApiHttp }> {
-  const text = await req.text();
-  if (new TextEncoder().encode(text).length > maxBytes) return { ok: false, http: reply(413, { error: "too_large" }) };
+  const read = await readCapped(req, maxBytes);
+  if (!read.ok) return { ok: false, http: read.http };
   try {
-    return { ok: true, body: text ? JSON.parse(text) : {} };
+    return { ok: true, body: read.text ? JSON.parse(read.text) : {} };
   } catch {
     return { ok: false, http: reply(400, { error: "bad_request" }) };
   }
