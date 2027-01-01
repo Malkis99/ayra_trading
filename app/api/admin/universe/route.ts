@@ -14,7 +14,7 @@ function rpcError(error: { code?: string; message?: string }) {
 }
 
 export async function GET(request: Request) {
-  const context = await universeOwnerContext();
+  const context = await universeOwnerContext(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!context.ok) return reply({ error: context.error }, context.status);
   const params = new URL(request.url).searchParams;
   const afterId = params.get("afterId"), afterRevision = params.get("afterRevision");
@@ -28,7 +28,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   if (!ownerRequestOrigin(request)) return reply({ error: "forbidden" }, 403);
-  const context = await universeOwnerContext();
+  const context = await universeOwnerContext(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!context.ok) return reply({ error: context.error }, context.status);
   let body;
   try {

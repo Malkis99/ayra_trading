@@ -12,14 +12,14 @@ function user(value: object | null) { session.mockReturnValue({ auth: { getUser:
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 describe("owner authorization", () => {
   it("fails closed when disabled, anonymous or user supplies a fake owner role", async () => {
-    vi.stubEnv("AYRA_UNIVERSE_ADMIN_ENABLED", "0"); expect(await universeOwnerContext()).toMatchObject({ ok: false, status: 503 });
-    configure(); user(null); expect(await universeOwnerContext()).toMatchObject({ ok: false, status: 401 });
-    user({ id: "member", user_metadata: { ayra_role: "owner" }, app_metadata: {} }); expect(await universeOwnerContext()).toMatchObject({ ok: false, status: 403 });
+    vi.stubEnv("AYRA_UNIVERSE_ADMIN_ENABLED", "0"); expect(await universeOwnerContext("service-test")).toMatchObject({ ok: false, status: 503 });
+    configure(); user(null); expect(await universeOwnerContext("service-test")).toMatchObject({ ok: false, status: 401 });
+    user({ id: "member", user_metadata: { ayra_role: "owner" }, app_metadata: {} }); expect(await universeOwnerContext("service-test")).toMatchObject({ ok: false, status: 403 });
     expect(service).not.toHaveBeenCalled();
   });
   it("uses only verified owner identity and a server-only service client", async () => {
     configure(); user({ id: "verified-owner", email: "catalog-owner@example.com", email_confirmed_at: "2027-01-01T00:00:00Z", app_metadata: { ayra_role: "owner" } });
-    expect(await universeOwnerContext()).toMatchObject({ ok: true, actor: "verified-owner" });
+    expect(await universeOwnerContext("service-test")).toMatchObject({ ok: true, actor: "verified-owner" });
     expect(service).toHaveBeenCalledWith("https://example.supabase.co", "service-test", expect.any(Object));
   });
   it("requires an explicitly configured same origin for mutations", () => {

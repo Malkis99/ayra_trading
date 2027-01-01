@@ -1,32 +1,22 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { useAdminAccess } from "@/lib/admin/use-access";
 import { useApp } from "@/lib/context";
+import { useAdminResource } from "@/lib/admin/use-resource";
+import { DeploymentPanel, ProjectPlanPanel } from "@/components/admin/ProjectPlanning";
 
 const button = "inline-flex min-h-[44px] items-center justify-center rounded-lg border border-line px-3 text-sm text-tx hover:border-vi disabled:opacity-50";
 const field = "min-h-[44px] w-full rounded-lg border border-line bg-ink/60 px-3 text-sm text-tx";
-const tabs = ["overview", "accounts", "subscriptions", "audit", "system"] as const;
+const tabs = ["overview", "accounts", "subscriptions", "audit", "system", "deployment", "roadmap"] as const;
 type Section = typeof tabs[number];
 type Overview = { metrics: Record<string, number>; system: { catalogDatabase: boolean; administration: boolean; creemTest: boolean; releasedFeatures: number; totalFeatures: number } };
 type Account = { id: string; email: string | null; verified: boolean; created_at: string | null; plan: "Free" | "Pro" | "Elite"; subscribed_plan?: "Pro" | "Elite" | null; billing_status: string | null; paid_through: string | null };
 type Audit = { id: number; action: "import" | "publish" | "retire"; content_id: string; revision: number; happened_at: string };
 
 function useDashboard<T>(path: string, allowed: boolean, refresh: number) {
-  const [data, setData] = useState<{ path: string; value: T } | null>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    setData(null); setError(false);
-    if (!allowed) return;
-    const controller = new AbortController();
-    fetch(`/api/admin/dashboard?${path}`, { cache: "no-store", signal: controller.signal }).then(async response => {
-      if (!response.ok) throw Error("Unavailable");
-      const value = await response.json(); if (!controller.signal.aborted) setData({ path, value });
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
-    return () => controller.abort();
-  }, [path, allowed, refresh]);
-  return { data: allowed && data?.path === path ? data.value : null, error };
+  return useAdminResource<T>(`/api/admin/dashboard?${path}`, allowed, refresh);
 }
 
 function AccountDirectory({ paid, allowed, refresh }: { paid: boolean; allowed: boolean; refresh: number }) {
@@ -70,6 +60,8 @@ export default function AdminDashboard() {
       {(["accounts", "verifiedAccounts", "pro", "elite", "ending", "pastDue", "revisions", "published", "auditEvents"] as const).map(key => <div className="card min-w-0 space-y-1" key={key}><p className="text-xs text-mu">{t.metrics[key]}</p><p className="text-2xl font-semibold tabular-nums">{metrics[key] ?? 0}</p></div>)}
     </div>}
     {tab === "overview" && <div className="grid gap-3 sm:grid-cols-2"><Link href="/admin/universe" className="card block hover:border-vi"><h2 className="font-semibold">{t.content}</h2><p className="mt-1 text-sm text-mu">{t.contentHint}</p></Link><button onClick={() => setTab("subscriptions")} className="card text-left hover:border-vi"><h2 className="font-semibold">{t.subscriptions}</h2><p className="mt-1 text-sm text-mu">{t.billingHint}</p></button></div>}
+    {tab === "deployment" && <DeploymentPanel allowed={access.allowed} refresh={refresh} />}
+    {tab === "roadmap" && <ProjectPlanPanel allowed={access.allowed} refresh={refresh} />}
     {tab === "accounts" && <AccountDirectory key="accounts" paid={false} allowed={access.allowed} refresh={refresh} />}
     {tab === "subscriptions" && <AccountDirectory key="subscriptions" paid allowed={access.allowed} refresh={refresh} />}
     {tab === "audit" && <section className="card space-y-2"><h2 className="font-semibold">{t.audit}</h2>{audit.error ? <p role="alert">{t.unavailable}</p> : !audit.data ? <p role="status">{t.loading}</p> : !audit.data.rows.length ? <p>{t.empty}</p> : <ul className="space-y-2">{audit.data.rows.map(event => <li key={event.id} className="rounded-lg border border-line p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span>{t.auditActions[event.action]}</span><time className="text-xs text-mu">{new Date(event.happened_at).toLocaleString(lang)}</time></div><p className="break-all text-xs text-mu">{event.content_id} · {dict.universeAdmin.revision} {event.revision}</p></li>)}</ul>}

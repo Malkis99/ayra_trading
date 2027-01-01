@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 const reply = (body: object, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 
 export async function GET(request: Request) {
-  const context = await universeOwnerContext();
+  const context = await universeOwnerContext(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!context.ok) return reply({ error: context.error }, context.status);
   const params = new URL(request.url).searchParams;
   const section = params.get("section") ?? "overview";

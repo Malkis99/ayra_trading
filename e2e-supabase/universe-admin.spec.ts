@@ -62,6 +62,17 @@ test("Owner catalog: role gate, create and confirm a publication at mobile and d
   }
   await page.getByRole("button", { name: "Пользователи", exact: true }).click();
   await expect(page.getByText("sample@example.com", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Развёртывание", exact: true }).click();
+  await expect(page.getByText("0036 · Подтверждённые права подписок", { exact: true })).toBeVisible();
+  await expect(page.getByText("0031–0033 · Запись и bootstrap синхронизации", { exact: true })).toBeVisible();
+  for (const width of [360, 1440]) { await page.setViewportSize({ width, height: 900 }); await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
+  if (process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS) await page.screenshot({ path: `${process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS}/deployment-1440.png`, fullPage: true });
+  await page.getByRole("button", { name: "План проекта", exact: true }).click();
+  await expect(page.getByText("Основа подписок и каталог прав доступа", { exact: true })).toBeVisible();
+  for (const width of [360, 1440]) { await page.setViewportSize({ width, height: 900 }); await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
+  if (process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS) await page.screenshot({ path: `${process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS}/roadmap-1440.png`, fullPage: true });
+  await page.getByRole("button", { name: "Компания и агенты (41)", exact: true }).click();
+  await expect(page.getByText(/Снимок корпоративного плана от 2026-12-29/)).toBeVisible();
   await request.get(`${fake}/__test/app-role?email=${encodeURIComponent(email)}`);
 });
 
@@ -74,6 +85,8 @@ test("another verified owner role cannot access the single-account admin panel",
   await page.goto("/admin");
   await expect(page.getByText("Доступ только владельцу AYRA.")).toBeVisible();
   expect((await page.request.get("/api/admin/access")).status()).toBe(403);
+  expect((await page.request.get("/api/admin/readiness")).status()).toBe(403);
+  expect((await page.request.get("/api/admin/project-plan")).status()).toBe(403);
   await expect(page.getByRole("button", { name: "Пользователи" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Панель администратора AYRA", exact: true })).toHaveCount(0);
 });
