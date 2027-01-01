@@ -10,6 +10,7 @@ import { checkGate, gateGaps, type GateContext, type GateInput } from "@/lib/com
 import type { Account, Trade } from "@/lib/journal/types";
 import type { CompanionFacts } from "@/lib/companion/use-facts";
 import { DEFAULT_AVATAR_APPEARANCE } from "@/lib/avatar";
+import { CompanionPanel } from "@/components/companion/CompanionPanel";
 
 /** COMPANION-01, findings of the audit of 854aba8 (CP-001, CP-002, CP-005, CP-006, CP-007). */
 const MIN = 60_000, NOW = Date.parse("2026-12-23T12:00:00Z"), DRAFT = "ayra_trade_draft";
@@ -56,7 +57,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.doUnmock("@/lib/companion/use-facts"); });
 
 const openPanel = async (tab: "now" | "gate" | "reminders" | "settings", f = facts()) => {
-  const { CompanionPanel } = await import("@/components/companion/CompanionPanel");
   const onClose = vi.fn();
   const props = { store: { owner: h.owner, ...h.store }, day: { date: "2026-12-23", timezone: "UTC", plans: [], plan: null, broken: false, can: true, write: vi.fn() }, stage: null, facts: f, tab, onTab: vi.fn(), opening: null, onClose, onAction: vi.fn() };
   render(<CompanionPanel {...(props as unknown as React.ComponentProps<typeof CompanionPanel>)} />);

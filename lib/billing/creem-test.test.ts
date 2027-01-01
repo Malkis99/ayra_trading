@@ -67,6 +67,17 @@ describe("Creem sandbox boundary", () => {
     stub(checkout, subscription, { ...transaction, status });
     expect((await readTestPayment(config, order)).status).toBe("inactive");
   });
+  it("records a historical refund without confusing it with the current paid renewal", async () => {
+    stub(checkout, subscription, transaction, { ...transaction, id: "tran_Old", status: "refunded", refunded_amount: 1290 });
+    const result = await readTestPayment(config, order, "tran_Old");
+    expect(result.status).toBe("confirmed");
+    expect(result.latestId).toBe("tran_Test");
+    expect(result.transactions).toMatchObject([{ id: "tran_Test", refundedAmount: 0 }, { id: "tran_Old", refundedAmount: 1290 }]);
+  });
+  it("rejects a historical transaction belonging to a different subscription", async () => {
+    stub(checkout, subscription, transaction, { ...transaction, id: "tran_Old", subscription: "sub_Other" });
+    await expect(readTestPayment(config, order, "tran_Old")).rejects.toThrow("Transaction mismatch");
+  });
   it("rejects a mismatched product, account or production checkout", async () => {
     stub({ ...checkout, product: "prod_Elite" });
     await expect(readTestPayment(config, order)).rejects.toThrow("Checkout mismatch");
