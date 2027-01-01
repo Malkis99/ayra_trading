@@ -692,6 +692,15 @@ export function createFakeSupabase() {
         return wantsRows ? send(200, [row]) : send(204);
       }
     }
+    // Migration 0036: the fake accounts have no purchased subscriptions. Reads are owner-scoped and client writes denied.
+    if (path === "/rest/v1/billing_entitlements") {
+      const user = userFromAuthHeader(req);
+      if (!user) return send(401, { code: "PGRST301", message: "JWT required" });
+      if (req.method !== "GET") return send(403, { code: "42501", message: "permission denied for table billing_entitlements" });
+      const wantsObject = (req.headers.accept || "").includes("vnd.pgrst.object");
+      if (wantsObject) return send(406, { code: "PGRST116", message: "0 rows", details: "The result contains 0 rows" });
+      return send(200, []);
+    }
     // Migration 0004: no user_features row = cloud sync off (as for every account today); RLS = own row only
     if (path === "/rest/v1/user_features") {
       cloudRequests.userFeatures++;
