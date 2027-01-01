@@ -75,7 +75,8 @@ it("separates outcomes, saved scores, applicable checks and missing values witho
 it("preserves base, prop history and unknown fields through local storage and cloud JSON roundtrips",()=>{
   const account={...auditPhaseAccount(),futureMetadata:{keep:true}},repo=new LocalStorageJournalRepository("audit-finance",null);repo.saveAccount(account);
   const saved=repo.getAccounts()[0];expect(saved).toMatchObject({...account,updatedAt:expect.any(String)});
-  const encoded=encodeEntry({table:"journal_accounts",id:saved.id,record:{...saved}},null,new Date("2027-01-01T00:00:00Z"));expect(encoded.ok).toBe(true);
+  // The repository stamps saves with the current clock; encode with that same clock.
+  const encoded=encodeEntry({table:"journal_accounts",id:saved.id,record:{...saved}},null);expect(encoded.ok).toBe(true);
   if(!encoded.ok)throw Error("Expected local test record");
   const decoded=decodeRow("journal_accounts",{...encoded.row,updated_at:saved.updatedAt!});expect(decoded.ok).toBe(true);if(!decoded.ok)throw Error("Expected test decode");
   const migrated=migrateJournalData({accounts:[decoded.entry.record],trades:auditTrades()});expect(migrated.accounts[0]).toMatchObject({...account,updatedAt:saved.updatedAt});
