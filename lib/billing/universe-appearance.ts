@@ -1,17 +1,20 @@
 import { featureAccess, type BillingFeature } from "./features";
 import type { Plan } from "./entitlement";
+import seed from "@/content/universe/catalog.json";
+import { validateCatalog, type CatalogEntry, type Palette } from "@/lib/universe/catalog.mjs";
 
-export const membershipStyles = {
-  pro: { feature: "proCosmetics", top: "#50348f", bottom: "#302448", shoes: "#b8a4e6", accent: "#a38ad1" },
-  elite: { feature: "eliteCosmetics", top: "#241d36", bottom: "#161320", shoes: "#aa8741", accent: "#d6a94a" },
-} as const satisfies Record<string, { feature: BillingFeature; top: string; bottom: string; shoes: string; accent: string }>;
+export type MembershipStyle = { id: string; revision: number; feature: BillingFeature; names: { ru: string; en: string }; palette: Palette };
 
-export type MembershipStyle = keyof typeof membershipStyles;
-
-export function isMembershipStyle(value: string | null): value is MembershipStyle {
-  return value !== null && Object.prototype.hasOwnProperty.call(membershipStyles, value);
+export function toMembershipStyle(entry: CatalogEntry): MembershipStyle | null {
+  if (entry.kind !== "skin" || entry.definition.type !== "palette") return null;
+  return { id: entry.id, revision: entry.revision, feature: entry.feature, names: entry.names, palette: entry.definition as Palette };
 }
 
+export const bundledMembershipStyles = validateCatalog(seed).flatMap(entry => {
+  const style = toMembershipStyle(entry);
+  return style ? [style] : [];
+});
+
 export function canWearMembershipStyle(plan: Plan, style: MembershipStyle): boolean {
-  return featureAccess(plan, membershipStyles[style].feature).allowed;
+  return featureAccess(plan, style.feature).allowed;
 }

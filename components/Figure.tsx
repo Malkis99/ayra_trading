@@ -2,7 +2,7 @@
 
 import React from "react";
 import { ITEMS, SlotName } from "@/lib/items";
-import { membershipStyles, type MembershipStyle } from "@/lib/billing/universe-appearance";
+import type { MembershipStyle } from "@/lib/billing/universe-appearance";
 import {
   AvatarAppearance,
   getSkinTonePreset,
@@ -56,7 +56,7 @@ export function Figure({
     return defaultColor;
   }
 
-  const style = membershipStyle ? membershipStyles[membershipStyle] : undefined;
+  const style = membershipStyle?.palette;
   const topColor = style?.top ?? getColor("Верх", outfitPreset.topColor);
   const bottomColor = style?.bottom ?? getColor("Низ", outfitPreset.bottomColor);
   const shoesColor = style?.shoes ?? getColor("Обувь", outfitPreset.shoesColor);
@@ -141,7 +141,7 @@ export function Figure({
       xmlns="http://www.w3.org/2000/svg"
       data-character={dataCharacter}
       data-equipment={dataEquipment}
-      data-membership-style={membershipStyle}
+      data-membership-style={membershipStyle?.id}
     >
       <defs>
         <style>
