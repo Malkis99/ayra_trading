@@ -34,9 +34,9 @@ for (const width of [360, 390, 1440]) for (const lang of ["ru", "en"] as const) 
       await expect(page).toHaveURL(/\/market$/);
       await page.goForward();
       await expect(backtests).toHaveAttribute("aria-selected", "true");
-      // A real Next Link to the same pathname clears the query-selected tab; Back restores it.
+      // The Academy link resets to the canonical Knowledge URL; Back restores Backtests.
       await page.getByRole("link", { name: lang === "ru" ? "Академия" : "Academy", exact: true }).first().click();
-      await expect(page).toHaveURL(/\/academy$/);
+      await expect(page).toHaveURL(/\/academy\?tab=knowledge$/);
       await expect(page.getByRole("tab", { name: labels[0], exact: true })).toHaveAttribute("aria-selected", "true");
       await page.goBack(); await expect(backtests).toHaveAttribute("aria-selected", "true");
 
