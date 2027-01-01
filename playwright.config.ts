@@ -19,9 +19,14 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "CI=true AYRA_E2E_ISOLATED_BUILD=1 AYRA_E2E_AUTH_MOCK=1 npm run build && CI=true AYRA_E2E_ISOLATED_BUILD=1 AYRA_E2E_AUTH_MOCK=1 npm run start",
+    command: "npm run build && npm run start",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
+    env: {
+      CI: "true",
+      AYRA_E2E_ISOLATED_BUILD: "1",
+      AYRA_E2E_AUTH_MOCK: "1",
+    },
     // includes the production build (slower on CI machines)
     timeout: 300 * 1000,
   },
