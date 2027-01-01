@@ -31,7 +31,7 @@ function AcademySections() {
       : "knowledge";
 
   useEffect(() => {
-    if (requested !== "" && !isKnown && !isLegacy) {
+    if (!isKnown && !isLegacy) {
       const next = new URLSearchParams(searchParams.toString());
       next.set("tab", "knowledge");
       router.replace(`${window.location.pathname}?${next.toString()}`);
