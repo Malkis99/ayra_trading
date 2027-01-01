@@ -4,7 +4,7 @@ import React, { createContext, useContext, useEffect, useState, type ReactNode }
 import { useAuth } from "@/lib/auth/auth-context";
 import { effectivePlan, type Plan, type Subscription } from "./entitlement";
 
-type BillingState = { plan: Plan; status: "loading" | "ready" | "unavailable" };
+type BillingState = { userId?: string; plan: Plan; status: "loading" | "ready" | "unavailable" };
 const BillingContext = createContext<BillingState>({ plan: "Free", status: "unavailable" });
 type AccountState = { userId: string; plan: Plan; subscription: Subscription | null; status: "ready" | "unavailable" };
 
@@ -53,6 +53,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [current, now]);
   const value: BillingState = {
+    userId: current?.status === "ready" ? current.userId : undefined,
     plan: current && current.plan === effectivePlan(current.subscription, now) ? current.plan : "Free",
     status: authState === "loading" || (authState === "authenticated" && (!userId || !current))
       ? "loading" : current?.status ?? "ready",

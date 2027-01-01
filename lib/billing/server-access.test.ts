@@ -25,6 +25,16 @@ describe("server billing authorization", () => {
     mockAccount("verified", null, { message: "private" });
     expect(await authorizeBillingFeature("journal")).toEqual({ ok: false, status: 503, error: "unavailable" });
   });
+  it("authorizes released cosmetics only for the confirmed tier", async () => {
+    const paidThrough = new Date(Date.now() + 86400000).toISOString();
+    mockAccount("verified", { plan: "Pro", status: "active", paid_through: paidThrough });
+    expect(await authorizeBillingFeature("proCosmetics")).toMatchObject({ ok: true, account: { plan: "Pro" } });
+    expect(await authorizeBillingFeature("eliteCosmetics")).toMatchObject({ ok: false, status: 403 });
+    mockAccount("verified", { plan: "Elite", status: "active", paid_through: paidThrough });
+    expect(await authorizeBillingFeature("eliteCosmetics")).toMatchObject({ ok: true, account: { plan: "Elite" } });
+    mockAccount("verified", { plan: "Elite", status: "revoked", paid_through: paidThrough });
+    expect(await authorizeBillingFeature("eliteCosmetics")).toMatchObject({ ok: false, status: 403 });
+  });
   it("honors expiry and revocation and does not release planned capabilities", async () => {
     const paidThrough = new Date(Date.now() + 86400000).toISOString();
     mockAccount("verified", { plan: "Elite", status: "active", paid_through: paidThrough });
