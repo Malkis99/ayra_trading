@@ -32,7 +32,7 @@ describe("subscription status API", () => {
   });
   it("reports verified paid access", async () => {
     setup("verified-user", { plan: "Elite", status: "active", paid_through: new Date(Date.now() + 86_400_000).toISOString() });
-    expect(await (await GET()).json()).toMatchObject({ plan: "Elite", capabilities: { authorQuests: { entitled: true, allowed: false, reason: "not_released" }, eliteCosmetics: { entitled: true, allowed: false } } });
+    expect(await (await GET()).json()).toMatchObject({ plan: "Elite", capabilities: { authorQuests: { entitled: true, allowed: false, reason: "not_released" }, eliteCosmetics: { entitled: true, allowed: true } } });
   });
   it("reports a storage failure without exposing internal details", async () => {
     setup("verified-user", null, { message: "private database details" });

@@ -49,6 +49,16 @@ describe("Character", () => {
     expect(hoodie).not.toContain(outfit.topColor);
   });
 
+  it("renders membership colours while leaving equipment and appearance data intact", () => {
+    const { container, rerender } = render(<Character appearance={LOOK} equipment={{ Верх: 1 }} membershipStyle="elite" />);
+    const svg = container.querySelector("svg")!;
+    expect(svg.getAttribute("data-membership-style")).toBe("elite");
+    expect(svg.getAttribute("data-equipment")).toBe("Верх:1");
+    expect(container.querySelector('[fill="#241d36"]')).not.toBeNull();
+    rerender(<Character appearance={LOOK} equipment={{ Верх: 1 }} />);
+    expect(container.querySelector("svg")?.hasAttribute("data-membership-style")).toBe(false);
+    expect(container.querySelector(`[fill="${ITEMS[1].color}"]`)).not.toBeNull();
+  });
   it("equipmentKey is stable and skips empty slots", () => {
     expect(equipmentKey({ Низ: 3, Верх: 1, Голова: undefined as unknown as number })).toBe("Верх:1,Низ:3");
   });
