@@ -28,11 +28,11 @@ describe("subscription status API", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(eq).toHaveBeenCalledWith("user_id", "verified-user");
-    expect(await response.json()).toEqual({ userId: "verified-user", plan: "Free", subscription: null });
+    expect(await response.json()).toMatchObject({ userId: "verified-user", plan: "Free", subscription: null, capabilities: { journal: { allowed: true }, authorQuests: { allowed: false, reason: "upgrade_required" } } });
   });
   it("reports verified paid access", async () => {
     setup("verified-user", { plan: "Elite", status: "active", paid_through: new Date(Date.now() + 86_400_000).toISOString() });
-    expect((await (await GET()).json()).plan).toBe("Elite");
+    expect(await (await GET()).json()).toMatchObject({ plan: "Elite", capabilities: { authorQuests: { entitled: true, allowed: false, reason: "not_released" }, eliteCosmetics: { entitled: true, allowed: false } } });
   });
   it("reports a storage failure without exposing internal details", async () => {
     setup("verified-user", null, { message: "private database details" });

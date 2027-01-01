@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { effectivePlan, type Subscription } from "@/lib/billing/entitlement";
+import { readBillingAccount } from "@/lib/billing/server-access";
+import { billingCapabilities } from "@/lib/billing/features";
 
 export const dynamic = "force-dynamic";
 
@@ -9,17 +9,7 @@ function reply(body: object, status = 200) {
 }
 
 export async function GET() {
-  try {
-    const client = createSupabaseServerClient();
-    if (!client) return reply({ error: "unavailable" }, 503);
-    const { data: { user }, error: authError } = await client.auth.getUser();
-    if (authError || !user) return reply({ error: "unauthorized" }, 401);
-    const { data, error } = await client.from("billing_entitlements")
-      .select("plan,status,paid_through").eq("user_id", user.id).maybeSingle();
-    if (error) return reply({ error: "unavailable" }, 503);
-    const subscription = data as Subscription | null;
-    return reply({ userId: user.id, plan: effectivePlan(subscription), subscription });
-  } catch {
-    return reply({ error: "unavailable" }, 503);
-  }
+  const result = await readBillingAccount();
+  if (!result.ok) return reply({ error: result.error }, result.status);
+  return reply({ ...result.account, capabilities: billingCapabilities(result.account.plan) });
 }
