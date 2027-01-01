@@ -17,6 +17,7 @@
  */
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
+import { readCapped } from "./request-body";
 import { forAccount, gate, refusalOf, reply, type ApiHttp, type DayApiDeps } from "./day-api";
 
 export const SNAPSHOT_API_RATE = { limit: 10, windowMs: 60_000 };
@@ -49,37 +50,6 @@ const SNAPSHOT_REFUSALS: Record<string, number> = {
 
 type Parsed = { ok: true; args: Record<string, unknown> } | { ok: false; status: number; error: string };
 const bad = (status: number, error: string): Parsed => ({ ok: false, status, error });
-
-/** Reads the body with a cap: the declared length first, then the stream — never more than `max` bytes in memory. */
-export async function readCapped(req: Request, max: number): Promise<{ ok: true; text: string; bytes: number } | { ok: false; http: ApiHttp }> {
-  const declared = Number(req.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > max) return { ok: false, http: reply(413, { error: "too_large" }) };
-  if (!req.body) return { ok: true, text: "", bytes: 0 };
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    bytes += value.byteLength;
-    if (bytes > max) {
-      await reader.cancel().catch(() => undefined);
-      return { ok: false, http: reply(413, { error: "too_large" }) };
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(bytes);
-  let at = 0;
-  for (const c of chunks) {
-    all.set(c, at);
-    at += c.byteLength;
-  }
-  try {
-    return { ok: true, text: new TextDecoder("utf-8", { fatal: true }).decode(all), bytes };
-  } catch {
-    return { ok: false, http: reply(400, { error: "bad_request" }) };
-  }
-}
 
 /** The packed state → the saved JSON object, or why not (nothing partial is ever returned). */
 export function unpackState(stateGzip: unknown, stateBytes: unknown, stateSha256: unknown): { ok: true; state: Record<string, unknown> } | { ok: false; status: number; error: string } {
