@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "skin.pro_violet",
+      "revision": 1,
+      "kind": "skin",
+      "feature": "proCosmetics",
+      "names": { "ru": "Фиолетовый образ", "en": "Violet appearance" },
+      "definition": { "type": "palette", "top": "#50348f", "bottom": "#302448", "shoes": "#b8a4e6", "accent": "#a38ad1" }
+    },
+    {
+      "id": "skin.elite_gold",
+      "revision": 1,
+      "kind": "skin",
+      "feature": "eliteCosmetics",
+      "names": { "ru": "Золотой образ", "en": "Golden appearance" },
+      "definition": { "type": "palette", "top": "#241d36", "bottom": "#161320", "shoes": "#aa8741", "accent": "#d6a94a" }
+    }
+  ]
+}

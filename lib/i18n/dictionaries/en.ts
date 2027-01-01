@@ -4640,8 +4640,6 @@ recover: "Recover local draft",
     universe: {
       appearance: "Membership appearances",
       standard: "Standard appearance",
-      pro: "Violet appearance — Pro",
-      elite: "Golden appearance — Elite",
       locked: "locked",
       unavailable: "Access could not be verified. Please try again.",
       checking: "Checking access…",

@@ -6,6 +6,7 @@ import { render } from "@testing-library/react";
 import { Character, equipmentKey } from "./Character";
 import { getHairColorPreset, getOutfitPreset, getSkinTonePreset } from "@/lib/avatar";
 import { ITEMS } from "@/lib/items";
+import { bundledMembershipStyles } from "@/lib/billing/universe-appearance";
 
 const LOOK = { skinTone: "skin_deep", hairstyle: "hair_dreads", hairColor: "hair_cyan", outfit: "outfit_crimson" };
 
@@ -50,9 +51,9 @@ describe("Character", () => {
   });
 
   it("renders membership colours while leaving equipment and appearance data intact", () => {
-    const { container, rerender } = render(<Character appearance={LOOK} equipment={{ Верх: 1 }} membershipStyle="elite" />);
+    const { container, rerender } = render(<Character appearance={LOOK} equipment={{ Верх: 1 }} membershipStyle={bundledMembershipStyles[1]} />);
     const svg = container.querySelector("svg")!;
-    expect(svg.getAttribute("data-membership-style")).toBe("elite");
+    expect(svg.getAttribute("data-membership-style")).toBe("skin.elite_gold");
     expect(svg.getAttribute("data-equipment")).toBe("Верх:1");
     expect(container.querySelector('[fill="#241d36"]')).not.toBeNull();
     rerender(<Character appearance={LOOK} equipment={{ Верх: 1 }} />);
