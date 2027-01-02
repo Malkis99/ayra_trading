@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useAdminAccess } from "@/lib/admin/use-access";
 import { useApp } from "@/lib/context";
 import { useAdminResource } from "@/lib/admin/use-resource";
+import { SandboxFinance } from "@/components/admin/SandboxFinance";
 import { DeploymentPanel, ProjectPlanPanel } from "@/components/admin/ProjectPlanning";
 
 const button = "inline-flex min-h-[44px] items-center justify-center rounded-lg border border-line px-3 text-sm text-tx hover:border-vi disabled:opacity-50";
 const field = "min-h-[44px] w-full rounded-lg border border-line bg-ink/60 px-3 text-sm text-tx";
-const tabs = ["overview", "accounts", "subscriptions", "audit", "system", "deployment", "roadmap"] as const;
+const tabs = ["overview", "accounts", "subscriptions", "finance", "audit", "system", "deployment", "roadmap"] as const;
 type Section = typeof tabs[number];
 type Overview = { metrics: Record<string, number>; system: { catalogDatabase: boolean; administration: boolean; creemTest: boolean; releasedFeatures: number; totalFeatures: number } };
 type Account = { id: string; email: string | null; verified: boolean; created_at: string | null; plan: "Free" | "Pro" | "Elite"; subscribed_plan?: "Pro" | "Elite" | null; billing_status: string | null; paid_through: string | null };
@@ -52,7 +53,7 @@ export default function AdminDashboard() {
   return <div className="mx-auto max-w-6xl space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-2xl font-semibold">{t.title}</h1><button className={button} onClick={() => setRefresh(value => value + 1)}>{t.refresh}</button></header>
     <nav className="flex flex-wrap gap-2" aria-label={t.title}>
-      {tabs.map(id => <button key={id} type="button" aria-pressed={tab === id} className={`${button} ${tab === id ? "border-vi bg-vi/10" : ""}`} onClick={() => { setTab(id); setAuditBefore(null); }}>{t[id]}</button>)}
+      {tabs.map(id => <button key={id} type="button" aria-pressed={tab === id} className={`${button} ${tab === id ? "border-vi bg-vi/10" : ""}`} onClick={() => { setTab(id); setAuditBefore(null); }}>{id === "finance" ? t.finance.title : t[id]}</button>)}
       <Link href="/admin/universe" className={button}>{t.content}</Link>
     </nav>
     {(tab === "overview" || tab === "system") && (overview.error ? <p className="card text-sm text-mu" role="alert">{t.unavailable}</p> : !overview.data ? <p className="card text-sm text-mu" role="status">{t.loading}</p> : null)}
@@ -64,6 +65,7 @@ export default function AdminDashboard() {
     {tab === "roadmap" && <ProjectPlanPanel allowed={access.allowed} refresh={refresh} />}
     {tab === "accounts" && <AccountDirectory key="accounts" paid={false} allowed={access.allowed} refresh={refresh} />}
     {tab === "subscriptions" && <AccountDirectory key="subscriptions" paid allowed={access.allowed} refresh={refresh} />}
+    {tab === "finance" && <SandboxFinance allowed={access.allowed} refresh={refresh} />}
     {tab === "audit" && <section className="card space-y-2"><h2 className="font-semibold">{t.audit}</h2>{audit.error ? <p role="alert">{t.unavailable}</p> : !audit.data ? <p role="status">{t.loading}</p> : !audit.data.rows.length ? <p>{t.empty}</p> : <ul className="space-y-2">{audit.data.rows.map(event => <li key={event.id} className="rounded-lg border border-line p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span>{t.auditActions[event.action]}</span><time className="text-xs text-mu">{new Date(event.happened_at).toLocaleString(lang)}</time></div><p className="break-all text-xs text-mu">{event.content_id} · {dict.universeAdmin.revision} {event.revision}</p></li>)}</ul>}
       <div className="flex gap-2"><button className={button} disabled={!auditBefore} onClick={() => setAuditBefore(null)}>{t.first}</button><button className={button} disabled={!audit.data?.hasMore} onClick={() => setAuditBefore(audit.data!.rows[audit.data!.rows.length - 1].id)}>{t.next}</button></div></section>}
     {tab === "system" && system && <section className="card space-y-3"><h2 className="font-semibold">{t.system}</h2>{(["catalogDatabase", "administration", "creemTest"] as const).map(key => <div key={key} className="flex justify-between gap-2 border-b border-line pb-2 text-sm"><span>{t.systemLabels[key]}</span><span className="text-mu">{system[key] ? t.enabled : t.disabled}</span></div>)}<div className="flex justify-between text-sm"><span>{t.systemLabels.features}</span><span>{system.releasedFeatures}/{system.totalFeatures}</span></div><Link href="/settings" className={button}>{dict.nav.settings}</Link></section>}

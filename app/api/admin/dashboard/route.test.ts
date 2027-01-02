@@ -19,6 +19,21 @@ describe("private admin dashboard", () => {
     expect(rpc).toHaveBeenCalledWith("ayra_admin_overview"); expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(await response.json()).toMatchObject({ metrics: {accounts: 2, pro: 1}, system: { totalFeatures: expect.any(Number) } });
   });
+  it("serves sandbox summary only for the owner and fails closed when unavailable", async () => {
+    const data = { orders: { pending: 0 }, transactions: { paidCents: 1290 } };
+    const rpc = setup(data);
+    const request = new Request("https://ayra.test/api/admin/dashboard?section=finance");
+    const response = await GET(request);
+    expect(rpc).toHaveBeenCalledWith("ayra_admin_sandbox_finance");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.json()).toEqual(data);
+    rpc.mockResolvedValueOnce({ data: null, error: {} });
+    expect((await GET(request)).status).toBe(503);
+    rpc.mockClear();
+    context.mockResolvedValue({ ok: false, status: 403, error: "forbidden" });
+    expect((await GET(request)).status).toBe(403);
+    expect(rpc).not.toHaveBeenCalled();
+  });
   it("filters account rows with bounded pagination", async () => {
     const rpc = setup([{ id: "user", email: "test@example.com" }]);
     expect((await GET(new Request("https://ayra.test/api/admin/dashboard?section=accounts&q=test&plan=Pro&offset=50"))).status).toBe(200);
