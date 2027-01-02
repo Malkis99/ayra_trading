@@ -198,3 +198,27 @@ test("notifications: inbox, explicit read, pagination, filters, cloud settings, 
   await expect(page.getByTestId("notification-settings").getByRole("alert")).toContainText("unavailable right now");
   await expect(page.getByRole("switch", { name: /^All notifications/ })).toBeDisabled();
 });
+
+test("billing notification displays the verified period and opens subscription management", async ({ page }, testInfo) => {
+  test.setTimeout(90000);
+  const fixture = { id: "00000000-0000-0000-0000-000000004301", type_code: "billing_renewed",
+    payload: { billing_plan: "Pro", paid_through: new Date(Date.now() + 30 * 86400000).toISOString() },
+    href: "/profile/subscription", created_at: new Date().toISOString(), read_at: null };
+  await page.route(/\/rest\/v1\/notifications(\?|$)/, route => route.request().method() === "HEAD"
+    ? route.fulfill({ status: 200, headers: { "content-range": "0-0/1", "access-control-expose-headers": "content-range" } })
+    : route.fulfill({ json: [fixture] }));
+  await signIn(page, `BillingNotice_${Date.now()}@example.com`);
+  await completeOnboarding(page, `Bill${Date.now() % 100000}`, { after: "left" });
+  await page.goto("/notifications");
+  const item = page.getByTestId("notification-item");
+  await expect(item).toContainText("Подписка продлена");
+  await expect(item).toContainText("Pro");
+  await expect(item).toContainText("Оплачено до");
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`billing-notification-${width}.png`) });
+  }
+  await item.getByRole("link", { name: "Открыть" }).click();
+  await expect(page).toHaveURL(/\/profile\/subscription/);
+});

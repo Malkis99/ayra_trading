@@ -96,6 +96,15 @@ describe("notification UI boundaries", () => {
     fireEvent.click(screen.getByRole("button", { name: "Назад" }));
     expect(goBack).toHaveBeenCalledTimes(1);
   });
+  it.each(["ru", "en"] as const)("shows a localized subscription event and management link in %s", async language => {
+    mock.language = language;
+    const dictionary = language === "ru" ? ru : en;
+    mock.list.mockResolvedValue([{ id: "billing", type_code: "billing_renewed", payload: { billing_plan: "Pro", paid_through: "2027-02-01T00:00:00Z" }, href: "/profile/subscription", created_at: "2027-01-02T00:00:00Z", read_at: null }]);
+    render(<NotificationCenter presentation="page" unreadCount={1} onClose={() => undefined} />);
+    expect(await screen.findByRole("heading", { name: dictionary.notifications.types.billing_renewed })).toBeTruthy();
+    expect(screen.getByText(/Pro/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: dictionary.notifications.open }).getAttribute("href")).toBe("/profile/subscription");
+  });
   it("reports missing migration without a fake empty-success state", async () => {
     mock.list.mockRejectedValue(new NotificationRepositoryError("setup"));
     render(<TestCenter />);

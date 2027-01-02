@@ -42,6 +42,8 @@ export const notificationRepository = {
       // NOTIF-02A: the event's calendar code (its name in the dictionaries) and its start, only when well formed
       if (typeof row.payload?.code === "string" && /^[a-z0-9_]{2,40}$/.test(row.payload.code)) payload.code = row.payload.code;
       if (typeof row.payload?.starts_at === "string" && Number.isFinite(Date.parse(row.payload.starts_at))) payload.starts_at = row.payload.starts_at;
+      if (row.payload?.billing_plan === "Pro" || row.payload?.billing_plan === "Elite") payload.billing_plan = row.payload.billing_plan;
+      if (typeof row.payload?.paid_through === "string" && Number.isFinite(Date.parse(row.payload.paid_through))) payload.paid_through = row.payload.paid_through;
       return { ...row, payload } as NotificationItem;
     });
   },

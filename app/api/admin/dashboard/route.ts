@@ -16,6 +16,11 @@ export async function GET(request: Request) {
       if (error || !data) return reply({ error: "unavailable" }, 503);
       return reply({ metrics: data, system: { catalogDatabase: process.env.AYRA_UNIVERSE_CATALOG_DB === "1", administration: process.env.AYRA_UNIVERSE_ADMIN_ENABLED === "1", creemTest: process.env.CREEM_TEST_ENABLED === "1" && process.env.VERCEL_ENV !== "production", releasedFeatures: Object.values(billingFeatures).filter(feature => feature.released).length, totalFeatures: Object.keys(billingFeatures).length } });
     }
+    if (section === "finance") {
+      const { data, error } = await context.service.rpc("ayra_admin_sandbox_finance");
+      if (error || !data) return reply({ error: "unavailable" }, 503);
+      return reply(data);
+    }
     if (section === "accounts") {
       const query = (params.get("q") ?? "").trim(), plan = params.get("plan");
       const offset = Number(params.get("offset") ?? "0");

@@ -18,7 +18,7 @@ export interface NotificationItem {
   id: string;
   type_code: string;
   /** A server-written snapshot (clients cannot insert); only these checked fields are ever read from it. */
-  payload: { subject?: string; actual?: string; previous?: string; source?: string; code?: string; starts_at?: string };
+  payload: { subject?: string; actual?: string; previous?: string; source?: string; code?: string; starts_at?: string; billing_plan?: "Pro" | "Elite"; paid_through?: string };
   href: string | null;
   created_at: string;
   read_at: string | null;

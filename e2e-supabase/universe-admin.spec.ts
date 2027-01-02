@@ -49,6 +49,12 @@ test("Owner catalog: role gate, create and confirm a publication at mobile and d
   await page.route("**/api/admin/dashboard?*", async route => {
     const url = new URL(route.request().url());
     if (url.searchParams.get("section") === "overview") await route.fulfill({ json: { metrics: { accounts: 5, verifiedAccounts: 4, pro: 2, elite: 1, ending: 0, pastDue: 0, revisions: 3, published: 1, auditEvents: 2 }, system: { catalogDatabase: true, administration: true, creemTest: false, releasedFeatures: 9, totalFeatures: 35 } } });
+    else if (url.searchParams.get("section") === "finance") await route.fulfill({ json: {
+      orders: { pending: 1, confirmed: 2, ending: 0, inactive: 1 },
+      transactions: { total: 3, paid: 2, refunded: 1, disputed: 0, other: 0, paidCents: 3780, refundCents: 1290 },
+      changes: { submitting: 0, scheduled: 1, uncertain: 1, completed: 0, rejected: 0 },
+      events: 4, asOf: "2027-01-02T00:00:00Z"
+    } });
     else await route.fulfill({ json: { rows: [{ id: "sample", email: "sample@example.com", verified: true, plan: "Pro", billing_status: "active", paid_through: null }], hasMore: false } });
   });
   await page.goto("/admin");
@@ -59,6 +65,14 @@ test("Owner catalog: role gate, create and confirm a publication at mobile and d
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (width === 1440) await expect(page.getByRole("link", { name: "Панель администратора AYRA", exact: true })).toBeVisible();
     if (process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS) await page.screenshot({ path: `${process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS}/dashboard-${width}.png`, fullPage: true });
+  }
+  await page.getByRole("button", { name: "Тестовые платежи", exact: true }).click();
+  await expect(page.getByText("Сумма оплаченных операций")).toBeVisible();
+  await expect(page.getByText("Требует сверки")).toBeVisible();
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS) await page.screenshot({ path: `${process.env.AYRA_UNIVERSE_ADMIN_SCREENSHOTS}/finance-${width}.png`, fullPage: true });
   }
   await page.getByRole("button", { name: "Пользователи", exact: true }).click();
   await expect(page.getByText("sample@example.com", { exact: true })).toBeVisible();
