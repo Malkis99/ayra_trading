@@ -23,7 +23,8 @@ export const ru = {
     importances: { 1: "Все уровни", 2: "Средняя и высокая", 3: "Только высокая" },
     instruments: "Инструменты", instrumentHelp: "Без выбора — все инструменты. Общие экономические события показываются всегда.",
     matrix: "Каналы уведомлений", eventType: "События",
-    groups: { market: "Рынок", price: "Цена", product: "Прогресс", security: "Безопасность", community: "Сообщество" },
+    paidThrough: "Оплачено до",
+    groups: { billing: "Подписки", market: "Рынок", price: "Цена", product: "Прогресс", security: "Безопасность", community: "Сообщество" },
     soon: "Скоро", notConnected: "Не подключено",
     channels: { site: "На сайте", web_push: "Web Push", telegram: "Telegram", email: "Почта", mobile_push: "Мобильные уведомления" },
     types: {
@@ -31,6 +32,7 @@ export const ru = {
       market_reminder_15: "За 15 минут", market_reminder_5: "За 5 минут", market_statement: "Заявления",
       session_open: "Начало сессии", session_close: "Конец сессии", price_trigger: "Ценовые алерты",
       quest: "Задания", streak: "Серия дней", daily_reward: "Ежедневная награда", journal: "Журнал", weekly_review: "Недельные итоги",
+      billing_activated: "Подписка активирована", billing_renewed: "Подписка продлена", billing_ending: "Автопродление отключено", billing_past_due: "Требуется проверка оплаты", billing_revoked: "Доступ по подписке отозван", billing_plan_changed: "Тариф изменён", billing_expired: "Оплаченный период завершён",
       security_new_device: "Новое устройство", security_suspicious: "Подозрительная активность",
       sync_incident: "Проблема синхронизации", community: "Сообщество",
     },

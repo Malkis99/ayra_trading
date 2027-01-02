@@ -1240,6 +1240,11 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
     await db.exec(read(migration));
     await db.exec(read(migration));
     await db.exec(read("supabase/tests/billing_entitlements.sql"));
+    await db.exec(read("supabase/migrations/0043_billing_notifications.sql"));
+    await db.exec(read("supabase/migrations/0043_billing_notifications.sql"));
+    await db.exec(read("supabase/tests/billing_notifications.sql"));
+    await db.exec(read("supabase/migrations/0043_billing_notifications.down.sql"));
+    await db.exec(read("supabase/migrations/0043_billing_notifications.down.sql"));
     await db.exec(read("supabase/migrations/0040_billing_test_ledger.sql"));
     await db.exec(read("supabase/migrations/0040_billing_test_ledger.sql"));
     await db.exec(read("supabase/tests/billing_test_ledger.sql"));

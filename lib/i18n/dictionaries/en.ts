@@ -25,7 +25,8 @@ export const en: Dictionary = {
     importances: { 1: "All levels", 2: "Medium and high", 3: "High only" },
     instruments: "Instruments", instrumentHelp: "No selection means all instruments. General economic events are always shown.",
     matrix: "Notification channels", eventType: "Events",
-    groups: { market: "Market", price: "Price", product: "Progress", security: "Security", community: "Community" },
+    paidThrough: "Paid through",
+    groups: { billing: "Subscriptions", market: "Market", price: "Price", product: "Progress", security: "Security", community: "Community" },
     soon: "Coming soon", notConnected: "Not connected",
     channels: { site: "On site", web_push: "Web Push", telegram: "Telegram", email: "Email", mobile_push: "Mobile notifications" },
     types: {
@@ -33,6 +34,7 @@ export const en: Dictionary = {
       market_reminder_15: "15 minutes before", market_reminder_5: "5 minutes before", market_statement: "Statements",
       session_open: "Session start", session_close: "Session end", price_trigger: "Price alerts",
       quest: "Quests", streak: "Day streak", daily_reward: "Daily reward", journal: "Journal", weekly_review: "Weekly review",
+      billing_activated: "Subscription activated", billing_renewed: "Subscription renewed", billing_ending: "Auto-renewal turned off", billing_past_due: "Payment needs attention", billing_revoked: "Subscription access revoked", billing_plan_changed: "Plan changed", billing_expired: "Paid period ended",
       security_new_device: "New device", security_suspicious: "Suspicious activity",
       sync_incident: "Sync incident", community: "Community",
     },
