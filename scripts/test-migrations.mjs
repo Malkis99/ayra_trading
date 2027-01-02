@@ -1246,6 +1246,11 @@ const take = async (db) => shape((await db.query(read("supabase/checks/productio
     await db.exec(read("supabase/migrations/0041_billing_test_plan_changes.sql"));
     await db.exec(read("supabase/migrations/0041_billing_test_plan_changes.sql"));
     await db.exec(read("supabase/tests/billing_test_plan_changes.sql"));
+    await db.exec(read("supabase/migrations/0042_admin_sandbox_finance.sql"));
+    await db.exec(read("supabase/migrations/0042_admin_sandbox_finance.sql"));
+    await db.exec(read("supabase/tests/admin_sandbox_finance.sql"));
+    await db.exec(read("supabase/migrations/0042_admin_sandbox_finance.down.sql"));
+    await db.exec(read("supabase/migrations/0042_admin_sandbox_finance.down.sql"));
     const ledgerGaps = (await db.query("SELECT * FROM public.account_deletion_coverage() WHERE table_name LIKE 'public.billing_test_%'")).rows;
     if (ledgerGaps.length) throw Error(JSON.stringify(ledgerGaps));
     await db.exec(read("supabase/migrations/0041_billing_test_plan_changes.down.sql"));

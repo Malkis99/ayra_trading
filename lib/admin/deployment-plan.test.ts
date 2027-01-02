@@ -10,7 +10,7 @@ describe("admin deployment and project plan", () => {
     for (const file of files) expect(migrationPlan.some(entry => entry.file === `supabase/migrations/${file}`), file).toBe(true);
     expect(migrationPlan.find(entry => entry.id === "0031–0033")).toMatchObject({ snapshot: "deferred", file: null });
     expect(migrationPlan.find(entry => entry.id === "review/0014")?.file).not.toBe(migrationPlan.find(entry => entry.id === "0014")?.file);
-    expect(migrationPlan.filter(entry => entry.group === "launch").map(entry => entry.id)).toEqual(["0036", "0037", "0038", "0039", "0040", "0041"]);
+    expect(migrationPlan.filter(entry => entry.group === "launch").map(entry => entry.id)).toEqual(["0036", "0037", "0038", "0039", "0040", "0041", "0042"]);
   });
   it("reports configuration presence without returning secret values or implying successful operation", () => {
     const systems = deploymentSystems({ SUPABASE_SERVICE_ROLE_KEY: "private-secret", MARKET_FEEDS_SECRET: "collector-secret", CREEM_TEST_ENABLED: "1", VERCEL_ENV: "production", AYRA_UNIVERSE_ADMIN_ENABLED: "1" }, true);
