@@ -2,7 +2,7 @@ import type { Localized } from "./project-plan";
 export type MigrationGroup = "launch" | "journal" | "sync" | "economy" | "baseline";
 export type SnapshotState = "history" | "baseline" | "missing" | "deferred" | "unknown";
 export type LiveState = "present" | "unavailable" | "unchecked";
-export type MigrationEntry = { id: string; file: string | null; group: MigrationGroup; snapshot: SnapshotState; title: Localized; depends: string; gate: Localized; probe?: { table: string; column: string } | { rpc: "ayra_admin_overview" } };
+export type MigrationEntry = { id: string; file: string | null; group: MigrationGroup; snapshot: SnapshotState; title: Localized; depends: string; gate: Localized; probe?: { table: string; column: string } | { rpc: "ayra_admin_overview" | "ayra_admin_sandbox_finance" } };
 const note = (ru: string, en: string): Localized => ({ ru, en });
 const item = (id: string, file: string | null, group: MigrationGroup, snapshot: SnapshotState, ru: string, en: string, depends: string, gateRu: string, gateEn: string, probe?: MigrationEntry["probe"]): MigrationEntry => ({ id, file, group, snapshot, title: note(ru, en), depends, gate: note(gateRu, gateEn), probe });
 const migration = (name: string) => `supabase/migrations/${name}.sql`;
@@ -15,6 +15,7 @@ export const migrationPlan: MigrationEntry[] = [
  item("0039", migration("0039_admin_dashboard"), "launch", "missing", "Метрики и панель администрирования", "Administration dashboard", "0036, 0037, 0038", "Проверить приватные RPC и состояние подписок; затем включить панель.", "Verify private RPCs and subscriptions, then enable console.", {rpc:"ayra_admin_overview"}),
  item("0040", migration("0040_billing_test_ledger"), "launch", "missing", "Тестовый реестр платежей", "Sandbox payment ledger", "0036–0039", "Проверить уведомления и сверку на стенде.", "Verify webhooks and reconciliation in staging.", {table:"billing_test_orders",column:"request_id"}),
  item("0041", migration("0041_billing_test_plan_changes"), "launch", "missing", "Смена тестового тарифа", "Sandbox plan changes", "0040", "Проверить расчёт, изменение тарифа и сверку.", "Verify proration, plan changes and reconciliation.", {table:"billing_test_plan_changes",column:"id"}),
+ item("0042", migration("0042_admin_sandbox_finance"), "launch", "missing", "Сводка тестовых платежей", "Sandbox finance summary", "0041", "Проверить приватность и точность сводки.", "Verify private access and summary accuracy.", {rpc:"ayra_admin_sandbox_finance"}),
  item("0034", migration("0034_journal_revisions"), "journal", "missing", "История правок журнала", "Journal revision history", "0004, 0005", "Отдельная приёмка; затем точечное включение на аккаунте владельца.", "Separate acceptance; then enable for the owner's account.",{table:"user_features",column:"journal_revision_required"}),
  item("0028", migration("0028_sync_account_lifecycle"), "sync", "missing", "Жизненный цикл и эпоха данных", "Account lifecycle and data epoch", "0023, 0027", "Приёмка серверного барьера и жизненного цикла.", "Accept server barrier and account lifecycle."),
  item("0029", migration("0029_sync_receipts_feed"), "sync", "missing", "Квитанции и лента изменений", "Receipts and change feed", "0028", "Проверить повтор, конкуренцию, конфликт и восстановление.", "Verify retries, concurrency, collisions and recovery."),
