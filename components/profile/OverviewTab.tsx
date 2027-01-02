@@ -22,6 +22,13 @@ import { useProfileDisplay } from "./use-profile-display";
 
 const action = "inline-flex min-h-11 items-center rounded text-xs font-semibold text-vi hover:text-tx focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vi";
 
+function SubscriptionLink() {
+  const { authState } = useAuth();
+  const { dict } = useApp();
+  if (authState !== "authenticated") return null;
+  return <Link href="/profile/subscription" className={`${action} w-full justify-between rounded-xl border border-line bg-s1/70 px-3`}>{dict.plans.management.link}<span aria-hidden="true">→</span></Link>;
+}
+
 /** Saved GameContext values only: no ledger reconstruction or reward producer. */
 function OverviewHeader({ onEditProfile }: { onEditProfile: () => void }) {
   const { dict, lang } = useApp(), { gameState } = useGame(), { authState } = useAuth();
@@ -60,6 +67,7 @@ export function OverviewTab({ onOpenAchievements, onEditProfile }: { onOpenAchie
   return <div className="space-y-3" data-testid="overview-v3">
     <OverviewHeader onEditProfile={onEditProfile} />
     {display.plan && <OverviewPlan />}
+    <SubscriptionLink />
     {display.trading && <JournalActivity testId="overview-trader" compact />}
     {display.progress && <section className="space-y-2 rounded-xl border border-line bg-s1/70 p-3" aria-label={t.progress} data-testid="overview-progress">
       <h2 className="text-sm font-semibold">{t.progress}</h2>
