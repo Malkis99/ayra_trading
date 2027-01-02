@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readTestPayment, type TestConfig, type TestOrder } from "./creem-test";
 import type { CreemTestEvent } from "./creem-webhook";
 import type { PaidPlan } from "./entitlement";
+import type { TestPaymentHistory } from "./test-history";
 
 export function testLedger(key: string | undefined, env = process.env) {
   if (env.CREEM_TEST_LEDGER_ENABLED !== "1" || env.VERCEL_ENV === "production") return null;
@@ -54,7 +55,7 @@ export async function reconcileOrder(db: Ledger, config: TestConfig, order: Test
   const { data, error: readError } = await db.from("billing_test_orders").select("status,paid_through").eq("request_id", order.requestId).single();
   if (readError) throw Error("Ledger status unavailable");
   const status = data.status !== "pending" && (!data.paid_through || Date.parse(data.paid_through) <= Date.now()) ? "inactive" : data.status;
-  return { status, paidThrough: data.paid_through };
+  return { status, paidThrough: data.paid_through, portalAvailable: Boolean(snapshot.customerId) };
 }
 const id = (value: unknown) => typeof value === "string" ? value : value && typeof value === "object" && "id" in value ? value.id : null;
 export async function handleTestEvent(db: Ledger, config: TestConfig, event: CreemTestEvent, raw: string) {
@@ -81,4 +82,27 @@ export async function handleTestEvent(db: Ledger, config: TestConfig, event: Cre
   const transaction = financial ? id(object.transaction) : event.eventType === "subscription.paid" ? id(object.last_transaction) ?? object.last_transaction_id : undefined;
   if ((financial || event.eventType === "subscription.paid") && typeof transaction !== "string") throw Error("Missing financial transaction");
   await reconcileOrder(db, config, asOrder(data as Row, checkoutId), event, raw, typeof transaction === "string" ? transaction : undefined);
+}
+
+/** Only the authenticated sandbox owner's normalized records, most recent first. */
+export async function readTestHistory(db: Ledger, config: TestConfig): Promise<TestPaymentHistory> {
+  const limit = 50;
+  const { data: rows, error } = await db.from("billing_test_transactions")
+    .select("transaction_id,request_id,amount_paid,refunded_amount,currency,status,period_end,observed_at")
+    .eq("user_id", config.userId).order("observed_at", { ascending: false }).order("transaction_id", { ascending: false }).limit(limit + 1);
+  if (error || !rows) throw Error("Payment history unavailable");
+  const selected = rows.slice(0, limit);
+  const orderIds = Array.from(new Set(selected.map(row => row.request_id)));
+  if (!orderIds.length) return { userId: config.userId, available: true, items: [], hasMore: false };
+  const { data: orders, error: ordersError } = await db.from("billing_test_orders")
+    .select("request_id,plan").eq("user_id", config.userId).in("request_id", orderIds);
+  if (ordersError || !orders) throw Error("Payment history orders unavailable");
+  const byId = new Map(orders.map(row => [row.request_id, row.plan]));
+  const items = selected.map(row => {
+    const plan = byId.get(row.request_id);
+    if ((plan !== "Pro" && plan !== "Elite") || row.currency !== "USD") throw Error("Payment history binding mismatch");
+    if (!Number.isSafeInteger(row.amount_paid) || row.amount_paid < 0 || !Number.isSafeInteger(row.refunded_amount) || row.refunded_amount < 0) throw Error("Invalid payment history amount");
+    return { id: row.transaction_id, plan, amountPaid: row.amount_paid, refundedAmount: row.refunded_amount, currency: "USD" as const, status: row.status, periodEnd: row.period_end, observedAt: row.observed_at };
+  });
+  return { userId: config.userId, available: true, items, hasMore: rows.length > limit };
 }

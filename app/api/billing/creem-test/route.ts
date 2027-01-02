@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { testLedger, bindCheckout, reserveOrder, recoverOrder, reconcileOrder } from "@/lib/billing/creem-test-ledger";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { creemHostedUrl, getTestCheckout, openTestPortal, readOrder, readTestPayment, signOrder, startTestCheckout, testConfig } from "@/lib/billing/creem-test";
+import { authorizedTestConfig } from "@/lib/billing/test-session";
+import { creemHostedUrl, getTestCheckout, openTestPortal, readOrder, readTestPayment, signOrder, startTestCheckout } from "@/lib/billing/creem-test";
 import type { PaidPlan } from "@/lib/billing/entitlement";
 
 export const dynamic = "force-dynamic";
@@ -11,23 +11,14 @@ export const runtime = "nodejs";
 const cookieName = (plan: PaidPlan) => `ayra_creem_test_${plan.toLowerCase()}`;
 const reply = (body: object, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 
-async function authorized() {
-  const config = testConfig();
-  if (!config) return null;
-  const client = createSupabaseServerClient();
-  if (!client) return null;
-  const { data: { user }, error } = await client.auth.getUser();
-  return !error && user?.id === config.userId ? config : null;
-}
-
 export async function GET() {
-  try { return reply({ enabled: !!await authorized() }); }
+  try { return reply({ enabled: !!await authorizedTestConfig() }); }
   catch { return reply({ enabled: false }); }
 }
 
 export async function POST(req: Request) {
   try {
-    const config = await authorized();
+    const config = await authorizedTestConfig();
     if (!config) return reply({ error: "unavailable" }, 404);
     if (req.headers.get("origin") !== config.origin) return reply({ error: "origin" }, 403);
     const body = await req.json();
@@ -63,6 +54,6 @@ export async function POST(req: Request) {
     if (!order) return reply({ status: "not_started" });
     if (action === "portal") return reply({ url: await openTestPortal(config, order) });
     const payment = ledger ? await reconcileOrder(ledger, config, order) : await readTestPayment(config, order);
-    return reply({ status: payment.status, paidThrough: payment.paidThrough });
+    return reply({ status: payment.status, paidThrough: payment.paidThrough, portalAvailable: "portalAvailable" in payment ? payment.portalAvailable : Boolean(payment.customerId) });
   } catch { return reply({ error: "unavailable" }, 503); }
 }
