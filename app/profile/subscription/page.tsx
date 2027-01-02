@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { useBilling } from "@/lib/billing/context";
 import { featureAccess } from "@/lib/billing/features";
 import { CreemTestPanel } from "@/components/billing/CreemTestPanel";
+import { TestPlanChangePanel } from "@/components/billing/TestPlanChangePanel";
 import { TestPaymentHistoryPanel } from "@/components/billing/TestPaymentHistoryPanel";
 
 export default function SubscriptionPage() {
@@ -45,9 +46,9 @@ export default function SubscriptionPage() {
           <div className="rounded-xl border border-line bg-s1/70 p-3 text-sm text-mu">
             <h2 className="mb-1 font-semibold text-vi">{copy.sandbox}</h2>
             <p>{copy.portalHint}</p>
-            <p className="mt-2">{copy.switchHint}</p>
           </div>
           <CreemTestPanel managementOnly />
+          <TestPlanChangePanel userId={userId} />
           <TestPaymentHistoryPanel userId={userId} />
         </section> : status === "ready" && <p className="card text-sm text-mu">{copy.livePending}</p>}
       </>}

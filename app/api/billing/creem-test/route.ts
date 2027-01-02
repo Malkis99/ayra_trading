@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { testLedger, bindCheckout, reserveOrder, recoverOrder, reconcileOrder } from "@/lib/billing/creem-test-ledger";
+import { planChangesEnabled, getPlanChangeState, testLedger, bindCheckout, reserveOrder, recoverOrder, reconcileOrder } from "@/lib/billing/creem-test-ledger";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { authorizedTestConfig } from "@/lib/billing/test-session";
@@ -30,9 +30,18 @@ export async function POST(req: Request) {
     const cookieOrder = readOrder(cookies().get(cookieName(plan))?.value, config, config.userId, plan);
     const order = ledger ? await recoverOrder(ledger, config, plan) : cookieOrder;
     if (action === "checkout") {
+      if (ledger && planChangesEnabled()) {
+        const state = await getPlanChangeState(ledger, config);
+        if (state.pending || state.ambiguous || (state.current && state.current !== plan)) return reply({ error: "plan_change_required" }, 409);
+      }
       if (order) {
         const previous = await getTestCheckout(config, order);
-        if (previous.status === "completed") return reply({ error: "already_completed" }, 409);
+        if (previous.status === "completed") {
+          if (!ledger || !planChangesEnabled()) return reply({ error: "already_completed" }, 409);
+          const payment = await readTestPayment(config, order);
+          if (!["canceled","expired"].includes(payment.providerStatus) || (payment.paidThrough && Date.parse(payment.paidThrough)>Date.now())) return reply({ error: "already_completed" }, 409);
+          await reconcileOrder(ledger, config, order);
+        }
         if (previous.status === "pending" && typeof previous.checkout_url === "string") {
           return reply({ url: creemHostedUrl(previous.checkout_url) });
         }
@@ -54,6 +63,6 @@ export async function POST(req: Request) {
     if (!order) return reply({ status: "not_started" });
     if (action === "portal") return reply({ url: await openTestPortal(config, order) });
     const payment = ledger ? await reconcileOrder(ledger, config, order) : await readTestPayment(config, order);
-    return reply({ status: payment.status, paidThrough: payment.paidThrough, portalAvailable: "portalAvailable" in payment ? payment.portalAvailable : Boolean(payment.customerId) });
+    return reply({ status: payment.status, paidThrough: payment.paidThrough, portalAvailable: "portalAvailable" in payment ? payment.portalAvailable : Boolean(payment.customerId), checkoutAvailable: "checkoutAvailable" in payment && payment.checkoutAvailable });
   } catch { return reply({ error: "unavailable" }, 503); }
 }

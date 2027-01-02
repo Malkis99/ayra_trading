@@ -18,6 +18,7 @@ export function CreemTestPanel({ managementOnly = false }: { managementOnly?: bo
   const { dict, lang } = useApp();
   const copy = dict.plans.creemTest;
   const [states, setStates] = useState<Record<PaidPlan, Status>>({ Pro: "not_started", Elite: "not_started" });
+  const [checkouts, setCheckouts] = useState<Partial<Record<PaidPlan, boolean>>>({});
   const [portals, setPortals] = useState<Partial<Record<PaidPlan, boolean>>>({});
   const [dates, setDates] = useState<Partial<Record<PaidPlan, string | null>>>({});
   const [busy, setBusy] = useState(false);
@@ -29,10 +30,10 @@ export function CreemTestPanel({ managementOnly = false }: { managementOnly?: bo
     const controller = new AbortController();
     operation.current = controller;
     Promise.all(plans.map(async plan => {
-      try { const result = await call(plan, "status", controller.signal); return { plan, status: result.status as Status, paidThrough: result.paidThrough as string | null, portal: result.portalAvailable === true }; }
-      catch { return { plan, status: "unavailable" as const, paidThrough: null, portal: false }; }
+      try { const result = await call(plan, "status", controller.signal); return { plan, status: result.status as Status, paidThrough: result.paidThrough as string | null, portal: result.portalAvailable === true, checkout: result.checkoutAvailable === true }; }
+      catch { return { plan, status: "unavailable" as const, paidThrough: null, portal: false, checkout: false }; }
     })).then(results => {
-      if (!controller.signal.aborted) { setStates(Object.fromEntries(results.map(item => [item.plan, item.status])) as Record<PaidPlan, Status>); setDates(Object.fromEntries(results.map(item => [item.plan, item.paidThrough]))); setPortals(Object.fromEntries(results.map(item => [item.plan, item.portal]))); setChecking(false); }
+      if (!controller.signal.aborted) { setStates(Object.fromEntries(results.map(item => [item.plan, item.status])) as Record<PaidPlan, Status>); setDates(Object.fromEntries(results.map(item => [item.plan, item.paidThrough]))); setPortals(Object.fromEntries(results.map(item => [item.plan, item.portal]))); setCheckouts(Object.fromEntries(results.map(item => [item.plan, item.checkout]))); setChecking(false); }
     });
     return () => { controller.abort(); operation.current?.abort(); };
   }, []);
@@ -49,6 +50,7 @@ export function CreemTestPanel({ managementOnly = false }: { managementOnly?: bo
         setStates(previous => ({ ...previous, [plan]: result.status }));
         setDates(previous => ({ ...previous, [plan]: result.paidThrough }));
         setPortals(previous => ({ ...previous, [plan]: result.portalAvailable === true }));
+        setCheckouts(previous => ({ ...previous, [plan]: result.checkoutAvailable === true }));
       }
       else {
         const url = new URL(result.url);
@@ -67,7 +69,7 @@ export function CreemTestPanel({ managementOnly = false }: { managementOnly?: bo
       <span className="text-xs text-mu" role="status">{checking ? copy.checking : copy[states[plan]]}</span>
       {dates[plan] && Number.isFinite(Date.parse(dates[plan]!)) && <span className="text-xs text-mu">{states[plan] === "confirmed" ? dict.plans.management.nextRenewal : dict.plans.management.accessUntil} {new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { dateStyle: "medium" }).format(new Date(dates[plan]!))}</span>}
       <div className="flex flex-wrap gap-2 ml-auto">
-        {!managementOnly && !["confirmed", "ending", "inactive"].includes(states[plan]) && <button type="button" disabled={busy || checking} className="btn text-xs" onClick={() => void perform(plan, "checkout")}>{copy.checkout}</button>}
+        {!managementOnly && (["not_started", "pending"].includes(states[plan]) || checkouts[plan]) && <button type="button" disabled={busy || checking} className="btn text-xs" onClick={() => void perform(plan, "checkout")}>{copy.checkout}</button>}
         {portals[plan] && <button type="button" disabled={busy || checking} className="btn text-xs" onClick={() => void perform(plan, "portal")}>{copy.portal}</button>}
         <button type="button" disabled={busy || checking} className="btn text-xs" onClick={() => void perform(plan, "status")}>{copy.refresh}</button>
       </div>

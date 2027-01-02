@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readOrder, readTestPayment, signOrder, startTestCheckout, testConfig, type TestConfig, type TestOrder } from "./creem-test";
+import { changeTestSubscription, readOrder, readTestPayment, signOrder, startTestCheckout, testConfig, type TestConfig, type TestOrder } from "./creem-test";
 
 const env = {
   CREEM_TEST_ENABLED: "1", CREEM_TEST_API_KEY: "creem_test_fixture", CREEM_TEST_SESSION_SECRET: "test-secret-at-least-thirty-two-characters",
@@ -73,6 +73,24 @@ describe("Creem sandbox boundary", () => {
     expect(result.status).toBe("confirmed");
     expect(result.latestId).toBe("tran_Test");
     expect(result.transactions).toMatchObject([{ id: "tran_Test", refundedAmount: 0 }, { id: "tran_Old", refundedAmount: 1290 }]);
+  });
+  it("submits an immediate sandbox upgrade only to the verified target product", async () => {
+    const fetcher = stub(checkout, subscription, transaction,
+      { id: "prod_Elite", mode: "test", price: 2490, currency: "USD", billing_type: "recurring", billing_period: "every-month", status: "active" },
+      { id: "sub_Test", mode: "test", product: "prod_Elite", customer: "cust_Test", status: "active" });
+    await changeTestSubscription(config, order, "Elite", "tran_Test");
+    expect(fetcher.mock.calls[4][0]).toBe("https://test-api.creem.io/v1/subscriptions/sub_Test/upgrade");
+    expect(JSON.parse(fetcher.mock.calls[4][1].body)).toEqual({ product_id: "prod_Elite", update_behavior: "proration-charge-immediately" });
+  });
+  it("schedules cancellation without an immediate charge", async () => {
+    const fetcher = stub(checkout, subscription, transaction, { id: "sub_Test", mode: "test", product: "prod_Pro", customer: "cust_Test", status: "scheduled_cancel" });
+    await changeTestSubscription(config, order, "Free", "tran_Test");
+    expect(JSON.parse(fetcher.mock.calls[3][1].body)).toEqual({ mode: "scheduled", onExecute: "cancel" });
+  });
+  it("rejects a stale payment identity before any mutation", async () => {
+    const fetcher = stub(checkout, subscription, transaction);
+    await expect(changeTestSubscription(config, order, "Elite", "tran_Old")).rejects.toThrow("not eligible");
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
   it("rejects a historical transaction belonging to a different subscription", async () => {
     stub(checkout, subscription, transaction, { ...transaction, id: "tran_Old", subscription: "sub_Other" });
