@@ -9,6 +9,7 @@ vi.mock("@/lib/context", () => ({ useApp: () => ({ lang: "ru", dict: ru }) }));
 vi.mock("@/lib/auth/auth-context", () => ({ useAuth: () => ({ authState: state.auth }) }));
 vi.mock("@/lib/billing/context", () => ({ useBilling: () => state.billing }));
 vi.mock("@/components/billing/CreemTestPanel", () => ({ CreemTestPanel: () => null }));
+vi.mock("@/components/billing/TestPlanChangePanel", () => ({ TestPlanChangePanel: () => null }));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

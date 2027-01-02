@@ -2,7 +2,7 @@ import type { PaidPlan } from "./entitlement";
 
 export type TestPaymentHistoryItem = {
   id: string;
-  plan: PaidPlan;
+  plan: PaidPlan | null;
   amountPaid: number;
   refundedAmount: number;
   currency: "USD";

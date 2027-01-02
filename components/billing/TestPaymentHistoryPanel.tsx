@@ -44,7 +44,7 @@ export function TestPaymentHistoryPanel({ userId }: { userId: string }) {
       : <ul className="space-y-2">{current.items.map(item => {
         const state = ["chargeback", "chargedBack", "disputed"].includes(item.status) ? copy.disputed : item.refundedAmount > 0 || item.status === "refunded" ? copy.refunded : item.status === "paid" ? copy.paid : copy.other;
         return <li key={item.id} className="rounded-xl border border-line bg-s1/60 p-3">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><strong>{item.plan}</strong><span className="text-xs text-mu">{state}</span></div>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><strong>{item.plan ?? copy.unknownPlan}</strong><span className="text-xs text-mu">{state}</span></div>
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs md:grid-cols-4">
             <div><dt className="text-mu">{copy.amount}</dt><dd className="tabular-nums">{money(item.amountPaid)}</dd></div>
             <div><dt className="text-mu">{copy.refund}</dt><dd className="tabular-nums">{money(item.refundedAmount)}</dd></div>
